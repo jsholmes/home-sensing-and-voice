@@ -1,0 +1,52 @@
+# Local secrets and deployments
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.local.*
+local/
+private/
+deploy/sites/*
+!deploy/sites/README.md
+!deploy/sites/*.example.yaml
+!deploy/sites/*.example.yml
+
+# Household captures and derived data
+recordings/
+captures/
+data/
+datasets/
+logs/
+artifacts/
+*.sqlite
+*.sqlite3
+*.db
+*.pcap
+*.pcapng
+*.mp4
+*.mkv
+*.wav
+*.flac
+*.npz
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Web, Rust, firmware
+node_modules/
+target/
+.pio/
+sdkconfig
+sdkconfig.old
+
+.DS_Store
