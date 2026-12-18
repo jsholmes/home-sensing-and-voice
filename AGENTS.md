@@ -23,3 +23,7 @@ Provide a reproducible setup, dependency lock, tests, configuration examples and
 This repository is public. Commit only generic source, documentation and synthetic data. Do not commit household-specific configurations, locations, personal data, audio/video, CSI/radar recordings, credentials, tokens, floor plans, logs or identity embeddings. Use private local configuration and storage outside Git. Inspect staged changes for sensitive content before pushing. Ignore rules are not a substitute for review.
 
 Keep sensor processing local by default, use consent and visible controls, and retain an unknown state when evidence is insufficient. The diary is not a medical or safety monitor. Do not infer permission to purchase, flash devices, activate recording or control real devices. Simulate actions first. Inferred identity is not authentication. Privileged commands require independent authorization.
+
+## Review and delivery
+
+Keep the relevant guides and roadmap current as decisions change. Review the full diff for correctness, privacy and conflicts. Run applicable checks, resolve findings and merge reviewed project changes into main when required checks and repository rules permit. Verify main afterward. If blocked, report what remains open. Respect any explicit request for review only or a draft.
