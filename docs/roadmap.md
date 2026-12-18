@@ -8,8 +8,8 @@
 |---|---|---|
 | 01 · Replay first | Event schema, synthetic fixtures, versioned inference, timeline API and a tiny viewer | A fresh checkout can replay the [nap scenario](sensing.md#sleep-diary) offline and show the expected answer. Repeated input gives identical intervals. |
 | 02 · Voice in parallel | Simulate two units and connect a read-only diary intent to the mock API. Pair real satellites in the hardware trial. | One question gets one correct response, including an unknown-state response. No real lights need to change. |
-| 03 · First room | Tapo stream adapter, motion baseline, camera health and review UI | Empty bassinet, still awake, sleep, pickup and outage fixtures all behave differently. |
-| 04 · Sensor comparisons | TI radar adapter, independent CSI collector, second-angle and audio comparisons | Produce a report showing where each channel helps or hurts on the same recorded intervals. |
+| 03 · First room | Local RTSP adapter with E331 baseline, motion baseline, camera health and review UI | Empty bassinet, still awake, sleep, pickup and outage fixtures all behave differently. |
+| 04 · Sensor comparisons | [Camera trial](camera-trial.md), TI ODS radar adapter, independent C5 CSI collector, second-angle and audio comparisons | Produce a report showing where each channel helps or hurts on the same recorded intervals. |
 | 05 · Two rooms, then two homes | Track transfers, test voice coordination and package a reproducible local install | No duplicate nap on handoff. Unplug the WAN and confirm local operation with local sources. |
 | 06 · Permanent installation | Document wiring, mounting, audio routing and hardware trials with the AV team | Preserve a Josh option while testing the custom alternative. |
 
