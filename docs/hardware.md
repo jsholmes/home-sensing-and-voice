@@ -8,12 +8,12 @@ This is a reference build. Maintain a private inventory per site with quantity, 
 | Room-aware voice | One local Home Assistant instance and two [Voice Preview Edition](https://www.home-assistant.io/voice-pe/) units with 5 V, 2 A USB-C power each | Evaluate a separate microphone array after measuring noisy-room misses |
 | Sleep diary | One fixed-view infrared camera with a verified local feed, a stable mount, power and a Unix host | Add a second view for occlusion or put it in the next room for transfers. Test those scenarios separately |
 | Wi-Fi motion | One [C5 DevKitC-1 N8R8](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html), USB-C data cable, power and an access point | Four total for the proposed custom transmitter and three receivers. Verify 5 GHz CSI separately |
-| Radar | One evaluation kit, its matching USB data cable, stable mount and nearby USB host | Select antenna geometry first. Defer raw ADC capture hardware |
+| Radar | One evaluation kit, its matching USB data cable, stable mount and nearby USB host | Use the ODS variant for broad vertical coverage. Defer raw ADC capture hardware |
 | Room map | Tape measure and simple floor plan | Try a one-time phone LiDAR scan before buying a dedicated sensor |
 
 ## Camera choice
 
-Use [Tapo C220 RTSP](https://www.tp-link.com/us/support/faq/2680/) or an equivalent tested camera for a portable first setup. Create a camera account, verify the main and substreams locally, and test reconnect, IR glare, downward tilt and WAN loss. Keep all cords and hardware at least three feet from the sleep space and out of reach ([CPSC](https://www.cpsc.gov/Newsroom/Video/Baby-Monitor-Cords-Have-Strangled-Children)).
+Start with the E331 at a fixed angle. The [camera trial](camera-trial.md) compares four devices and up to five feeds, with selection criteria and a reproducible test plan. Create a local camera account, verify the main and substreams locally, and test reconnect, IR glare, downward tilt and WAN loss. Keep all cords and hardware at least three feet from the sleep space and out of reach ([CPSC](https://www.cpsc.gov/Newsroom/Video/Baby-Monitor-Cords-Have-Strangled-Children)).
 
 Treat the G6 Instant as an optional wide-angle comparison. Verify a compatible [UniFi Protect console](https://help.ui.com/hc/en-us/articles/27878858632599-Getting-Started-with-UniFi-Protect), storage configuration and a working exported stream before relying on it. Network management alone does not establish Protect readiness. An inter-site connection introduces a WAN dependency. For a second local view without Protect, try another direct RTSP camera.
 
@@ -27,17 +27,25 @@ For a side view of a single zone, aim the standard board at the target height. F
 
 ## Reference parts and sourcing
 
-Check exact revisions, power accessories, stock and delivery when ordering. Avoid buying both camera ecosystems just to get a second viewing angle.
+These are proposed US parts for one experimental setup. Check current prices, revision, plugs, mounts and delivery before ordering. Keep purchase history and deployment details private.
 
-- [C220](https://www.bhphotovideo.com/c/product/1817015-REG/tp_link_tapo_c220_pan_tilt_wifi.html) and [G6 Instant](https://www.bhphotovideo.com/c/product/1891069-REG/ubiquiti_networks_uvc_g6_ins_w_us_unifi_g6_instant_4k.html) for camera trials.
-- [Standard radar kit](https://www.mouser.com/en/ProductDetail/595-IWR6843ISK) if its vertical coverage fits.
-- [C5 development board](https://www.mouser.com/c/?q=ESP32-C5-DevKitC-1-N8R8) with an onboard antenna. If unavailable, [S3 DevKitC](https://www.mouser.com/en/ProductDetail/Espressif-Systems/ESP32-S3-DevKitC-1-N32R16V) is a 2.4 GHz fallback. Verify flash, PSRAM and USB connector for the variant.
+| Part | Qty | Purpose | Approx. USD for line |
+|---|---:|---|---:|
+| [Camera trial](camera-trial.md) | 4 | One of each model, including the 8 MP E1 Zoom | 254.96 |
+| [ESP32-C5-DevKitC-1-N8R8](https://www.digikey.com/en/products/detail/espressif-systems/ESP32-C5-DEVKITC-1-N8R8/28718162) | 4 | Start with one receiver, then try a dedicated transmitter and three receivers | 60.00 |
+| [IWR6843ISK-ODS](https://www.digikey.com/en/products/detail/texas-instruments/IWR6843ISK-ODS/10434600) | 1 | Broad vertical coverage. Confirm matching firmware | 242.55 |
+| [Xcellon 12 W USB-A adapters](https://www.bhphotovideo.com/c/product/1871840-REG/xcellon_ucac_112b_12w_usb_a_charger_black.html) | 4 | Separate outlets for the C5 nodes | 35.96 |
+| [Pearstone USB-A to USB-C data cables](https://www.bhphotovideo.com/c/product/1858106-REG/pearstone_usb_6cmam6_usb_2_0_cable.html) | 4 | C5 programming and power, 6.6 ft | 23.80 |
+| [Pearstone USB-A to Micro-B data cable](https://www.bhphotovideo.com/c/product/825242-REG/Pearstone_USB_AMIB6_6_USB_2_0_Type.html) | 1 | Radar to nearby USB host, 6 ft. Check board revision and host connector | 4.00 |
+
+**Estimated parts total $621.27** before tax, tariffs, delivery and mounting. Assumes a local Unix host with USB-A, network, camera power accessories and two separately powered Voice PE units are available. Verify USB power under load and the [TI kit guide](https://www.ti.com/lit/ug/swru546e/swru546e.pdf) for the exact board. The radar needs a data path to the host even when cameras use Wi-Fi.
+
+If the C5 is unavailable, consider [S3 DevKitC](https://www.mouser.com/en/ProductDetail/Espressif-Systems/ESP32-S3-DevKitC-1-N32R16V) for 2.4 GHz only. Verify flash, PSRAM and USB connector for the variant.
 
 ## Alternatives
 
 | Alternative | Decision and reason |
 |---|---|
-| [Reolink E1 Zoom 4K](https://reolink.com/us/product/e1-zoom/) | Direct RTSP and 3× optical zoom. Revisit if eye detail is inadequate. Verify 8MP version and delivery. |
 | [Axis M4218-LV](https://www.bhphotovideo.com/c/product/1776755-REG/axis_communications_02679_001_m4218_lv_m42_series_8mp.html) | Wired PoE, adjustable optics. Consider for permanent installation with at least 1.5 m focus distance. |
 | [UniFi NVR Instant](https://store.ui.com/us/en/products/unvr-instant) plus drive or CloudKey+ SSD | Only if a deployment needs local Protect. |
 | [Inland ESP32-WROOM](https://www.microcenter.com/product/704601/inland-esp32-wroom-core-board-with-usb-c-wifi-bluetooth-dual-core-microcontroller-for-arduino) | Basic CSI fallback. C6 also considered, but lacks C5 dual-band flexibility. |
