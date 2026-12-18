@@ -41,8 +41,8 @@ Keep physical context, visibility, behavior and sensor health separate. Carry fo
 
 ### Cameras and audio
 
-- Start with the 4 MP Tapo C220. Create a local camera account, test RTSP on the Unix host, verify infrared focus and reconnect after a power cycle. Compare full resolution for eye detail with a lower resolution stream for continuous motion. Lock framing and store labeled regions for the bassinet and chair.
-- Test the 4K G6 Instant through UniFi Protect and its exported stream. Verify the feed in a local client before integrating. Keep the camera adapter identical downstream. A local Unix host handles inference regardless of the recorder. If a site lacks Protect, begin with one direct RTSP camera. See [hardware](hardware.md) for the two-angle fallback.
+- Start with the Reolink E331 in a fixed pose. Use the [camera trial](camera-trial.md) for local RTSP checks and matched comparisons. Lock framing and label regions for the sleep space and chair. Use a distinct stream ID for each lens and share a device ID for correlated failures.
+- Keep the G6 Instant optional. Verify a local Protect export before testing it with the same downstream adapter. See [hardware](hardware.md).
 - First compare cameras from the same position. Then place one facing the chair and one off-axis to catch a face turned toward the caregiver. Check nighttime glare and infrared interference. Test a second angle in one room before moving a camera to the next room for handoffs.
 - If enabled separately, use short local audio windows to detect crying, adult speech and background playback. Compare a simple sound detector with an audio classifier. A quiet room says little about wakefulness. A cry on television should not end a nap. Avoid retaining conversations. Do not assume that the voice satellites provide continuous room audio.
 
