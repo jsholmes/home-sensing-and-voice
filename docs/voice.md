@@ -10,6 +10,8 @@ Add the second satellite. Start with each one separately to measure ordinary wak
 
 ### Two-room experiment with reference hardware
 
+For an existing Home Assistant OS installation, use the [server setup helper](../apps/voice/README.md) before onboarding. Retain the preferred pipeline and review shared Assist exposure before testing microphones.
+
 1. Put one Voice PE in the kitchen and the other in the living room. Give each an explicit site, Home Assistant area and stable device ID. Record position relative to speakers, hard surfaces and doorways. Verify power, hardware mute, network and firmware versions. Start with a shared stock wake word.
 2. Use [Home Assistant Assist with local speech](https://www.home-assistant.io/voice_control/voice_remote_local_assistant). Start with on-device wake detection, local Whisper for free speech or Speech-to-Phrase for fixed commands, and Piper for replies. Each PE has two mics, XMOS processing, an ESP32-S3, a speaker and 3.5 mm output. Start with its own speaker. Verify which signals the stock integration really exposes before designing around direction, raw channels or wake scores.
 3. Route simple commands through deterministic intents. Send ambiguous questions to an optional local model via typed, allowlisted tools. Initially expose only simulated room lights, timers and read-only diary queries. Verify the actual result before saying a command succeeded. Support “turn that down” only when one relevant player is clear. Add a shared display, calendar queries, explicit announcements and [follow-up conversations](https://www.home-assistant.io/actions/assist_satellite.start_conversation/) later.
