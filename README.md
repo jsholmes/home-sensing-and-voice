@@ -2,7 +2,7 @@
 
 A local-first design for a multiroom voice assistant and a sensing service that can explain what it observed, when it lost sight of an event and how much uncertainty remains.
 
-**Status — design stage.** This repository contains the engineering plan and acceptance scenarios. There is no runnable application yet. The first two demos use synthetic inputs and require no hardware.
+**Status — early prototype.** The [Voice PE setup tool](apps/voice/README.md) prepares a separate local English assistant on Home Assistant OS. Its automated tests use simulated services. Both application demos remain planned.
 
 ## What should work first?
 
