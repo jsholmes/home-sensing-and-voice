@@ -50,10 +50,12 @@ class Trial(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.exchange(synth)).type, "error")
 
     @patch("realtime.speak", new_callable=AsyncMock)
-    async def test_cap(self, speak):
-        self.bridge.calls = [time.monotonic()] * 30
+    async def test_last_allowed_turn(self, speak):
+        speak.return_value = bytes(4800)
+        self.bridge.calls = [time.monotonic()] * 29
         req = Transcript(
             self.bridge.stash("turn", b"test"), context={"device_id": "demo"}
         ).event()
-        self.assertEqual((await self.exchange(req)).type, "error")
-        speak.assert_not_awaited()
+        self.assertEqual((await self.exchange(req)).type, "handled")
+        speak.assert_awaited_once()
+        self.assertEqual(len(self.bridge.calls), 30)

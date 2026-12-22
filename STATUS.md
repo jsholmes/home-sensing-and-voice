@@ -5,13 +5,13 @@ Start with [ready issues](https://github.com/jsholmes/home-sensing-and-voice/iss
 ## Current baseline
 
 - [Commissioning](apps/voice/README.md) prepares local speech on compatible Home Assistant OS systems. Its tests simulate Supervisor. Installation and physical pairing are separate.
-- [Realtime](apps/voice/REALTIME.md) supports a single satellite. A synthetic question returned audio. A physical trial hit busy and incomplete responses with silent error playback. A larger response limit and diagnostic reason were added. Successful physical playback after that change remains unverified.
+- [Realtime](apps/voice/REALTIME.md) supports a single satellite. A synthetic question returned audio. A physical trial hit busy and incomplete responses with silent error playback. The bridge now returns a local failure cue on recoverable errors. Physical playback and end-to-end timing still need verification.
 - [Mac pilot](apps/voice/mac/README.md) is an optional historical text prototype. The active voice direction uses frontier providers. The synthetic Mac fixture never needs a household account.
 - The offline demo tests byte transport, not audio quality. Cross-room arbitration, durable memory, speaker identity, delegation, sensing service and autonomous announcements are not implemented.
 
 ## First independent changes
 
-1. [#3](https://github.com/jsholmes/home-sensing-and-voice/issues/3) Reproduce the error path in test_realtime.py. The bridge rejects a second turn while busy. Generic error text cannot be played as a one-use audio reference. Keep partial responses private.
+1. [#3](https://github.com/jsholmes/home-sensing-and-voice/issues/3) See test_failures.py for paired error recovery. Count a failure cue as a failed task even when audio is heard.
 2. [#4](https://github.com/jsholmes/home-sensing-and-voice/issues/4) Own the benchmark fixture and trace schema separately. Preserve failures and distinguish acoustic from server timing.
 3. [#8](https://github.com/jsholmes/home-sensing-and-voice/issues/8) Define the read-only sensor boundary. Include unavailable, stale and ambiguous rooms. Coordinate contract names before modifying the bridge.
 
