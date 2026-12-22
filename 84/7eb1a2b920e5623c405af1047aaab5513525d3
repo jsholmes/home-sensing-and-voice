@@ -1,0 +1,67 @@
+.github/ISSUE_TEMPLATE/task.md
+  s_6645f427007903::t_3fa54dbf1a1176 1-11
+.github/pull_request_template.md
+  s_6645f427007903::t_6e5c8163820bc6 1-8
+.github/workflows/test.yml
+  s_6645f427007903::t_904d562195a8d2 1-18
+AGENTS.md
+  s_6cf5b9998f878d::t_e6fb7479a85538 12,14-17
+ARCHITECTURE.md
+  s_6cf5b9998f878d::t_a0d2c3e98e15af 1-11
+Makefile
+  s_6cf5b9998f878d::t_ba4090021874ed 1-9
+README.md
+  s_6cf5b9998f878d::t_c3bd358de30ce9 5-17,27
+STATUS.md
+  s_6cf5b9998f878d::t_3bd49ff483a339 1-33
+VISION.md
+  s_6cf5b9998f878d::t_784d966770bd4c 1-22
+apps/voice/REALTIME.md
+  s_6cf5b9998f878d::t_7e967e7281ce4a 1-13
+apps/voice/demo.py
+  s_6cf5b9998f878d::t_e023866ac9dbe5 1-51
+apps/voice/mac/Jarvis.swift
+  s_6cf5b9998f878d::t_f0e9c13704297a 1-214
+apps/voice/mac/README.md
+  s_6cf5b9998f878d::t_4b9226ec6742e8 1-16
+apps/voice/mac/build.sh
+  s_6cf5b9998f878d::t_42f0786a4d733a 1-12
+apps/voice/mac/demo.py
+  s_6cf5b9998f878d::t_2ab8aaca661531 1-10
+apps/voice/realtime.py
+  s_6cf5b9998f878d::t_9bf336e069b513 1-298
+apps/voice/test_realtime.py
+  s_6cf5b9998f878d::t_d57ee62708d921 1-59
+docs/decisions/0001-boundaries.md
+  s_6cf5b9998f878d::t_f67f665d7b7f75 1-5
+docs/roadmap.md
+  s_6cf5b9998f878d::t_7cdde254c8eb4f 3-4
+requirements.in
+  s_6cf5b9998f878d::t_354ae6dbfcd30e 1-2
+requirements.lock
+  s_6cf5b9998f878d::t_17882df1c4af8e 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "847eb1a2b920e5623c405af1047aaab5513525d3",
+  "prompts": {},
+  "sessions": {
+    "s_6645f427007903": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29168-e277-7b81-8dc9-71ecc6ce3535",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
