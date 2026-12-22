@@ -42,6 +42,14 @@ Proposed `GET /v1/context?site=demo&room=kitchen&at=…` returns only timestampe
 
 **Speaker attribution experiment.** With consent, compare audio-only identification, room-only priors and fused evidence. Pair the utterance time with anonymous person tracks, recent doorway transitions, visible speaking activity, optional voice embeddings and nearby opt-in BLE or UWB tags. A watch left on a table, a silent bystander or a visitor must be test cases. Score wrong-person assignments, correct assignments and abstentions separately on held-out days. Keep identity optional. Never use an inferred speaker as authorization for locks, purchases or private information.
 
+### Offline speaker hints
+
+Run `.venv/bin/python apps/voice/speaker.py` after setup. [The replay](../apps/voice/speaker.py) begins with invented scores. Eight examples deliberately include an impostor accepted as known, a known speaker rejected and a known speaker mistaken for another. Report false accepts against unknown attempts, abstentions against known attempts and wrong known assignments separately. The measured time covers only the score decision. Real identification accuracy, model cost and end-to-end latency are unknown.
+
+An optional async source can run alongside an ordinary response. It must support cancellation and keep blocking inference off the event loop. A hint must finish inside the 80 ms trial budget and before the answer. Ambiguity, an unavailable source, unapproved labels and timeouts yield no candidate. The 0.90 threshold and 0.15 margin are test settings. Calibrate on held-out speakers before any live use.
+
+The roster accepts only explicitly opted-in labels per site. No audio, voiceprints or enrollments are saved. Live enrollment requires separate informed consent and revocation controls, and is unavailable here. A hint cannot grant access, control equipment or authorize a message. [Private recall](../apps/voice/RECALL.md) separately requires trusted authentication and private output.
+
 ### Can the same Voice PE also sense Wi-Fi motion?
 
 Try this only after establishing stock voice performance. Keep one unit untouched. Save a known-good [firmware](https://github.com/esphome/home-assistant-voice-pe) and recovery procedure. Check the firmware pin and available resources before attempting a custom ESPHome build with [ESPectre](https://esphome.io/components/espectre/) on the other. Verify the recovery path before flashing. The S3 supports 2.4 GHz CSI. Simultaneous voice and CSI on this device remains unverified. [Radio changes](https://espectre.dev/guides/esphome/) can reduce throughput.
