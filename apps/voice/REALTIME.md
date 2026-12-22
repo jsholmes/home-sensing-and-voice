@@ -40,3 +40,7 @@ The bridge does not include the room inventory in session instructions. It suppl
 Room matching ignores case, repeated whitespace and hyphens. There is no partial or neighboring-room match. The reader cache clears on a failed poll. Values expire at 600 seconds and future readings are invalid. Clock location follows the host, so check its time zone before deployment.
 
 The bridge discards any tool preamble and requests one final answer with tool choice disabled. The existing 18-second provider deadline covers both responses. Check spoken accuracy and the extra network round trip in an authorized trial. Offline tests check the tool boundary and provider frames. They cannot guarantee that a model chooses the right tool or says the returned value correctly.
+
+## Connection timing
+
+The default path opens the provider session after the paired conversation arrives. See [the streaming experiment](STREAMING.md) for a disabled-by-default preconnection option, an offline synthetic preview, hardware limits and rollback. Deploy realtime.py, facts.py and turn.py from the same revision.
