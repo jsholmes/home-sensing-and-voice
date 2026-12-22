@@ -1,0 +1,31 @@
+apps/voice/speaker.py
+  s_6cf5b9998f878d::t_714d3e4dd18e84 1-138
+apps/voice/test_speaker.py
+  s_6645f427007903::t_17d0411ca423a2 1-172
+docs/voice.md
+  s_6645f427007903::t_65388b70244e19 45-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1cdc23a4800e25a234ad80b7eba65f61f429402f",
+  "prompts": {},
+  "sessions": {
+    "s_6645f427007903": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29168-e277-7b81-8dc9-71ecc6ce3535",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
