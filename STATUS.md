@@ -13,7 +13,7 @@ Start with [ready issues](https://github.com/jsholmes/home-sensing-and-voice/iss
 ## First independent changes
 
 1. [#3](https://github.com/jsholmes/home-sensing-and-voice/issues/3) See test_failures.py for paired error recovery. Count a failure cue as a failed task even when audio is heard.
-2. [#4](https://github.com/jsholmes/home-sensing-and-voice/issues/4) Own the benchmark fixture and trace schema separately. Preserve failures and distinguish acoustic from server timing.
+2. [#4](https://github.com/jsholmes/home-sensing-and-voice/issues/4) See the [benchmark guide](apps/voice/BENCHMARK.md) for the trace format, replay command and physical protocol. Reuse them for #5, #6 and #12. The physical run is still to be done.
 3. [#8](https://github.com/jsholmes/home-sensing-and-voice/issues/8) Define the read-only sensor boundary. Include unavailable, stale and ambiguous rooms. Coordinate contract names before modifying the bridge.
 
 ## Backlog at bootstrap
