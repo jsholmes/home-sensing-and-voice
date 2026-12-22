@@ -8,10 +8,12 @@ import unittest
 import wave
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import benchmark
 import voice_trace
 from voice_trace import TraceError, failure, parse
+from wyoming.event import async_read_event
 
 HERE = Path(__file__).parent
 FIXTURE = HERE / "fixtures" / "synthetic-trace.jsonl"
@@ -78,6 +80,7 @@ class Contract(unittest.TestCase):
         secret = "private words"
         for record in (
             event("answer_start", 1) | {"transcript": secret},
+            event("answer_start", 1, "kids-bedroom"),
             event(secret, 1),
             outcome("failed", reason=secret),
             turn(secret),
@@ -100,7 +103,7 @@ class Contract(unittest.TestCase):
     def test_bad_order_and_values(self) -> None:
         self.rejects("must come first", turn())
         self.rejects("not opened", run(), event("cue_start", 1))
-        self.rejects("undeclared", run(), turn(), event("cue_start", 1, "other"))
+        self.rejects("undeclared", run(), turn(), event("cue_start", 1, "mic9"))
         self.rejects(
             "backwards", run(), turn(), event("wake_end", 9), event("cue_start", 8)
         )
@@ -115,6 +118,9 @@ class Contract(unittest.TestCase):
         self.rejects("need a reason", run(), turn(), outcome("failed"))
         self.rejects("need a reason", run(), turn(), outcome(reason="busy"))
         self.rejects("go together", run(), turn(), outcome(cost_usd=1.0))
+        self.rejects(
+            "expects wake_cue", run(), turn(), outcome("failed", reason="wake_missed")
+        )
         self.rejects("one kind", run(), turn("t01", "answer", "action"))
         self.rejects(
             "listen_hours", run(), {"type": "false_wake", "clock": "mic", "t_ms": 1}
@@ -213,6 +219,71 @@ class Accounting(unittest.TestCase):
             )
             self.assertEqual(row(trace, ANSWER)[4:6], [0, 1])
 
+    def test_ok_cannot_hide_a_failure_cue(self) -> None:
+        trace = parse(
+            text(
+                run(),
+                turn(),
+                event("request_end", 0),
+                event("failure_cue_start", 50),
+                event("answer_start", 100),
+                outcome(),
+            )
+        )
+        self.assertEqual(failure(trace, trace.attempts[0]), "failure_cue")
+        self.assertEqual(row(trace, ANSWER)[4:6], [0, 1])
+
+    def test_wake_needs_evidence(self) -> None:
+        records = [run(3)]
+        for ident, events, reason in (
+            ("t01", ["cue_start"], "timeout"),
+            ("t02", [], "timeout"),
+            ("t03", [], "wake_missed"),
+        ):
+            records += [turn(ident, "wake_cue"), event("wake_end", 0, ident=ident)]
+            records += [event(name, 9, ident=ident) for name in events]
+            records.append(outcome("failed", ident, reason=reason))
+        trace = parse(text(*records))
+        wakes = next(
+            r for r in benchmark.reliability_rows(trace) if r[0] == "Wakes recognized"
+        )
+        self.assertRegex(str(wakes[1]), r"^1/3 .*1 missed, 1 with no evidence")
+
+    def test_output_that_never_halts(self) -> None:
+        trace = parse(
+            text(
+                run(),
+                turn("t01", "interruption"),
+                event("interrupt_start", 0),
+                outcome(),
+            )
+        )
+        self.assertEqual(failure(trace, trace.attempts[0]), "not_halted")
+        self.assertIn(
+            ["Silent failures", "0/1", "0"], list(benchmark.reliability_rows(trace))
+        )
+
+    def test_failed_turns_do_not_shape_server_timing(self) -> None:
+        records = [run(2)]
+        for ident, at, result in (
+            ("t01", 5, outcome("failed", "t01", reason="incomplete")),
+            ("t02", 900, outcome(ident="t02")),
+        ):
+            records += [
+                turn(ident),
+                event("input_end", 0, "bridge", ident),
+                event("provider_done", at, "bridge", ident),
+                event("answer_start", 1, ident=ident),
+                result,
+            ]
+        rows = list(benchmark.server_rows(parse(text(*records))))
+        self.assertEqual(
+            next(r for r in rows if r[:2] == ["Input end to provider done", "warm"])[
+                2:
+            ],
+            [2, 1, 1, "900.0", "900.0"],
+        )
+
     def test_statistics(self) -> None:
         self.assertEqual(benchmark.p95([float(n) for n in range(1, 101)]), 95)
         self.assertEqual(benchmark.p95([float(n) for n in range(1, 20)]), 19)
@@ -248,6 +319,34 @@ class Capture(unittest.TestCase):
         self.assertIn("LOOPBACK", report)
         self.assertEqual(row(trace, ANSWER)[4], 0)
 
+    def test_loopback_survives_a_cut_connection(self) -> None:
+        async def cut(_self: Any, reader: Any, writer: Any) -> None:
+            # Read the request first, or the close arrives as a connection reset.
+            while (event := await async_read_event(reader)) is not None:
+                if event.type == "audio-stop":
+                    break
+            writer.write(b'{"type":"transcript","data_length":50}\n{')
+            await writer.drain()
+            writer.close()
+
+        with patch("realtime.Bridge.handle", cut):
+            records = asyncio.run(benchmark.loopback(1, 2, 0, 0, "test"))
+        self.assertEqual(voice_trace.reasons(parse(text(*records))), {"other": 2})
+
+    def test_onset_times_do_not_drift(self) -> None:
+        rate = 22050
+        samples = array.array("h", [0] * (rate * 30) + [8000] * rate)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "tone.wav"
+            with wave.open(str(path), "wb") as out:
+                out.setnchannels(1)
+                out.setsampwidth(2)
+                out.setframerate(rate)
+                out.writeframes(samples.tobytes())
+            ((start, end),) = benchmark.onsets(path, -45, 50)
+        self.assertAlmostEqual(start, 30000, delta=10)
+        self.assertEqual(end, 31000)
+
     def test_onsets(self) -> None:
         def tone(milliseconds: int, level: int) -> list[int]:
             return [level, -level] * (8 * milliseconds)
@@ -273,3 +372,4 @@ class Capture(unittest.TestCase):
             self.assertEqual(
                 benchmark.onsets(path, -45, 300), [(100, 300), (800, 1100)]
             )
+            self.assertEqual(len(benchmark.onsets(path, -45, 50)), 3)

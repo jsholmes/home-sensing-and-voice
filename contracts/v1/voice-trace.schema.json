@@ -67,7 +67,7 @@
           "title": "Event"
         },
         "clock": {
-          "pattern": "^[a-z][a-z0-9-]{0,23}$",
+          "pattern": "^(mic|bridge|host)[0-9]{0,3}$",
           "title": "Clock",
           "type": "string"
         },
@@ -96,7 +96,7 @@
           "type": "string"
         },
         "clock": {
-          "pattern": "^[a-z][a-z0-9-]{0,23}$",
+          "pattern": "^(mic|bridge|host)[0-9]{0,3}$",
           "title": "Clock",
           "type": "string"
         },
@@ -147,6 +147,7 @@
                 "incomplete",
                 "expired",
                 "wrong_answer",
+                "not_halted",
                 "other"
               ],
               "type": "string"
@@ -227,9 +228,10 @@
           "$ref": "#/$defs/Versions"
         },
         "clocks": {
+          "additionalProperties": false,
           "minProperties": 1,
           "patternProperties": {
-            "^[a-z][a-z0-9-]{0,23}$": {
+            "^(mic|bridge|host)[0-9]{0,3}$": {
               "$ref": "#/$defs/Clock"
             }
           },

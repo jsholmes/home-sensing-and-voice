@@ -11,18 +11,12 @@ import statistics
 import sys
 import time
 import wave
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from wyoming.asr import Transcribe, Transcript
-from wyoming.audio import AudioChunk, AudioStart, AudioStop
-from wyoming.client import AsyncTcpClient
-from wyoming.error import Error
-from wyoming.handle import Handled
-from wyoming.tts import Synthesize
-
+from pydantic import ValidationError
 from voice_trace import (
     ADAPTER,
     REPLIES,
@@ -35,6 +29,12 @@ from voice_trace import (
     load,
     reasons,
 )
+from wyoming.asr import Transcribe, Transcript
+from wyoming.audio import AudioChunk, AudioStart, AudioStop
+from wyoming.client import AsyncTcpClient
+from wyoming.error import Error
+from wyoming.handle import Handled
+from wyoming.tts import Synthesize
 
 BANNER = {
     "synthetic": "SYNTHETIC. Invented numbers that exercise the report. Not a measurement of any device.",
@@ -66,7 +66,7 @@ def share(good: int, total: int) -> str:
     if not total:
         return "not exercised"
     low, high = wilson(good, total)
-    return f"{good}/{total} ({100 * good / total:.1f}%, 95% CI {low:.1f} to {high:.1f})"
+    return f"{good}/{total} ({100 * good / total:.2f}%, 95% CI {low:.1f} to {high:.1f})"
 
 
 def ms(value: float | None) -> str:
@@ -137,16 +137,24 @@ def unexercised(trace: Trace) -> str:
     return "Not exercised: " + ("; ".join(missing) or "none") + "."
 
 
-def silent(trace: Trace, attempt: Attempt) -> bool:
-    """Failed with nothing audible. A missed wake is counted on its own row."""
-    return failure(trace, attempt) not in (None, "wake_missed") and not attempt.count(
-        *REPLIES, "failure_cue_start"
+def audible(trace: Trace, attempt: Attempt) -> bool:
+    """Something answered the person. Output that never halted was still heard."""
+    return failure(trace, attempt) == "not_halted" or bool(
+        attempt.count(*REPLIES, "failure_cue_start")
     )
 
 
-def missed_wake(trace: Trace, attempt: Attempt) -> bool:
-    return failure(trace, attempt) == "wake_missed" or (
-        attempt.outcome is None and not attempt.first("cue_start")
+def silent(trace: Trace, attempt: Attempt) -> bool:
+    """Failed with nothing audible. A missed wake is counted on its own row."""
+    return failure(trace, attempt) not in (None, "wake_missed") and not audible(
+        trace, attempt
+    )
+
+
+def woke(attempt: Attempt) -> bool:
+    """Any sound from the satellite shows that it woke."""
+    return bool(
+        attempt.count("cue_start", "filler_start", "failure_cue_start", *REPLIES)
     )
 
 
@@ -165,8 +173,12 @@ def reliability_rows(trace: Trace) -> Iterator[list[object]]:
             yield [name, "not measured", goal]
         return
     wakes = [a for a in trace.attempts if "wake_cue" in a.turn.expects]
-    heard = sum(not missed_wake(trace, a) for a in wakes)
-    yield ["Wakes recognized", share(heard, len(wakes)), "≥ 95%"]
+    heard = sum(woke(a) for a in wakes)
+    missed = sum(failure(trace, a) == "wake_missed" for a in wakes)
+    result = share(heard, len(wakes))
+    if unclear := len(wakes) - heard - missed:
+        result += f"; {missed} missed, {unclear} with no evidence either way"
+    yield ["Wakes recognized", result, "≥ 95%"]
     hours = trace.run.listen_hours
     yield [
         "False wakes",
@@ -185,14 +197,18 @@ def reliability_rows(trace: Trace) -> Iterator[list[object]]:
 def server_rows(trace: Trace) -> Iterator[list[object]]:
     for label, end in SERVER_INTERVALS:
         for state in ("cold", "warm"):
-            group = [
-                a
-                for a in trace.attempts
-                if a.turn.start == state and a.first("input_end")
+            group = [a for a in trace.attempts if a.turn.start == state]
+            good = [a for a in group if failure(trace, a) is None]
+            found = [interval(a, "input_end", end) for a in good]
+            values = [v for v in found if v is not None and v >= 0]
+            yield [
+                label,
+                state,
+                len(group),
+                len(group) - len(good),
+                len(values),
+                *spread(values),
             ]
-            found = [interval(a, "input_end", end) for a in group]
-            values = [v for v in found if v is not None]
-            yield [label, state, len(group), len(values), *spread(values)]
 
 
 def failure_rows(trace: Trace) -> Iterator[list[object]]:
@@ -203,12 +219,12 @@ def failure_rows(trace: Trace) -> Iterator[list[object]]:
                 for t in a.turn.expects
                 if (value := interval(a, *TARGETS[t][1:3])) is not None
             ]
-            audible = "yes" if a.count(*REPLIES, "failure_cue_start") else "no"
+            heard = "yes" if audible(trace, a) else "no"
             yield [
                 a.turn.turn,
                 a.turn.start,
                 reason,
-                audible if trace.acoustic else "not measured",
+                heard if trace.acoustic else "not measured",
                 "; ".join(seen) or "—",
             ]
 
@@ -231,9 +247,9 @@ def cost_rows(trace: Trace) -> Iterator[list[object]]:
             yield [
                 basis,
                 f"{len(priced)}/{len(trace.attempts)}",
-                f"{total:.4f}",
-                f"{wasted:.4f}",
-                f"{total / good:.4f}" if complete else "—",
+                f"{total:.6f}",
+                f"{wasted:.6f}",
+                f"{total / good:.6f}" if complete else "—",
             ]
 
 
@@ -279,9 +295,12 @@ def render(trace: Trace) -> str:
     out += [
         "## Server timing",
         "",
-        "Diagnostic only. API completion and delivered bytes do not prove playback.",
+        "Diagnostic only. API completion and delivered bytes do not prove playback. Times cover successful turns.",
         "",
-        *table("Interval|Start|Turns|Observed|Median ms|p95 ms", server_rows(trace)),
+        *table(
+            "Interval|Start|Attempts|Failed|Observed|Median ms|p95 ms",
+            server_rows(trace),
+        ),
     ]
     if costs := list(cost_rows(trace)):
         out += [
@@ -298,7 +317,7 @@ def render(trace: Trace) -> str:
 async def exchange(host: str, port: int, *events: Any) -> list[Any]:
     """One Wyoming connection. Returns events up to the stage's final one."""
     received = []
-    async with AsyncTcpClient(host, port, read_timeout=5) as client:
+    async with AsyncTcpClient(host, port, read_timeout=20) as client:
         for event in events:
             await client.write_event(event.event())
         while (event := await client.read_event()) is not None:
@@ -327,11 +346,17 @@ async def loopback(
                 "firmware": "none",
                 "bridge": bridge,
                 "provider": "fake",
-                "model": f"fixed-delay-{delay_ms:g}ms",
+                "model": f"delay-{delay_ms:g}ms-"
+                + (f"fault-every-{fail_every}" if fail_every else "no-faults"),
             },
-            "clocks": {"process": {"layer": "server", "uncertainty_ms": 1}},
+            "clocks": {"host": {"layer": "server", "uncertainty_ms": 1}},
         }
     ]
+    # Refuse a bad label before the run instead of after it.
+    try:
+        ADAPTER.validate_json(json.dumps(records[0]))
+    except ValidationError:
+        raise ValueError("the bridge label must look like a version") from None
 
     def mark(turn: str, event: str, at: float) -> None:
         records.append(
@@ -339,7 +364,7 @@ async def loopback(
                 "type": "event",
                 "turn": turn,
                 "event": event,
-                "clock": "process",
+                "clock": "host",
                 "t_ms": round(at, 3),
             }
         )
@@ -403,11 +428,19 @@ async def loopback(
         )
         broken = bool(fail_every) and (number + 1) % fail_every == 0
         try:
-            async with asyncio.timeout(20):
+            async with asyncio.timeout(25):
                 reason = await one(turn, port, broken)
         except TimeoutError:
             reason = "timeout"
-        except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        except (
+            OSError,
+            EOFError,
+            ValueError,
+            KeyError,
+            IndexError,
+            TypeError,
+            AttributeError,
+        ):
             reason = "other"
         outcome: dict[str, Any] = {"type": "outcome", "turn": turn, "status": "ok"}
         if reason:
@@ -421,22 +454,40 @@ async def loopback(
 
 def onsets(path: Path, threshold_db: float, gap_ms: int) -> list[tuple[int, int]]:
     """Start and end in ms of each sound above a threshold, on 10 ms windows."""
+    if not -120 <= threshold_db < 0:
+        raise ValueError("use a threshold from -120 up to 0 dB")
     with wave.open(str(path)) as recording:
         if (recording.getnchannels(), recording.getsampwidth()) != (1, 2):
             raise ValueError("use a 16-bit mono recording")
-        window = recording.getframerate() // 100
+        rate = recording.getframerate()
+        window = max(1, rate // 100)
         floor = 32768 * 10 ** (threshold_db / 20)
         found: list[tuple[int, int]] = []
-        at = 0
+        frames = 0
         while raw := recording.readframes(window):
             samples = array.array("h", raw)
+            # Count frames, because 10 ms is not a whole number of them at every rate.
+            at = round(frames * 1000 / rate)
+            frames += len(samples)
+            end = round(frames * 1000 / rate)
             if math.sqrt(sum(s * s for s in samples) / len(samples)) >= floor:
                 if found and at - found[-1][1] < gap_ms:
-                    found[-1] = (found[-1][0], at + 10)
+                    found[-1] = (found[-1][0], end)
                 else:
-                    found.append((at, at + 10))
-            at += 10
+                    found.append((at, end))
+        if not frames:
+            raise ValueError("the recording has no audio")
     return found
+
+
+def number(low: float, high: float, kind: type = int) -> Callable[[str], float]:
+    def check(value: str) -> float:
+        parsed: float = kind(value)
+        if not low <= parsed <= high:
+            raise argparse.ArgumentTypeError(f"use {low:g} to {high:g}")
+        return parsed
+
+    return check
 
 
 def schema() -> str:
@@ -450,29 +501,37 @@ def main() -> None:
     replay.add_argument("trace", type=Path)
     loop = commands.add_parser("loopback", help="trace the bridge with a fake provider")
     loop.add_argument("trace", type=Path, help="file to write, outside Git")
-    loop.add_argument("--sessions", type=int, default=20)
+    loop.add_argument("--sessions", type=number(1, 500), default=20)
     loop.add_argument(
         "--turns",
-        type=int,
+        type=number(1, 30),
         default=6,
-        choices=range(1, 31),
-        metavar="1..30",
         help="per session, within the bridge's hourly limit",
     )
-    loop.add_argument("--delay-ms", type=float, default=50)
-    loop.add_argument("--fail-every", type=int, default=10, help="0 for none")
+    loop.add_argument("--delay-ms", type=number(0, 15000, float), default=50)
+    loop.add_argument(
+        "--fail-every", type=number(0, 10**6), default=7, help="0 for none"
+    )
     loop.add_argument("--bridge", default="unrecorded", help="commit under test")
     sound = commands.add_parser("onsets", help="time the sounds in a local WAV")
     sound.add_argument("recording", type=Path)
     sound.add_argument("--threshold-db", type=float, default=-45)
-    sound.add_argument("--gap-ms", type=int, default=300)
+    sound.add_argument(
+        "--gap-ms",
+        type=number(0, 10000),
+        default=50,
+        help="join sounds separated by less than this",
+    )
     commands.add_parser("schema", help="print the contract as JSON Schema")
     args = parser.parse_args()
     try:
         if args.command == "schema":
             print(schema(), end="")
         elif args.command == "onsets":
-            for start, end in onsets(args.recording, args.threshold_db, args.gap_ms):
+            sounds = onsets(args.recording, args.threshold_db, args.gap_ms)
+            if not sounds:
+                print("nothing is above the threshold", file=sys.stderr)
+            for start, end in sounds:
                 print(json.dumps({"start_ms": start, "end_ms": end}))
         else:
             if args.command == "loopback":

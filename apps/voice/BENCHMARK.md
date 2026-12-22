@@ -4,7 +4,7 @@ Turns a trace of voice turns into a report against the [acceptance targets](../.
 
 ```sh
 make replay-voice   # the committed synthetic trace, identical output every time
-make bench-voice    # 120 turns through the real bridge with a fake provider
+make bench-voice    # 120 turns through the real bridge with a fake provider and planned faults
 ```
 
 The replay output is committed as the [example report](fixtures/example-report.md). Its numbers are invented to exercise many kinds of failure. `make bench-voice` writes its trace to the ignored `artifacts/` folder.
@@ -17,7 +17,7 @@ The replay output is committed as the [example report](fixtures/example-report.m
 
 ## Trace format
 
-One JSON object per line. [voice_trace.py](voice_trace.py) defines and validates it. [voice-trace.schema.json](../../contracts/v1/voice-trace.schema.json) is generated from that file by `benchmark.py schema`, and a test fails if they differ. The schema covers single records. Rules that span records, such as ordering, are only in the parser.
+One JSON object per line. [voice_trace.py](voice_trace.py) defines and validates it. [voice-trace.schema.json](../../contracts/v1/voice-trace.schema.json) is generated from that file by `benchmark.py schema`, and a test fails if they differ. The schema covers the shape of each record. The parser adds rules about order, clocks and fields that go together, so validate with `benchmark.py replay`.
 
 | Record | Purpose |
 |---|---|
@@ -27,7 +27,7 @@ One JSON object per line. [voice_trace.py](voice_trace.py) defines and validates
 | `outcome` | `ok`, or `failed` with a reason. Optional cost, marked `estimated` or `observed` |
 | `false_wake` | A wake that nobody asked for |
 
-**Clocks.** Each clock is `acoustic` or `server`. Playback events need an acoustic clock and provider events need a server clock, so an API response cannot be recorded as playback. The report subtracts times only when both come from the same clock. Use a new clock name after a reboot and for each recording. Recorder and server clocks are never combined.
+**Clocks.** Each clock is `acoustic` or `server`. Playback events need an acoustic clock and provider events need a server clock, so an API response cannot be recorded as playback. The report subtracts times only when both come from the same clock. Names are `mic`, `bridge` or `host` with an optional number. Use a new number after a reboot and for each recording. Recorder and server clocks are never combined.
 
 **Acoustic events.** `wake_end`, `cue_start`, `request_end`, `filler_start`, `answer_start`, `action_confirmed`, `failure_cue_start`, `interrupt_start`, `output_halted`. `answer_start` is the first sound of the useful answer. "Let me check" is `filler_start`.
 
@@ -38,14 +38,14 @@ One JSON object per line. [voice_trace.py](voice_trace.py) defines and validates
 ## How turns are counted
 
 - Every `turn` counts as an attempt. The file is rejected if the number of turns differs from the plan on the `run` line.
-- A turn without an outcome fails as `no_outcome`. An `ok` turn in a trace with an acoustic clock fails as `no_playback` if its reply was not heard, or `premature` if the reply began before the request ended.
+- A turn without an outcome fails as `no_outcome`. In a trace with an acoustic clock, an `ok` turn still fails as `failure_cue` if the cue played, `no_playback` if a reply was not heard, `not_halted` if an interruption did not stop the output, or `premature` if the reply began before the request ended.
 - The time to a failed turn's reply stays out of the median, so a fast wrong answer cannot improve it. It is listed under failed turns. A wake cue or a halt that was heard still counts if the answer later failed.
 - Within target divides by all attempts. Read it with the median and p95, which cover measured attempts only.
 - p95 uses the nearest rank. It is the slowest measured attempt below 20 samples.
-- A silent failure had neither a reply nor a failure cue. A missed wake is counted under wakes recognized instead.
+- A silent failure had neither a reply nor a failure cue. A missed wake is counted under wakes recognized instead. A wake counts as recognized only if the satellite made a sound. Record `wake_missed` when you know it did not wake.
 - Cold and warm are never pooled. **Cold** is the first turn after the bridge and satellite restart. In a loopback run it is only a new `Bridge` object in the same process. The current bridge opens a provider session for every turn, so warm does not mean a warm provider connection.
 
-**Sample sizes.** Zero failures in 299 turns are needed to support 99% success with 95% confidence. Zero false wakes in 72 device-hours are needed to support under one per device-day. Twenty turns are enough to find problems, not to confirm a target.
+**Sample sizes.** The report's 95% interval stays above 99% success only after 381 turns with no failure, for cold and warm separately. For false wakes, about 72 device-hours with none are needed to support under one per device-day, using a one-sided 95% bound. Twenty turns are enough to find problems, not to confirm a target.
 
 ## Physical test protocol
 
@@ -72,7 +72,7 @@ This needs an operator, an approved satellite and consent. CI never runs it. Che
 
 **Label**
 
-1. List the sounds. Choose a threshold above a silent part of the recording.
+1. List the sounds. Choose a threshold above a silent part of the recording. Sounds less than `--gap-ms` apart are joined, 50 ms by default. Keep it well below the gap you want to measure, or a quick cue merges into the wake phrase. Natural speech will split into several sounds.
 
    ```sh
    .venv/bin/python apps/voice/benchmark.py onsets /private/example/session.wav --threshold-db -45

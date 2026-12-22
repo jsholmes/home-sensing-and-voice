@@ -27,9 +27,9 @@ Median and p95 cover measured attempts only. Within target divides by every atte
 
 | Measure | Result | Goal |
 |---|---|---|
-| Successful turns, cold | 4/5 (80.0%, 95% CI 37.6 to 96.4) | ≥ 99% |
-| Successful turns, warm | 31/38 (81.6%, 95% CI 66.6 to 90.8) | ≥ 99% |
-| Wakes recognized | 38/39 (97.4%, 95% CI 86.8 to 99.5) | ≥ 95% |
+| Successful turns, cold | 4/5 (80.00%, 95% CI 37.6 to 96.4) | ≥ 99% |
+| Successful turns, warm | 31/38 (81.58%, 95% CI 66.6 to 90.8) | ≥ 99% |
+| Wakes recognized | 38/39 (97.44%, 95% CI 86.8 to 99.5) | ≥ 95% |
 | False wakes | 1 in 12 h (2.0 per device-day) | < 1 per device-day |
 | Silent failures | 4/43 | 0 |
 | Turns with more than one reply | 1/43 | 0 |
@@ -51,19 +51,19 @@ By reason: busy 1, incomplete 1, no_outcome 1, no_playback 1, provider_error 1, 
 
 ## Server timing
 
-Diagnostic only. API completion and delivered bytes do not prove playback.
+Diagnostic only. API completion and delivered bytes do not prove playback. Times cover successful turns.
 
-| Interval | Start | Turns | Observed | Median ms | p95 ms |
-|---|---|---|---|---|---|
-| Input end to provider first audio | cold | 5 | 4 | 666.0 | 834.0 |
-| Input end to provider first audio | warm | 37 | 33 | 297.0 | 528.0 |
-| Input end to provider done | cold | 5 | 4 | 888.0 | 1112.0 |
-| Input end to provider done | warm | 37 | 33 | 396.0 | 704.0 |
-| Input end to first chunk at the client | cold | 5 | 4 | 943.5 | 1181.0 |
-| Input end to first chunk at the client | warm | 37 | 33 | 420.0 | 748.0 |
+| Interval | Start | Attempts | Failed | Observed | Median ms | p95 ms |
+|---|---|---|---|---|---|---|
+| Input end to provider first audio | cold | 5 | 1 | 4 | 666.0 | 834.0 |
+| Input end to provider first audio | warm | 38 | 7 | 31 | 294.0 | 528.0 |
+| Input end to provider done | cold | 5 | 1 | 4 | 888.0 | 1112.0 |
+| Input end to provider done | warm | 38 | 7 | 31 | 392.0 | 704.0 |
+| Input end to first chunk at the client | cold | 5 | 1 | 4 | 943.5 | 1181.0 |
+| Input end to first chunk at the client | warm | 38 | 7 | 31 | 416.0 | 748.0 |
 
 ## Cost
 
 | Basis | Turns priced | Total USD | Spent on failures | USD per successful turn |
 |---|---|---|---|---|
-| estimated | 42/43 | 0.4100 | 0.0600 | — |
+| estimated | 42/43 | 0.410000 | 0.060000 | — |

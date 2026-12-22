@@ -38,6 +38,7 @@ Reason = Literal[
     "incomplete",
     "expired",
     "wrong_answer",
+    "not_halted",
     "other",
 ]
 
@@ -46,7 +47,7 @@ REPLIES = ("answer_start", "action_confirmed")
 ANSWERS = ("answer", "action", "live_answer", "follow_up")
 
 TurnId = Annotated[str, Field(pattern=r"^t[0-9]{2,6}$")]
-ClockId = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,23}$")]
+ClockId = Annotated[str, Field(pattern=r"^(mic|bridge|host)[0-9]{0,3}$")]
 Version = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")]
 Milliseconds = Annotated[float, Field(ge=0)]
 
@@ -78,7 +79,10 @@ class Run(Record):
     evidence: Literal["synthetic", "loopback", "physical"]
     attempts: Annotated[int, Field(ge=1)]
     versions: Versions
-    clocks: Annotated[dict[ClockId, Clock], Field(min_length=1)]
+    clocks: Annotated[
+        dict[ClockId, Clock],
+        Field(min_length=1, json_schema_extra={"additionalProperties": False}),
+    ]
     listen_hours: Annotated[float, Field(gt=0)] | None = None
 
 
@@ -208,6 +212,10 @@ def parse(text: str) -> Trace:
                 raise fail("failed outcomes, and only those, need a reason")
             if (record.cost_usd is None) != (record.cost_basis is None):
                 raise fail("cost_usd and cost_basis go together")
+            if record.reason == "wake_missed" and (
+                "wake_cue" not in attempt.turn.expects
+            ):
+                raise fail("wake_missed needs a turn that expects wake_cue")
             attempt.outcome = record
             continue
         # Only replies may repeat: a second one is the duplicate being counted.
@@ -270,18 +278,20 @@ def interval(attempt: Attempt, start: str, end: str) -> float | None:
 def failure(trace: Trace, attempt: Attempt) -> str | None:
     """Reason a turn failed, or None.
 
-    no_outcome, no_playback and premature are derived here. A trace cannot record
-    them, and an "ok" outcome cannot hide them.
+    An "ok" outcome cannot hide a missing reply, a failure cue or speech that
+    kept playing.
     """
     if not attempt.outcome:
         return "no_outcome"
     if attempt.outcome.reason:
         return attempt.outcome.reason
     if trace.acoustic:
+        if attempt.first("failure_cue_start"):
+            return "failure_cue"
         for target in attempt.turn.expects:
             _, start, end, _ = TARGETS[target]
             if not attempt.first(end):
-                return "no_playback"
+                return "not_halted" if target == "interruption" else "no_playback"
             if (interval(attempt, start, end) or 0) < 0:
                 return "premature"
     return None
