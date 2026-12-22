@@ -1,0 +1,25 @@
+apps/voice/realtime.py
+  s_6cf5b9998f878d::t_c925a78d733d2e 1,10,12,17,29,39,54,63,88,98,123,140-141,143-144,159,165,168,176,180,183,189,203,217,225,227,230,239-241,247,251,253-254,261-262,264,274
+  s_6cf5b9998f878d::t_058b5856e05a58 2-9,11,13-16,18-28,30-38,40-53,55-62,64-87,89-97,99-122,124-139,142,145-158,160-164,166-167,169-175,177-179,181-182,184-188,190-202,204-216,218-224,226,228-229,231-238,242-246,248-250,252,255-260,263,265-273,275-283
+apps/voice/test_realtime.py
+  s_6cf5b9998f878d::t_05bcaf7c6128b8 1-56
+  s_6cf5b9998f878d::t_aa7a39ef5e5047 57-60
+apps/voice/REALTIME.md
+  s_6cf5b9998f878d::t_f1ceebb99e43b3 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "df58613c2b583961252e3c289ea221e49cccf8ca",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
