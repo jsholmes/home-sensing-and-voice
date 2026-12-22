@@ -1,35 +1,38 @@
 # Engineering handoff
 
-Start with [ready issues](https://github.com/jsholmes/home-sensing-and-voice/issues?q=is%3Aissue%20is%3Aopen%20label%3Aready). Priority order is P0, P1, P2. GitHub Issues holds current ownership and progress.
+Use [open issues](https://github.com/jsholmes/home-sensing-and-voice/issues?q=is%3Aissue%20is%3Aopen) for current ownership and priorities. Read [AGENTS.md](AGENTS.md) before starting. From the repository root with Python 3.12, run
 
-## Current baseline
+```sh
+make setup
+make test
+make demo
+make evaluate
+```
 
-- [Commissioning](apps/voice/README.md) prepares local speech on compatible Home Assistant OS systems. Its tests simulate Supervisor. Installation and physical pairing are separate.
-- [Realtime](apps/voice/REALTIME.md) supports a single satellite. A synthetic question returned audio. A physical trial hit busy and incomplete responses with silent error playback. The bridge now returns a local failure cue on recoverable errors. Physical playback and end-to-end timing still need verification.
-- [Mac pilot](apps/voice/mac/README.md) is an optional historical text prototype. The active voice direction uses frontier providers. The synthetic Mac fixture never needs a household account.
-- The [voice benchmark](apps/voice/BENCHMARK.md) reports on synthetic traces and on a loopback run with a fake provider. No physical run has been made with it, so no VISION.md target has been measured at the speaker.
-- [Read-only lookups](apps/voice/REALTIME.md#read-only-facts) replace the whole-room prompt. [Optional preconnection](apps/voice/STREAMING.md) preserves paired upload. Provisional streaming is confined to a fake test sink.
-- The [memory example](apps/voice/RECALL.md) and [two-room simulator](docs/voice.md#offline-arbitration-replay) run separately. Neither is connected to live conversations or devices. Speaker identity, delegation, sensing and unsolicited speech remain off.
+Setup downloads locked dependencies. After that these four targets require no account, live provider, device or recording. Allow local loopback TCP. The demos use invented data. Their scores cannot establish what anyone heard. No end-to-end acoustic target in [VISION.md](VISION.md) has been demonstrated with the benchmark yet.
 
-## First independent changes
+## What runs together
 
-1. [#3](https://github.com/jsholmes/home-sensing-and-voice/issues/3) See test_failures.py for paired error recovery. Count a failure cue as a failed task even when audio is heard.
-2. [#4](https://github.com/jsholmes/home-sensing-and-voice/issues/4) See the [benchmark guide](apps/voice/BENCHMARK.md) for the trace format, replay command and physical protocol. Reuse them for #5, #6 and #12. The physical run is still to be done.
-3. [#8](https://github.com/jsholmes/home-sensing-and-voice/issues/8) Test model tool selection and spoken fidelity during an authorized trial. Offline tests check fact statuses and exact room resolution.
+The [single-satellite pilot](apps/voice/REALTIME.md) connects a paired Wyoming turn to a frontier voice provider. It can request measured room temperatures and host time. Busy, partial and failed turns have a local failure cue where the reply path survives. A cue still counts as a failed task. The default path buffers the utterance and validated response. An optional connection can open early without uploading speech before pairing. Neither the preconnection nor any experiment below turns on a new household service.
 
-## Backlog at bootstrap
+The [commissioning helper](apps/voice/README.md) prepares a separate local speech pipeline. The [historical Mac pilot](apps/voice/mac/README.md) is a separate text experiment. Do not assume a merged change has reached a running installation.
 
-- P0 [#3 Prevent silent failures on incomplete, busy and failed turns](https://github.com/jsholmes/home-sensing-and-voice/issues/3)
-- P0 [#4 Build a repeatable acoustic latency and reliability harness](https://github.com/jsholmes/home-sensing-and-voice/issues/4)
-- P0 [#5 Stream input and first audio, support cancellation and interruption](https://github.com/jsholmes/home-sensing-and-voice/issues/5) after #4
-- P0 [#6 Benchmark frontier voice architectures on matched conversations](https://github.com/jsholmes/home-sensing-and-voice/issues/6) after #4
-- P1 [#7 Implement durable conversation recall with scoped memory](https://github.com/jsholmes/home-sensing-and-voice/issues/7)
-- P1 [#8 Expose trusted household facts through typed read-only tools](https://github.com/jsholmes/home-sensing-and-voice/issues/8)
-- P1 [#9 Evaluate speaker identification with an unknown-speaker outcome](https://github.com/jsholmes/home-sensing-and-voice/issues/9)
-- P1 [#10 Arbitrate multiple satellites before any action or reply](https://github.com/jsholmes/home-sensing-and-voice/issues/10)
-- P1 [#11 Define a permissioned handoff to a separate personal agent](https://github.com/jsholmes/home-sensing-and-voice/issues/11) after #7
-- P1 [#12 Evaluate stock firmware limits and alternate satellite hardware](https://github.com/jsholmes/home-sensing-and-voice/issues/12) after #4
-- P2 [#13 Connect the sensing diary to voice through an expiring context contract](https://github.com/jsholmes/home-sensing-and-voice/issues/13) after #8
-- P2 [#14 Design proactive event handling with delivery disabled](https://github.com/jsholmes/home-sensing-and-voice/issues/14) after #8
+## Offline experiments
 
-Tests require loopback TCP. No API key, credentials, microphones or deploy access are needed. Record fresh evidence on the issue before handing off. Do not infer physical readiness from CI.
+| Reproduce after setup | What it tests | What is still absent |
+|---|---|---|
+| `make demo-voice` | A synthetic round trip through the [bridge](apps/voice/REALTIME.md) | Physical playback and confirmation of the local error cue |
+| `make demo-sensing` | [A private diary query](apps/sensing/README.md), uncertain transfer, explicit outage and independent facts | Live sensors, real authentication and a persistent diary |
+| `.venv/bin/python apps/voice/demo_recall.py` | [Authorized summaries](apps/voice/RECALL.md), correction and deletion across sessions | Passive retention and live conversation access |
+| `.venv/bin/python apps/voice/arbitration.py` | [Two microphones](docs/voice.md#offline-arbitration-replay), one simulated effect per request | Physical multiroom calibration |
+| `.venv/bin/python apps/voice/speaker.py` | [Unknown-speaker handling](docs/voice.md#offline-speaker-hints) with invented scores | Enrollment, biometrics and measured accuracy |
+| `.venv/bin/python apps/voice/events.py` | [Quiet hours, deduplication and acknowledgement](apps/voice/EVENTS.md) | All delivery is disabled |
+| `.venv/bin/python -m unittest discover -s apps/voice -p test_handoff.py` | [Consent, cancellation and retries](apps/voice/HANDOFF.md) with a mock personal agent | Real messages and external delegation |
+
+## Next engineering decisions
+
+1. [#5 Streaming](https://github.com/jsholmes/home-sensing-and-voice/issues/5) — run `.venv/bin/python apps/voice/stream_trial.py --attempts 30 --stream`. The [direct preview](apps/voice/STREAMING.md) uses a fake sink. Test real interruption through the playback queue before enabling it. Never equate first client bytes with first useful sound.
+2. [#6 Architecture comparison](https://github.com/jsholmes/home-sensing-and-voice/issues/6) — inspect the [matched cases](apps/voice/COMPARISON.md) with `.venv/bin/python apps/voice/comparison.py --cases`. Only the native path has an optional paid adapter. The duplex and modular paths still need equivalent trials. Compare actual costs, failures, speech timing and blind ratings before selecting a provider.
+3. [#12 Hardware](https://github.com/jsholmes/home-sensing-and-voice/issues/12) — keep the stock reference. Read [recovery instructions](apps/voice/HARDWARE.md) before any opt-in test. Use the [acoustic protocol](apps/voice/BENCHMARK.md#physical-test-protocol) with consent and matched conditions. No evidence justifies buying or flashing a replacement yet.
+
+Keep recordings, deployment details and credentials outside Git. No paid trial or physical testing is included in the quick start. For loopback fault injection run `make bench-voice`. Give the next agent the issue number, branch, commit, redacted evidence, open questions and next command.

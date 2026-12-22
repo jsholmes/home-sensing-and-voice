@@ -11,12 +11,11 @@ Use Python 3.12, pip and Make. Setup downloads hash-locked packages. Tests and t
 ```sh
 make setup
 make test
-make demo-voice
-make demo-sensing
-make replay-voice
+make demo
+make evaluate
 ```
 
-[The joint demo](apps/sensing/README.md) replays a synthetic room transfer and a sensor outage through a read-only local API. It never contacts live sensors.
+Run individual examples from the [handoff](STATUS.md#offline-experiments). Evaluation uses invented traces for all three voice architectures. [The joint demo](apps/sensing/README.md) replays a synthetic room transfer and a sensor outage through a read-only local API. It never contacts live sensors.
 
 For uv, use `uv venv --python 3.12` and `uv pip sync --require-hashes requirements.lock` instead of make setup. The [speaker bridge](apps/voice/REALTIME.md) is experimental. The [local commissioning helper](apps/voice/README.md) is separate. The [voice benchmark](apps/voice/BENCHMARK.md) explains the report from `make replay-voice`. Read the [known limitations](STATUS.md) before using hardware.
 
