@@ -87,6 +87,51 @@ class ComparisonTests(unittest.TestCase):
                     | {"native": parse(synthetic("native").replace(old, new))}
                 )
 
+    def test_order_is_part_of_a_paired_plan(self):
+        attempts = self.traces["duplex"].attempts
+        attempts[0], attempts[1] = attempts[1], attempts[0]
+        with self.assertRaisesRegex(ValueError, "ordered"):
+            compare(self.traces)
+
+    def test_a_second_reply_cannot_be_scored_as_success(self):
+        candidate = self.traces["native"].attempts[0]
+        candidate.events.append(candidate.first("answer_start"))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            compare(self.traces)
+        candidate.outcome = candidate.outcome.model_copy(
+            update={"status": "failed", "reason": "other"}
+        )
+        report = compare(self.traces)
+        self.assertIn("Duplicate replies 1/8", report)
+        self.assertIn("Correct and delivered 5/7", report)
+        self.assertIn("per successful task 0.013333", report)
+
+    def test_stop_requires_evidence_of_speech_and_interruption(self):
+        case = self.traces["native"].attempts[5]
+        all_events = case.events
+        for missing in ("answer_start", "interrupt_start"):
+            case.events = [e for e in all_events if e.event != missing]
+            with self.assertRaisesRegex(ValueError, "interruption"):
+                compare(self.traces)
+
+    def test_silent_and_unmeasured_turns_are_visible(self):
+        case = self.traces["native"].attempts[2]
+        case.events = []
+        result = compare(self.traces)
+        self.assertIn("silent failures 1/8", result)
+        self.assertIn("measured", result)
+        self.assertIn("unmeasured", result)
+
+    def test_personal_ratings_cannot_attach_to_synthetic_evidence(self):
+        with self.assertRaisesRegex(ValueError, "physical"):
+            compare(self.traces, {n: [5] for n in ARCHITECTURES})
+
+        # Exercise the accepted shape with invented records, never real scores.
+        for trace in self.traces.values():
+            trace.run = trace.run.model_copy(update={"evidence": "physical"})
+        report = compare(self.traces, {n: [5] for n in ARCHITECTURES})
+        self.assertEqual(report.count("Naturalness 5.00/5 (1/7)"), 3)
+
     def test_reading_key_and_unavailable_cases(self):
         rooms = readings(777)
         for name, expected in [
@@ -158,6 +203,42 @@ class SpendingTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(wav.readframes(1), b"\x01\x02")
         with self.assertRaises(ValueError):
             read_question(self.root / report["answer"])
+
+    async def test_paid_adapter_distinguishes_setup_preamble_and_answer_in_mock(self):
+        call = {
+            "type": "function_call",
+            "name": "lookup_fact",
+            "call_id": "test-private",
+            "status": "completed",
+            "arguments": json.dumps({"kind": "temperature", "room": "Studio"}),
+        }
+        usage = {"input_tokens": 10, "output_tokens": 5}
+        delta = {"type": "response.output_audio.delta", "delta": "AQI="}
+
+        def done(output):
+            return {
+                "type": "response.done",
+                "response": {"status": "completed", "usage": usage, "output": output},
+            }
+
+        self.ws.recv.side_effect = [
+            json.dumps(item) for item in (delta, done([call]), delta, done([]))
+        ]
+        report = await run(self.root, "t01", bytes(4800), RESERVE_CENTS, approved=True)
+        self.assertEqual(report["requests"], 2)
+        self.assertEqual(report["estimated_upper_micro_usd"], 1280)
+        self.assertLessEqual(
+            report["server_ms"]["session_ready"], report["server_ms"]["first_delta"]
+        )
+        self.assertLessEqual(
+            report["server_ms"]["first_delta"],
+            report["server_ms"]["after_lookup_delta"],
+        )
+        self.assertLessEqual(
+            report["server_ms"]["validated"], report["response_complete_ms"]
+        )
+        self.assertNotIn("test-private", json.dumps(report))
+        self.assertNotIn("Studio", json.dumps(report))
 
     async def test_meter_limits_response_rounds(self):
         meter = Meter(self.ws)

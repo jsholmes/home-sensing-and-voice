@@ -13,7 +13,7 @@ from pathlib import Path
 
 from comparison import CASES, readings
 from realtime import MODEL, session
-from turn import Wire, exchange, single
+from turn import StageTimes, Wire, exchange, single
 
 # Explicitly reviewed model ceilings and maximum modality rates in micro-USD per token.
 # Count a completely full input context and full output allowance independently.
@@ -110,11 +110,13 @@ async def run(
         raise ValueError("use a private trial directory")
     with closing(sqlite3.connect(root / "budget.sqlite")) as db:
         attempt = reserve(db, case, budget, approved=approved)
-    start = time.monotonic()
+    timing = StageTimes(attempt)
     async with asyncio.timeout(18), session(os.environ["OPENAI_API_KEY"]) as ws:
         meter = Meter(ws)
-        answer = await exchange(meter, single(question), readings(time.time()))
-        elapsed = round((time.monotonic() - start) * 1000, 2)
+        answer = await exchange(
+            meter, single(question), readings(time.time()), timing=timing
+        )
+        elapsed = round((time.monotonic() - timing.start) * 1000, 2)
     path = root / f"{attempt:05d}-{case}.wav"
     with path.open("xb") as buffer, wave.open(buffer, "wb") as output:
         output.setparams((1, 2, 24000, 0, "NONE", "NONE"))
@@ -126,6 +128,7 @@ async def run(
         "reserved_cents": RESERVE_CENTS,
         "estimated_upper_micro_usd": meter.estimate(),
         "response_complete_ms": elapsed,
+        "server_ms": timing.ms,
         "requests": meter.requests,
         "answer": path.name,
     }

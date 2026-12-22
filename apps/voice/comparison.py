@@ -8,8 +8,8 @@ import statistics
 from dataclasses import dataclass
 from pathlib import Path
 
-from benchmark import cost_rows, spread, target_rows
-from voice_trace import Trace, failure, interval, load, parse
+from benchmark import cost_rows, silent, spread, target_rows
+from voice_trace import REPLIES, Trace, failure, interval, load, parse
 
 
 @dataclass(frozen=True)
@@ -150,9 +150,21 @@ def validate(traces: dict[str, Trace]) -> None:
             or trace.run.versions.firmware != reference.versions.firmware
         ):
             raise ValueError("mixed evidence or hardware")
-        paired = {a.turn.turn: (a.turn.start, a.turn.expects) for a in trace.attempts}
-        if paired != {key: (case.start, [case.target]) for key, case in CASES.items()}:
-            raise ValueError("unmatched prompt set")
+        paired = [(a.turn.turn, a.turn.start, a.turn.expects) for a in trace.attempts]
+        if paired != [(key, case.start, [case.target]) for key, case in CASES.items()]:
+            raise ValueError("unmatched ordered prompt set")
+        for attempt in trace.attempts:
+            if failure(trace, attempt):
+                continue
+            if attempt.count(*REPLIES) > 1:
+                raise ValueError("mark a duplicate reply as a failed attempt")
+            if "interruption" in attempt.turn.expects:
+                before = interval(attempt, "answer_start", "interrupt_start")
+                stop = interval(attempt, "interrupt_start", "output_halted")
+                if before is None or before <= 0 or stop is None or stop < 0:
+                    raise ValueError(
+                        "successful interruption requires ordered answer, interruption and halt on the same acoustic clock"
+                    )
 
 
 def blind_sheet(folder: Path) -> None:
@@ -212,6 +224,8 @@ def compare(
 ) -> str:
     validate(traces)
     evidence = traces["native"].run.evidence
+    if ratings is not None and evidence != "physical":
+        raise ValueError("blind listening ratings require physical traces")
     lines = ["# Paired voice comparison", "", f"Evidence · {evidence}", ""]
     if evidence != "physical":
         lines += [
@@ -229,10 +243,16 @@ def compare(
             f"## {name} · {versions.provider} / {versions.model} · {versions.bridge}",
             f"Correct and delivered {passed}/{len(answers)} · Naturalness {natural} ({len(marks)}/{len(answers)})",
         ]
+        total = len(trace.attempts)
+        duplicates = sum(a.count(*REPLIES) > 1 for a in trace.attempts)
+        quiet = sum(silent(trace, a) for a in trace.attempts)
+        lines.append(
+            f"- Duplicate replies {duplicates}/{total} · silent failures {quiet}/{total}"
+        )
         for row in target_rows(trace):
             if row[3]:
                 lines.append(
-                    f"- {row[0]} ({row[1]}) · median {row[7]} ms · p95 {row[8]} ms · within target {row[9]}"
+                    f"- {row[0]} ({row[1]}) · median {row[7]} ms · p95 {row[8]} ms · within target {row[9]} · {row[4]} measured, {row[5]} failed, {row[6]} unmeasured"
                 )
         stopped = [
             t
@@ -241,8 +261,9 @@ def compare(
             and (t := interval(a, "cancel_sent", "provider_stopped")) is not None
         ]
         stops = sum("interruption" in a.turn.expects for a in trace.attempts)
+        median, tail = spread(stopped)
         lines.append(
-            f"- Server cancel to stop · {len(stopped)}/{stops} · median {spread(stopped)[0]} ms"
+            f"- Server cancel to stop · {len(stopped)}/{stops} · median {median} ms · p95 {tail} ms"
         )
         costs = list(cost_rows(trace))
         for basis, count, total, lost, per in costs:
@@ -291,6 +312,8 @@ def main():
         args.new_sheet.mkdir(mode=0o700)
         blind_sheet(args.new_sheet)
         return
+    if args.ratings and not args.traces:
+        parser.error("--ratings requires matched --traces")
     traces = {
         n: load(args.traces / (n + ".jsonl")) if args.traces else parse(synthetic(n))
         for n in ARCHITECTURES
