@@ -1,0 +1,406 @@
+{"type": "run", "schema": 1, "evidence": "synthetic", "attempts": 43, "versions": {"satellite": "demo-satellite", "firmware": "0.0.0-demo", "bridge": "demo", "provider": "demo", "model": "demo-model"}, "clocks": {"mic": {"layer": "acoustic", "uncertainty_ms": 10}, "bridge": {"layer": "server", "uncertainty_ms": 1}}, "listen_hours": 12}
+{"type": "false_wake", "clock": "mic", "t_ms": 5000}
+{"type": "turn", "turn": "t01", "start": "cold", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t01", "event": "wake_end", "clock": "mic", "t_ms": 30000}
+{"type": "event", "turn": "t01", "event": "cue_start", "clock": "mic", "t_ms": 30102}
+{"type": "event", "turn": "t01", "event": "request_end", "clock": "mic", "t_ms": 32500}
+{"type": "event", "turn": "t01", "event": "input_end", "clock": "bridge", "t_ms": 730030}
+{"type": "event", "turn": "t01", "event": "provider_first_audio", "clock": "bridge", "t_ms": 730576}
+{"type": "event", "turn": "t01", "event": "provider_done", "clock": "bridge", "t_ms": 730758}
+{"type": "event", "turn": "t01", "event": "first_chunk", "clock": "bridge", "t_ms": 730803}
+{"type": "event", "turn": "t01", "event": "answer_start", "clock": "mic", "t_ms": 33410}
+{"type": "outcome", "turn": "t01", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t02", "start": "cold", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t02", "event": "wake_end", "clock": "mic", "t_ms": 50000}
+{"type": "event", "turn": "t02", "event": "cue_start", "clock": "mic", "t_ms": 50109}
+{"type": "event", "turn": "t02", "event": "request_end", "clock": "mic", "t_ms": 52500}
+{"type": "event", "turn": "t02", "event": "input_end", "clock": "bridge", "t_ms": 750030}
+{"type": "event", "turn": "t02", "event": "provider_first_audio", "clock": "bridge", "t_ms": 750654}
+{"type": "event", "turn": "t02", "event": "provider_done", "clock": "bridge", "t_ms": 750862}
+{"type": "event", "turn": "t02", "event": "first_chunk", "clock": "bridge", "t_ms": 750914}
+{"type": "event", "turn": "t02", "event": "answer_start", "clock": "mic", "t_ms": 53540}
+{"type": "outcome", "turn": "t02", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t03", "start": "cold", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t03", "event": "wake_end", "clock": "mic", "t_ms": 70000}
+{"type": "event", "turn": "t03", "event": "cue_start", "clock": "mic", "t_ms": 70116}
+{"type": "event", "turn": "t03", "event": "request_end", "clock": "mic", "t_ms": 72500}
+{"type": "event", "turn": "t03", "event": "input_end", "clock": "bridge", "t_ms": 770030}
+{"type": "event", "turn": "t03", "event": "provider_first_audio", "clock": "bridge", "t_ms": 770738}
+{"type": "event", "turn": "t03", "event": "provider_done", "clock": "bridge", "t_ms": 770974}
+{"type": "event", "turn": "t03", "event": "first_chunk", "clock": "bridge", "t_ms": 771033}
+{"type": "event", "turn": "t03", "event": "answer_start", "clock": "mic", "t_ms": 73680}
+{"type": "outcome", "turn": "t03", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t04", "start": "cold", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t04", "event": "wake_end", "clock": "mic", "t_ms": 90000}
+{"type": "event", "turn": "t04", "event": "cue_start", "clock": "mic", "t_ms": 90123}
+{"type": "event", "turn": "t04", "event": "request_end", "clock": "mic", "t_ms": 92500}
+{"type": "event", "turn": "t04", "event": "input_end", "clock": "bridge", "t_ms": 790030}
+{"type": "event", "turn": "t04", "event": "provider_first_audio", "clock": "bridge", "t_ms": 790864}
+{"type": "event", "turn": "t04", "event": "provider_done", "clock": "bridge", "t_ms": 791142}
+{"type": "event", "turn": "t04", "event": "first_chunk", "clock": "bridge", "t_ms": 791211}
+{"type": "event", "turn": "t04", "event": "answer_start", "clock": "mic", "t_ms": 93890}
+{"type": "outcome", "turn": "t04", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t05", "start": "cold", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t05", "event": "wake_end", "clock": "mic", "t_ms": 110000}
+{"type": "event", "turn": "t05", "event": "cue_start", "clock": "mic", "t_ms": 110130}
+{"type": "event", "turn": "t05", "event": "request_end", "clock": "mic", "t_ms": 112500}
+{"type": "event", "turn": "t05", "event": "input_end", "clock": "bridge", "t_ms": 810030}
+{"type": "outcome", "turn": "t05", "status": "failed", "reason": "timeout", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t06", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t06", "event": "wake_end", "clock": "mic", "t_ms": 130000}
+{"type": "event", "turn": "t06", "event": "cue_start", "clock": "mic", "t_ms": 130137}
+{"type": "event", "turn": "t06", "event": "request_end", "clock": "mic", "t_ms": 132500}
+{"type": "event", "turn": "t06", "event": "input_end", "clock": "bridge", "t_ms": 830030}
+{"type": "event", "turn": "t06", "event": "provider_first_audio", "clock": "bridge", "t_ms": 830288}
+{"type": "event", "turn": "t06", "event": "provider_done", "clock": "bridge", "t_ms": 830374}
+{"type": "event", "turn": "t06", "event": "first_chunk", "clock": "bridge", "t_ms": 830395}
+{"type": "event", "turn": "t06", "event": "answer_start", "clock": "mic", "t_ms": 132930}
+{"type": "outcome", "turn": "t06", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t07", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t07", "event": "wake_end", "clock": "mic", "t_ms": 150000}
+{"type": "event", "turn": "t07", "event": "cue_start", "clock": "mic", "t_ms": 150144}
+{"type": "event", "turn": "t07", "event": "request_end", "clock": "mic", "t_ms": 152500}
+{"type": "event", "turn": "t07", "event": "input_end", "clock": "bridge", "t_ms": 850030}
+{"type": "event", "turn": "t07", "event": "provider_first_audio", "clock": "bridge", "t_ms": 850309}
+{"type": "event", "turn": "t07", "event": "provider_done", "clock": "bridge", "t_ms": 850402}
+{"type": "event", "turn": "t07", "event": "first_chunk", "clock": "bridge", "t_ms": 850425}
+{"type": "event", "turn": "t07", "event": "answer_start", "clock": "mic", "t_ms": 152965}
+{"type": "outcome", "turn": "t07", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t08", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t08", "event": "wake_end", "clock": "mic", "t_ms": 170000}
+{"type": "event", "turn": "t08", "event": "cue_start", "clock": "mic", "t_ms": 170101}
+{"type": "event", "turn": "t08", "event": "request_end", "clock": "mic", "t_ms": 172500}
+{"type": "event", "turn": "t08", "event": "input_end", "clock": "bridge", "t_ms": 870030}
+{"type": "event", "turn": "t08", "event": "provider_first_audio", "clock": "bridge", "t_ms": 870318}
+{"type": "event", "turn": "t08", "event": "provider_done", "clock": "bridge", "t_ms": 870414}
+{"type": "event", "turn": "t08", "event": "first_chunk", "clock": "bridge", "t_ms": 870438}
+{"type": "event", "turn": "t08", "event": "answer_start", "clock": "mic", "t_ms": 172980}
+{"type": "outcome", "turn": "t08", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t09", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t09", "event": "wake_end", "clock": "mic", "t_ms": 190000}
+{"type": "event", "turn": "t09", "event": "cue_start", "clock": "mic", "t_ms": 190108}
+{"type": "event", "turn": "t09", "event": "request_end", "clock": "mic", "t_ms": 192500}
+{"type": "event", "turn": "t09", "event": "input_end", "clock": "bridge", "t_ms": 890030}
+{"type": "event", "turn": "t09", "event": "provider_first_audio", "clock": "bridge", "t_ms": 890327}
+{"type": "event", "turn": "t09", "event": "provider_done", "clock": "bridge", "t_ms": 890426}
+{"type": "event", "turn": "t09", "event": "first_chunk", "clock": "bridge", "t_ms": 890450}
+{"type": "event", "turn": "t09", "event": "answer_start", "clock": "mic", "t_ms": 192995}
+{"type": "outcome", "turn": "t09", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t10", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t10", "event": "wake_end", "clock": "mic", "t_ms": 210000}
+{"type": "event", "turn": "t10", "event": "cue_start", "clock": "mic", "t_ms": 210115}
+{"type": "event", "turn": "t10", "event": "request_end", "clock": "mic", "t_ms": 212500}
+{"type": "event", "turn": "t10", "event": "input_end", "clock": "bridge", "t_ms": 910030}
+{"type": "event", "turn": "t10", "event": "provider_first_audio", "clock": "bridge", "t_ms": 910333}
+{"type": "event", "turn": "t10", "event": "provider_done", "clock": "bridge", "t_ms": 910434}
+{"type": "event", "turn": "t10", "event": "first_chunk", "clock": "bridge", "t_ms": 910459}
+{"type": "event", "turn": "t10", "event": "answer_start", "clock": "mic", "t_ms": 213005}
+{"type": "outcome", "turn": "t10", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t11", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t11", "event": "wake_end", "clock": "mic", "t_ms": 230000}
+{"type": "event", "turn": "t11", "event": "cue_start", "clock": "mic", "t_ms": 230122}
+{"type": "event", "turn": "t11", "event": "request_end", "clock": "mic", "t_ms": 232500}
+{"type": "event", "turn": "t11", "event": "input_end", "clock": "bridge", "t_ms": 930030}
+{"type": "event", "turn": "t11", "event": "provider_first_audio", "clock": "bridge", "t_ms": 930342}
+{"type": "event", "turn": "t11", "event": "provider_done", "clock": "bridge", "t_ms": 930446}
+{"type": "event", "turn": "t11", "event": "first_chunk", "clock": "bridge", "t_ms": 930472}
+{"type": "event", "turn": "t11", "event": "answer_start", "clock": "mic", "t_ms": 233020}
+{"type": "outcome", "turn": "t11", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t12", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t12", "event": "wake_end", "clock": "mic", "t_ms": 250000}
+{"type": "event", "turn": "t12", "event": "cue_start", "clock": "mic", "t_ms": 250129}
+{"type": "event", "turn": "t12", "event": "request_end", "clock": "mic", "t_ms": 252500}
+{"type": "event", "turn": "t12", "event": "input_end", "clock": "bridge", "t_ms": 950030}
+{"type": "event", "turn": "t12", "event": "provider_first_audio", "clock": "bridge", "t_ms": 950354}
+{"type": "event", "turn": "t12", "event": "provider_done", "clock": "bridge", "t_ms": 950462}
+{"type": "event", "turn": "t12", "event": "first_chunk", "clock": "bridge", "t_ms": 950489}
+{"type": "event", "turn": "t12", "event": "answer_start", "clock": "mic", "t_ms": 253040}
+{"type": "outcome", "turn": "t12", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t13", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t13", "event": "wake_end", "clock": "mic", "t_ms": 270000}
+{"type": "event", "turn": "t13", "event": "cue_start", "clock": "mic", "t_ms": 270136}
+{"type": "event", "turn": "t13", "event": "request_end", "clock": "mic", "t_ms": 272500}
+{"type": "event", "turn": "t13", "event": "input_end", "clock": "bridge", "t_ms": 970030}
+{"type": "event", "turn": "t13", "event": "provider_first_audio", "clock": "bridge", "t_ms": 970312}
+{"type": "event", "turn": "t13", "event": "provider_done", "clock": "bridge", "t_ms": 970406}
+{"type": "event", "turn": "t13", "event": "first_chunk", "clock": "bridge", "t_ms": 970429}
+{"type": "event", "turn": "t13", "event": "answer_start", "clock": "mic", "t_ms": 272970}
+{"type": "outcome", "turn": "t13", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t14", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t14", "event": "wake_end", "clock": "mic", "t_ms": 290000}
+{"type": "event", "turn": "t14", "event": "cue_start", "clock": "mic", "t_ms": 290143}
+{"type": "event", "turn": "t14", "event": "request_end", "clock": "mic", "t_ms": 292500}
+{"type": "event", "turn": "t14", "event": "input_end", "clock": "bridge", "t_ms": 990030}
+{"type": "event", "turn": "t14", "event": "provider_first_audio", "clock": "bridge", "t_ms": 990303}
+{"type": "event", "turn": "t14", "event": "provider_done", "clock": "bridge", "t_ms": 990394}
+{"type": "event", "turn": "t14", "event": "first_chunk", "clock": "bridge", "t_ms": 990416}
+{"type": "event", "turn": "t14", "event": "answer_start", "clock": "mic", "t_ms": 292955}
+{"type": "outcome", "turn": "t14", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t15", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t15", "event": "wake_end", "clock": "mic", "t_ms": 310000}
+{"type": "event", "turn": "t15", "event": "cue_start", "clock": "mic", "t_ms": 310100}
+{"type": "event", "turn": "t15", "event": "request_end", "clock": "mic", "t_ms": 312500}
+{"type": "event", "turn": "t15", "event": "input_end", "clock": "bridge", "t_ms": 1010030}
+{"type": "event", "turn": "t15", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1010396}
+{"type": "event", "turn": "t15", "event": "provider_done", "clock": "bridge", "t_ms": 1010518}
+{"type": "event", "turn": "t15", "event": "first_chunk", "clock": "bridge", "t_ms": 1010548}
+{"type": "event", "turn": "t15", "event": "answer_start", "clock": "mic", "t_ms": 313110}
+{"type": "event", "turn": "t15", "event": "answer_start", "clock": "mic", "t_ms": 317110}
+{"type": "outcome", "turn": "t15", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t16", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t16", "event": "wake_end", "clock": "mic", "t_ms": 330000}
+{"type": "event", "turn": "t16", "event": "cue_start", "clock": "mic", "t_ms": 330107}
+{"type": "event", "turn": "t16", "event": "request_end", "clock": "mic", "t_ms": 332500}
+{"type": "event", "turn": "t16", "event": "input_end", "clock": "bridge", "t_ms": 1030030}
+{"type": "event", "turn": "t16", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1030324}
+{"type": "event", "turn": "t16", "event": "provider_done", "clock": "bridge", "t_ms": 1030422}
+{"type": "event", "turn": "t16", "event": "first_chunk", "clock": "bridge", "t_ms": 1030446}
+{"type": "event", "turn": "t16", "event": "answer_start", "clock": "mic", "t_ms": 332990}
+{"type": "outcome", "turn": "t16", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t17", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t17", "event": "wake_end", "clock": "mic", "t_ms": 350000}
+{"type": "event", "turn": "t17", "event": "cue_start", "clock": "mic", "t_ms": 350114}
+{"type": "event", "turn": "t17", "event": "request_end", "clock": "mic", "t_ms": 352500}
+{"type": "event", "turn": "t17", "event": "input_end", "clock": "bridge", "t_ms": 1050030}
+{"type": "event", "turn": "t17", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1050339}
+{"type": "event", "turn": "t17", "event": "provider_done", "clock": "bridge", "t_ms": 1050442}
+{"type": "event", "turn": "t17", "event": "first_chunk", "clock": "bridge", "t_ms": 1050467}
+{"type": "event", "turn": "t17", "event": "answer_start", "clock": "mic", "t_ms": 353015}
+{"type": "outcome", "turn": "t17", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t18", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t18", "event": "wake_end", "clock": "mic", "t_ms": 370000}
+{"type": "event", "turn": "t18", "event": "cue_start", "clock": "mic", "t_ms": 370121}
+{"type": "event", "turn": "t18", "event": "request_end", "clock": "mic", "t_ms": 372500}
+{"type": "event", "turn": "t18", "event": "input_end", "clock": "bridge", "t_ms": 1070030}
+{"type": "event", "turn": "t18", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1070366}
+{"type": "event", "turn": "t18", "event": "provider_done", "clock": "bridge", "t_ms": 1070478}
+{"type": "event", "turn": "t18", "event": "first_chunk", "clock": "bridge", "t_ms": 1070506}
+{"type": "event", "turn": "t18", "event": "answer_start", "clock": "mic", "t_ms": 373060}
+{"type": "outcome", "turn": "t18", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t19", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t19", "event": "wake_end", "clock": "mic", "t_ms": 390000}
+{"type": "event", "turn": "t19", "event": "cue_start", "clock": "mic", "t_ms": 390128}
+{"type": "event", "turn": "t19", "event": "request_end", "clock": "mic", "t_ms": 392500}
+{"type": "event", "turn": "t19", "event": "input_end", "clock": "bridge", "t_ms": 1090030}
+{"type": "event", "turn": "t19", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1090297}
+{"type": "event", "turn": "t19", "event": "provider_done", "clock": "bridge", "t_ms": 1090386}
+{"type": "event", "turn": "t19", "event": "first_chunk", "clock": "bridge", "t_ms": 1090408}
+{"type": "event", "turn": "t19", "event": "answer_start", "clock": "mic", "t_ms": 392945}
+{"type": "outcome", "turn": "t19", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t20", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t20", "event": "wake_end", "clock": "mic", "t_ms": 410000}
+{"type": "event", "turn": "t20", "event": "cue_start", "clock": "mic", "t_ms": 410135}
+{"type": "event", "turn": "t20", "event": "request_end", "clock": "mic", "t_ms": 412500}
+{"type": "event", "turn": "t20", "event": "input_end", "clock": "bridge", "t_ms": 1110030}
+{"type": "event", "turn": "t20", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1110450}
+{"type": "event", "turn": "t20", "event": "provider_done", "clock": "bridge", "t_ms": 1110590}
+{"type": "event", "turn": "t20", "event": "first_chunk", "clock": "bridge", "t_ms": 1110625}
+{"type": "event", "turn": "t20", "event": "answer_start", "clock": "mic", "t_ms": 413200}
+{"type": "outcome", "turn": "t20", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t21", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t21", "event": "wake_end", "clock": "mic", "t_ms": 430000}
+{"type": "event", "turn": "t21", "event": "cue_start", "clock": "mic", "t_ms": 430142}
+{"type": "event", "turn": "t21", "event": "request_end", "clock": "mic", "t_ms": 432500}
+{"type": "event", "turn": "t21", "event": "input_end", "clock": "bridge", "t_ms": 1130030}
+{"type": "event", "turn": "t21", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1130315}
+{"type": "event", "turn": "t21", "event": "provider_done", "clock": "bridge", "t_ms": 1130410}
+{"type": "event", "turn": "t21", "event": "first_chunk", "clock": "bridge", "t_ms": 1130433}
+{"type": "event", "turn": "t21", "event": "answer_start", "clock": "mic", "t_ms": 432975}
+{"type": "outcome", "turn": "t21", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t22", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t22", "event": "wake_end", "clock": "mic", "t_ms": 450000}
+{"type": "event", "turn": "t22", "event": "cue_start", "clock": "mic", "t_ms": 450099}
+{"type": "event", "turn": "t22", "event": "request_end", "clock": "mic", "t_ms": 452500}
+{"type": "event", "turn": "t22", "event": "input_end", "clock": "bridge", "t_ms": 1150030}
+{"type": "event", "turn": "t22", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1150348}
+{"type": "event", "turn": "t22", "event": "provider_done", "clock": "bridge", "t_ms": 1150454}
+{"type": "event", "turn": "t22", "event": "first_chunk", "clock": "bridge", "t_ms": 1150480}
+{"type": "event", "turn": "t22", "event": "answer_start", "clock": "mic", "t_ms": 453030}
+{"type": "outcome", "turn": "t22", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t23", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t23", "event": "wake_end", "clock": "mic", "t_ms": 470000}
+{"type": "event", "turn": "t23", "event": "cue_start", "clock": "mic", "t_ms": 470106}
+{"type": "event", "turn": "t23", "event": "request_end", "clock": "mic", "t_ms": 472500}
+{"type": "event", "turn": "t23", "event": "input_end", "clock": "bridge", "t_ms": 1170030}
+{"type": "event", "turn": "t23", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1170321}
+{"type": "event", "turn": "t23", "event": "provider_done", "clock": "bridge", "t_ms": 1170418}
+{"type": "event", "turn": "t23", "event": "first_chunk", "clock": "bridge", "t_ms": 1170442}
+{"type": "event", "turn": "t23", "event": "answer_start", "clock": "mic", "t_ms": 472985}
+{"type": "outcome", "turn": "t23", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t24", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t24", "event": "wake_end", "clock": "mic", "t_ms": 490000}
+{"type": "event", "turn": "t24", "event": "cue_start", "clock": "mic", "t_ms": 490113}
+{"type": "event", "turn": "t24", "event": "request_end", "clock": "mic", "t_ms": 492500}
+{"type": "event", "turn": "t24", "event": "input_end", "clock": "bridge", "t_ms": 1190030}
+{"type": "event", "turn": "t24", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1190306}
+{"type": "event", "turn": "t24", "event": "provider_done", "clock": "bridge", "t_ms": 1190398}
+{"type": "event", "turn": "t24", "event": "first_chunk", "clock": "bridge", "t_ms": 1190421}
+{"type": "event", "turn": "t24", "event": "answer_start", "clock": "mic", "t_ms": 492960}
+{"type": "outcome", "turn": "t24", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t25", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t25", "event": "wake_end", "clock": "mic", "t_ms": 510000}
+{"type": "event", "turn": "t25", "event": "cue_start", "clock": "mic", "t_ms": 510120}
+{"type": "event", "turn": "t25", "event": "request_end", "clock": "mic", "t_ms": 512500}
+{"type": "event", "turn": "t25", "event": "input_end", "clock": "bridge", "t_ms": 1210030}
+{"type": "event", "turn": "t25", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1210402}
+{"type": "event", "turn": "t25", "event": "provider_done", "clock": "bridge", "t_ms": 1210526}
+{"type": "event", "turn": "t25", "event": "first_chunk", "clock": "bridge", "t_ms": 1210557}
+{"type": "event", "turn": "t25", "event": "answer_start", "clock": "mic", "t_ms": 513120}
+{"type": "outcome", "turn": "t25", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t26", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t26", "event": "wake_end", "clock": "mic", "t_ms": 530000}
+{"type": "event", "turn": "t26", "event": "cue_start", "clock": "mic", "t_ms": 530127}
+{"type": "event", "turn": "t26", "event": "request_end", "clock": "mic", "t_ms": 532500}
+{"type": "event", "turn": "t26", "event": "input_end", "clock": "bridge", "t_ms": 1230030}
+{"type": "event", "turn": "t26", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1230780}
+{"type": "event", "turn": "t26", "event": "provider_done", "clock": "bridge", "t_ms": 1231030}
+{"type": "event", "turn": "t26", "event": "first_chunk", "clock": "bridge", "t_ms": 1231092}
+{"type": "event", "turn": "t26", "event": "answer_start", "clock": "mic", "t_ms": 533750}
+{"type": "outcome", "turn": "t26", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t27", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t27", "event": "wake_end", "clock": "mic", "t_ms": 550000}
+{"type": "event", "turn": "t27", "event": "cue_start", "clock": "mic", "t_ms": 550134}
+{"type": "event", "turn": "t27", "event": "request_end", "clock": "mic", "t_ms": 552500}
+{"type": "event", "turn": "t27", "event": "input_end", "clock": "bridge", "t_ms": 1250030}
+{"type": "event", "turn": "t27", "event": "failure_cue_start", "clock": "mic", "t_ms": 553150}
+{"type": "outcome", "turn": "t27", "status": "failed", "reason": "incomplete", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t28", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t28", "event": "wake_end", "clock": "mic", "t_ms": 570000}
+{"type": "event", "turn": "t28", "event": "cue_start", "clock": "mic", "t_ms": 570141}
+{"type": "event", "turn": "t28", "event": "request_end", "clock": "mic", "t_ms": 572500}
+{"type": "event", "turn": "t28", "event": "input_end", "clock": "bridge", "t_ms": 1270030}
+{"type": "turn", "turn": "t29", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t29", "event": "wake_end", "clock": "mic", "t_ms": 590000}
+{"type": "outcome", "turn": "t29", "status": "failed", "reason": "wake_missed", "cost_usd": 0, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t30", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t30", "event": "wake_end", "clock": "mic", "t_ms": 610000}
+{"type": "event", "turn": "t30", "event": "cue_start", "clock": "mic", "t_ms": 610105}
+{"type": "event", "turn": "t30", "event": "request_end", "clock": "mic", "t_ms": 612500}
+{"type": "event", "turn": "t30", "event": "input_end", "clock": "bridge", "t_ms": 1310030}
+{"type": "event", "turn": "t30", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1310330}
+{"type": "event", "turn": "t30", "event": "provider_done", "clock": "bridge", "t_ms": 1310430}
+{"type": "event", "turn": "t30", "event": "first_chunk", "clock": "bridge", "t_ms": 1310455}
+{"type": "outcome", "turn": "t30", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t31", "start": "warm", "expects": ["wake_cue", "answer"]}
+{"type": "event", "turn": "t31", "event": "wake_end", "clock": "mic", "t_ms": 630000}
+{"type": "event", "turn": "t31", "event": "cue_start", "clock": "mic", "t_ms": 630112}
+{"type": "event", "turn": "t31", "event": "input_end", "clock": "bridge", "t_ms": 1330030}
+{"type": "event", "turn": "t31", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1330330}
+{"type": "event", "turn": "t31", "event": "provider_done", "clock": "bridge", "t_ms": 1330430}
+{"type": "event", "turn": "t31", "event": "first_chunk", "clock": "bridge", "t_ms": 1330455}
+{"type": "event", "turn": "t31", "event": "answer_start", "clock": "mic", "t_ms": 633000}
+{"type": "outcome", "turn": "t31", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t32", "start": "warm", "expects": ["wake_cue", "live_answer"]}
+{"type": "event", "turn": "t32", "event": "wake_end", "clock": "mic", "t_ms": 650000}
+{"type": "event", "turn": "t32", "event": "cue_start", "clock": "mic", "t_ms": 650119}
+{"type": "event", "turn": "t32", "event": "request_end", "clock": "mic", "t_ms": 652500}
+{"type": "event", "turn": "t32", "event": "input_end", "clock": "bridge", "t_ms": 1350030}
+{"type": "event", "turn": "t32", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1350444}
+{"type": "event", "turn": "t32", "event": "provider_done", "clock": "bridge", "t_ms": 1350582}
+{"type": "event", "turn": "t32", "event": "first_chunk", "clock": "bridge", "t_ms": 1350616}
+{"type": "event", "turn": "t32", "event": "answer_start", "clock": "mic", "t_ms": 653190}
+{"type": "outcome", "turn": "t32", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t33", "start": "warm", "expects": ["wake_cue", "live_answer"]}
+{"type": "event", "turn": "t33", "event": "wake_end", "clock": "mic", "t_ms": 670000}
+{"type": "event", "turn": "t33", "event": "cue_start", "clock": "mic", "t_ms": 670126}
+{"type": "event", "turn": "t33", "event": "request_end", "clock": "mic", "t_ms": 672500}
+{"type": "event", "turn": "t33", "event": "input_end", "clock": "bridge", "t_ms": 1370030}
+{"type": "event", "turn": "t33", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1370486}
+{"type": "event", "turn": "t33", "event": "provider_done", "clock": "bridge", "t_ms": 1370638}
+{"type": "event", "turn": "t33", "event": "first_chunk", "clock": "bridge", "t_ms": 1370676}
+{"type": "event", "turn": "t33", "event": "filler_start", "clock": "mic", "t_ms": 672710}
+{"type": "event", "turn": "t33", "event": "answer_start", "clock": "mic", "t_ms": 673260}
+{"type": "outcome", "turn": "t33", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t34", "start": "warm", "expects": ["wake_cue", "live_answer"]}
+{"type": "event", "turn": "t34", "event": "wake_end", "clock": "mic", "t_ms": 690000}
+{"type": "event", "turn": "t34", "event": "cue_start", "clock": "mic", "t_ms": 690133}
+{"type": "event", "turn": "t34", "event": "request_end", "clock": "mic", "t_ms": 692500}
+{"type": "event", "turn": "t34", "event": "input_end", "clock": "bridge", "t_ms": 1390030}
+{"type": "event", "turn": "t34", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1390558}
+{"type": "event", "turn": "t34", "event": "provider_done", "clock": "bridge", "t_ms": 1390734}
+{"type": "event", "turn": "t34", "event": "first_chunk", "clock": "bridge", "t_ms": 1390778}
+{"type": "event", "turn": "t34", "event": "answer_start", "clock": "mic", "t_ms": 693380}
+{"type": "outcome", "turn": "t34", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t35", "start": "warm", "expects": ["wake_cue", "live_answer"]}
+{"type": "event", "turn": "t35", "event": "wake_end", "clock": "mic", "t_ms": 710000}
+{"type": "event", "turn": "t35", "event": "cue_start", "clock": "mic", "t_ms": 710140}
+{"type": "event", "turn": "t35", "event": "request_end", "clock": "mic", "t_ms": 712500}
+{"type": "event", "turn": "t35", "event": "input_end", "clock": "bridge", "t_ms": 1410030}
+{"type": "event", "turn": "t35", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1410462}
+{"type": "event", "turn": "t35", "event": "provider_done", "clock": "bridge", "t_ms": 1410606}
+{"type": "event", "turn": "t35", "event": "first_chunk", "clock": "bridge", "t_ms": 1410642}
+{"type": "event", "turn": "t35", "event": "answer_start", "clock": "mic", "t_ms": 713220}
+{"type": "outcome", "turn": "t35", "status": "failed", "reason": "wrong_answer", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t36", "start": "warm", "expects": ["wake_cue", "action"]}
+{"type": "event", "turn": "t36", "event": "wake_end", "clock": "mic", "t_ms": 730000}
+{"type": "event", "turn": "t36", "event": "cue_start", "clock": "mic", "t_ms": 730097}
+{"type": "event", "turn": "t36", "event": "request_end", "clock": "mic", "t_ms": 732500}
+{"type": "event", "turn": "t36", "event": "input_end", "clock": "bridge", "t_ms": 1430030}
+{"type": "event", "turn": "t36", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1430174}
+{"type": "event", "turn": "t36", "event": "provider_done", "clock": "bridge", "t_ms": 1430222}
+{"type": "event", "turn": "t36", "event": "first_chunk", "clock": "bridge", "t_ms": 1430234}
+{"type": "event", "turn": "t36", "event": "action_confirmed", "clock": "mic", "t_ms": 732740}
+{"type": "outcome", "turn": "t36", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t37", "start": "warm", "expects": ["wake_cue", "action"]}
+{"type": "event", "turn": "t37", "event": "wake_end", "clock": "mic", "t_ms": 750000}
+{"type": "event", "turn": "t37", "event": "cue_start", "clock": "mic", "t_ms": 750104}
+{"type": "event", "turn": "t37", "event": "request_end", "clock": "mic", "t_ms": 752500}
+{"type": "event", "turn": "t37", "event": "input_end", "clock": "bridge", "t_ms": 1450030}
+{"type": "event", "turn": "t37", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1450198}
+{"type": "event", "turn": "t37", "event": "provider_done", "clock": "bridge", "t_ms": 1450254}
+{"type": "event", "turn": "t37", "event": "first_chunk", "clock": "bridge", "t_ms": 1450268}
+{"type": "event", "turn": "t37", "event": "action_confirmed", "clock": "mic", "t_ms": 752780}
+{"type": "outcome", "turn": "t37", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t38", "start": "warm", "expects": ["wake_cue", "action"]}
+{"type": "event", "turn": "t38", "event": "wake_end", "clock": "mic", "t_ms": 770000}
+{"type": "event", "turn": "t38", "event": "cue_start", "clock": "mic", "t_ms": 770111}
+{"type": "event", "turn": "t38", "event": "request_end", "clock": "mic", "t_ms": 772500}
+{"type": "event", "turn": "t38", "event": "input_end", "clock": "bridge", "t_ms": 1470030}
+{"type": "event", "turn": "t38", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1470234}
+{"type": "event", "turn": "t38", "event": "provider_done", "clock": "bridge", "t_ms": 1470302}
+{"type": "event", "turn": "t38", "event": "first_chunk", "clock": "bridge", "t_ms": 1470319}
+{"type": "event", "turn": "t38", "event": "action_confirmed", "clock": "mic", "t_ms": 772840}
+{"type": "outcome", "turn": "t38", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t39", "start": "warm", "expects": ["wake_cue", "action"]}
+{"type": "event", "turn": "t39", "event": "wake_end", "clock": "mic", "t_ms": 790000}
+{"type": "event", "turn": "t39", "event": "cue_start", "clock": "mic", "t_ms": 790118}
+{"type": "event", "turn": "t39", "event": "request_end", "clock": "mic", "t_ms": 792500}
+{"type": "event", "turn": "t39", "event": "input_end", "clock": "bridge", "t_ms": 1490030}
+{"type": "outcome", "turn": "t39", "status": "failed", "reason": "busy", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t40", "start": "warm", "expects": ["interruption", "follow_up"]}
+{"type": "event", "turn": "t40", "event": "interrupt_start", "clock": "mic", "t_ms": 810000}
+{"type": "event", "turn": "t40", "event": "output_halted", "clock": "mic", "t_ms": 810120}
+{"type": "event", "turn": "t40", "event": "request_end", "clock": "mic", "t_ms": 811500}
+{"type": "event", "turn": "t40", "event": "input_end", "clock": "bridge", "t_ms": 1510030}
+{"type": "event", "turn": "t40", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1510258}
+{"type": "event", "turn": "t40", "event": "provider_done", "clock": "bridge", "t_ms": 1510334}
+{"type": "event", "turn": "t40", "event": "first_chunk", "clock": "bridge", "t_ms": 1510353}
+{"type": "event", "turn": "t40", "event": "answer_start", "clock": "mic", "t_ms": 811880}
+{"type": "outcome", "turn": "t40", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t41", "start": "warm", "expects": ["interruption", "follow_up"]}
+{"type": "event", "turn": "t41", "event": "interrupt_start", "clock": "mic", "t_ms": 830000}
+{"type": "event", "turn": "t41", "event": "output_halted", "clock": "mic", "t_ms": 830140}
+{"type": "event", "turn": "t41", "event": "request_end", "clock": "mic", "t_ms": 831500}
+{"type": "event", "turn": "t41", "event": "input_end", "clock": "bridge", "t_ms": 1530030}
+{"type": "event", "turn": "t41", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1530276}
+{"type": "event", "turn": "t41", "event": "provider_done", "clock": "bridge", "t_ms": 1530358}
+{"type": "event", "turn": "t41", "event": "first_chunk", "clock": "bridge", "t_ms": 1530378}
+{"type": "event", "turn": "t41", "event": "answer_start", "clock": "mic", "t_ms": 831910}
+{"type": "outcome", "turn": "t41", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t42", "start": "warm", "expects": ["interruption", "follow_up"]}
+{"type": "event", "turn": "t42", "event": "interrupt_start", "clock": "mic", "t_ms": 850000}
+{"type": "event", "turn": "t42", "event": "output_halted", "clock": "mic", "t_ms": 850145}
+{"type": "event", "turn": "t42", "event": "request_end", "clock": "mic", "t_ms": 851500}
+{"type": "event", "turn": "t42", "event": "input_end", "clock": "bridge", "t_ms": 1550030}
+{"type": "event", "turn": "t42", "event": "provider_first_audio", "clock": "bridge", "t_ms": 1550267}
+{"type": "event", "turn": "t42", "event": "provider_done", "clock": "bridge", "t_ms": 1550346}
+{"type": "event", "turn": "t42", "event": "first_chunk", "clock": "bridge", "t_ms": 1550365}
+{"type": "event", "turn": "t42", "event": "answer_start", "clock": "mic", "t_ms": 851895}
+{"type": "outcome", "turn": "t42", "status": "ok", "cost_usd": 0.01, "cost_basis": "estimated"}
+{"type": "turn", "turn": "t43", "start": "warm", "expects": ["interruption", "follow_up"]}
+{"type": "event", "turn": "t43", "event": "interrupt_start", "clock": "mic", "t_ms": 870000}
+{"type": "event", "turn": "t43", "event": "output_halted", "clock": "mic", "t_ms": 870310}
+{"type": "event", "turn": "t43", "event": "request_end", "clock": "mic", "t_ms": 871500}
+{"type": "event", "turn": "t43", "event": "input_end", "clock": "bridge", "t_ms": 1570030}
+{"type": "event", "turn": "t43", "event": "failure_cue_start", "clock": "mic", "t_ms": 872150}
+{"type": "outcome", "turn": "t43", "status": "failed", "reason": "provider_error", "cost_usd": 0.01, "cost_basis": "estimated"}

@@ -12,9 +12,10 @@ Use Python 3.12, pip and Make. Setup downloads hash-locked packages. Tests and t
 make setup
 make test
 make demo-voice
+make replay-voice
 ```
 
-For uv, use `uv venv --python 3.12` and `uv pip sync --require-hashes requirements.lock` instead of make setup. The [speaker bridge](apps/voice/REALTIME.md) is experimental. The [local commissioning helper](apps/voice/README.md) is separate. Read the [known limitations](STATUS.md) before using hardware.
+For uv, use `uv venv --python 3.12` and `uv pip sync --require-hashes requirements.lock` instead of make setup. The [speaker bridge](apps/voice/REALTIME.md) is experimental. The [local commissioning helper](apps/voice/README.md) is separate. The [voice benchmark](apps/voice/BENCHMARK.md) explains the report from `make replay-voice`. Read the [known limitations](STATUS.md) before using hardware.
 
 ## What should work first?
 
