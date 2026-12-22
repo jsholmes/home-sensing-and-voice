@@ -2,7 +2,19 @@
 
 A local-first design for a multiroom voice assistant and a sensing service that can explain what it observed, when it lost sight of an event and how much uncertainty remains.
 
-**Status — early prototype.** The [Voice PE setup tool](apps/voice/README.md) prepares a separate local English assistant on Home Assistant OS. Its automated tests use simulated services. Both application demos remain planned.
+**Start here** · [Agent guide](AGENTS.md) · [Current status](STATUS.md) · [Vision and targets](VISION.md) · [Implementation map](ARCHITECTURE.md) · [Ready tasks](https://github.com/jsholmes/home-sensing-and-voice/issues?q=is%3Aissue%20is%3Aopen%20label%3Aready)
+
+## Run locally
+
+Use Python 3.12, pip and Make. Setup downloads hash-locked packages. Tests and the simulated audio round trip use loopback only.
+
+```sh
+make setup
+make test
+make demo-voice
+```
+
+For uv, use `uv venv --python 3.12` and `uv pip sync --require-hashes requirements.lock` instead of make setup. The [speaker bridge](apps/voice/REALTIME.md) is experimental. The [local commissioning helper](apps/voice/README.md) is separate. Read the [known limitations](STATUS.md) before using hardware.
 
 ## What should work first?
 
@@ -12,7 +24,7 @@ A local-first design for a multiroom voice assistant and a sensing service that 
 | A caregiver carries a sleeping baby between rooms | The diary preserves a gap in coverage and proposes one nap if the evidence supports continuity. |
 | Someone asks “How long has the baby been asleep?” | Give a range, flag an uncertain transfer and optionally reply on a silent display. If evidence is stale, say when it was last reliable. |
 
-The two applications can run independently. Voice can operate lights when sensing is offline. The diary works with both voice units muted. Voice reads a small set of time-limited observations through a local API. Sensing has no authority to control devices.
+The intended design allows both applications to run independently. Voice can operate lights when sensing is offline. The diary works with both voice units muted. Voice reads a small set of time-limited observations through a local API. Sensing has no authority to control devices.
 
 ## Design and experiments
 

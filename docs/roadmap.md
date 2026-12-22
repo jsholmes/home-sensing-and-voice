@@ -1,5 +1,7 @@
 # Roadmap and evaluation
 
+See the [live engineering handoff](../STATUS.md) for current implementation status and issue dependencies.
+
 ## Start here
 
 The [Voice PE commissioning helper](../apps/voice/README.md) covers server preparation and simulated setup checks. Physical pairing, live validation, and the two-room arbitration simulator remain open.
