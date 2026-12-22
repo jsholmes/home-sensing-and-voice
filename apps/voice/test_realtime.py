@@ -3,7 +3,8 @@ import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from realtime import Bridge, safe_rooms
+from facts import lookup_fact
+from realtime import Bridge
 from wyoming.asr import Transcript
 from wyoming.client import AsyncTcpClient
 from wyoming.handle import Handled
@@ -28,7 +29,10 @@ class Trial(unittest.IsolatedAsyncioTestCase):
     def test_stale(self):
         t = time.time()
         for v, stamp in [(None, t), (1010, t), (67, t - 601), (70, t + 50), (True, t)]:
-            self.assertIsNone(safe_rooms({"demo": {"v": v, "t": stamp}})["demo"])
+            result = lookup_fact(
+                {"demo": {"v": v, "t": stamp}}, {"kind": "temperature", "room": "demo"}
+            )
+            self.assertIsNone(result.value)
 
     @patch("realtime.speak", new_callable=AsyncMock)
     async def test_other_device(self, speak):
