@@ -31,3 +31,5 @@ The stop experiment interrupts a separate direct preview just after the first de
 ## Still needed
 
 Use the [consented physical protocol](BENCHMARK.md#physical-test-protocol) for baseline and opt-in trials with matching hardware, answers and cold/warm conditions. Record first useful sound, failures and speech stopping on one acoustic clock. Preserve unsuccessful interruptions. Validate cancellation all the way through the playback queue before considering a live preview. Do not count the synthetic stop as evidence of device barge-in.
+
+For a matched physical hardware trial, read the [recovery and comparison guide](HARDWARE.md) first.
