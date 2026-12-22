@@ -59,7 +59,9 @@
                 "input_end",
                 "provider_first_audio",
                 "provider_done",
-                "first_chunk"
+                "first_chunk",
+                "cancel_sent",
+                "provider_stopped"
               ],
               "type": "string"
             }

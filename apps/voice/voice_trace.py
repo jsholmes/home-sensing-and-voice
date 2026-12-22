@@ -7,7 +7,7 @@ rejected so that transcripts, rooms and addresses have nowhere to go.
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
@@ -27,7 +27,12 @@ AcousticEvent = Literal[
     "output_halted",
 ]
 ServerEvent = Literal[
-    "input_end", "provider_first_audio", "provider_done", "first_chunk"
+    "input_end",
+    "provider_first_audio",
+    "provider_done",
+    "first_chunk",
+    "cancel_sent",
+    "provider_stopped",
 ]
 Reason = Literal[
     "wake_missed",
@@ -42,7 +47,7 @@ Reason = Literal[
     "other",
 ]
 
-SERVER_EVENTS = ("input_end", "provider_first_audio", "provider_done", "first_chunk")
+SERVER_EVENTS = get_args(ServerEvent)
 REPLIES = ("answer_start", "action_confirmed")
 ANSWERS = ("answer", "action", "live_answer", "follow_up")
 
@@ -225,6 +230,8 @@ def parse(text: str) -> Trace:
             e.clock == record.clock and e.t_ms > record.t_ms for e in attempt.events
         ):
             raise fail("time went backwards on one clock")
+        if record.event == "provider_stopped" and not attempt.first("cancel_sent"):
+            raise fail("provider_stopped requires cancel_sent")
         attempt.events.append(record)
     if not run:
         raise TraceError("no run record")
