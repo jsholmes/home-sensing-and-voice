@@ -1,0 +1,27 @@
+STATUS.md
+  s_6cf5b9998f878d::t_3b92dad5a7c02f 8,14
+apps/voice/REALTIME.md
+  s_6cf5b9998f878d::t_f62dd94d639e60 14-21
+apps/voice/realtime.py
+  s_6cf5b9998f878d::t_2bd3fb9afa862e 8,10,35-52,150,154,174-175,179-182,184-187,190-246,283,294,299
+apps/voice/test_failures.py
+  s_6cf5b9998f878d::t_bc78c0266fbb25 1-183
+apps/voice/test_realtime.py
+  s_6cf5b9998f878d::t_6416986db5c728 53-55,59-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9f88f0fe14b16ed77fb591255ce468c4bc4015e0",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
