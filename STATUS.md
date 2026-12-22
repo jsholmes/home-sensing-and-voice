@@ -8,13 +8,14 @@ Start with [ready issues](https://github.com/jsholmes/home-sensing-and-voice/iss
 - [Realtime](apps/voice/REALTIME.md) supports a single satellite. A synthetic question returned audio. A physical trial hit busy and incomplete responses with silent error playback. The bridge now returns a local failure cue on recoverable errors. Physical playback and end-to-end timing still need verification.
 - [Mac pilot](apps/voice/mac/README.md) is an optional historical text prototype. The active voice direction uses frontier providers. The synthetic Mac fixture never needs a household account.
 - The [voice benchmark](apps/voice/BENCHMARK.md) reports on synthetic traces and on a loopback run with a fake provider. No physical run has been made with it, so no VISION.md target has been measured at the speaker.
-- The offline demo tests byte transport, not audio quality. Cross-room arbitration, durable memory, speaker identity, delegation, sensing service and autonomous announcements are not implemented.
+- [Read-only lookups](apps/voice/REALTIME.md#read-only-facts) replace the whole-room prompt. [Optional preconnection](apps/voice/STREAMING.md) preserves paired upload. Provisional streaming is confined to a fake test sink.
+- The [memory example](apps/voice/RECALL.md) and [two-room simulator](docs/voice.md#offline-arbitration-replay) run separately. Neither is connected to live conversations or devices. Speaker identity, delegation, sensing and unsolicited speech remain off.
 
 ## First independent changes
 
 1. [#3](https://github.com/jsholmes/home-sensing-and-voice/issues/3) See test_failures.py for paired error recovery. Count a failure cue as a failed task even when audio is heard.
 2. [#4](https://github.com/jsholmes/home-sensing-and-voice/issues/4) See the [benchmark guide](apps/voice/BENCHMARK.md) for the trace format, replay command and physical protocol. Reuse them for #5, #6 and #12. The physical run is still to be done.
-3. [#8](https://github.com/jsholmes/home-sensing-and-voice/issues/8) Define the read-only sensor boundary. Include unavailable, stale and ambiguous rooms. Coordinate contract names before modifying the bridge.
+3. [#8](https://github.com/jsholmes/home-sensing-and-voice/issues/8) Test model tool selection and spoken fidelity during an authorized trial. Offline tests check fact statuses and exact room resolution.
 
 ## Backlog at bootstrap
 

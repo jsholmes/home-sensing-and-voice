@@ -2,12 +2,12 @@
 
 import argparse
 import asyncio
-import base64
 import json
 import math
 import secrets
 import struct
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from websockets.asyncio.client import connect
@@ -31,9 +31,11 @@ from wyoming.info import (
 from wyoming.tts import Synthesize
 
 if __package__:
-    from .facts import TOOL, function_outputs
+    from .facts import TOOL
+    from .turn import exchange, receive, send, single
 else:
-    from facts import TOOL, function_outputs
+    from facts import TOOL
+    from turn import exchange, receive, send, single
 
 MODEL = "gpt-realtime-2.1"
 REFERENCE_TTL = 40
@@ -97,92 +99,77 @@ PROMPT = (
 )
 
 
-async def speak(key, audio, rooms, diagnostic=False):
-    async with (
-        asyncio.timeout(18),
-        connect(
-            "wss://api.openai.com/v1/realtime?model=" + MODEL,
-            additional_headers={"Authorization": "Bearer " + key},
-            proxy=None,
-            open_timeout=6,
-        ) as ws,
-    ):
-
-        async def send(kind, **data):
-            await ws.send(json.dumps(dict(type=kind, **data)))
-
-        async def recv():
-            e = json.loads(await ws.recv())
-            if e["type"] == "error":
-                print(
-                    "API error",
-                    e["error"].get("code"),
-                    e["error"].get("param"),
-                    flush=True,
-                )
-                raise ValueError("API")
-            return e
-
-        if (await recv())["type"] != "session.created":
-            raise ValueError()
-        await send(
-            "session.update",
-            session={
-                "type": "realtime",
-                "instructions": PROMPT,
-                "tools": [TOOL],
-                "tool_choice": "auto",
-                "max_output_tokens": 1200,
-                "audio": {
-                    "input": {"turn_detection": None},
-                    "output": {"voice": "marin"},
+@asynccontextmanager
+async def session(key):
+    async with connect(
+        "wss://api.openai.com/v1/realtime?model=" + MODEL,
+        additional_headers={"Authorization": "Bearer " + key},
+        proxy=None,
+        open_timeout=6,
+        close_timeout=1,
+    ) as ws:
+        async with asyncio.timeout(6):
+            if (await receive(ws))["type"] != "session.created":
+                raise ValueError("unexpected provider greeting")
+            await send(
+                ws,
+                "session.update",
+                session={
+                    "type": "realtime",
+                    "instructions": PROMPT,
+                    "tools": [TOOL],
+                    "tool_choice": "auto",
+                    "max_output_tokens": 1200,
+                    "audio": {
+                        "input": {"turn_detection": None},
+                        "output": {"voice": "marin"},
+                    },
                 },
-            },
-        )
-        while (await recv())["type"] != "session.updated":
-            pass
-        await send("input_audio_buffer.append", audio=base64.b64encode(audio).decode())
-        await send("input_audio_buffer.commit")
-        await send("response.create")
-        looked_up = False
-        pcm = bytearray()
-        while True:
-            e = await recv()
-            if e["type"] == "response.output_audio.delta":
-                pcm.extend(base64.b64decode(e["delta"], validate=True))
-            if diagnostic and e["type"] == "response.output_audio_transcript.done":
-                print("Synthetic response transcript received")
-            if e["type"] == "response.done":
-                if e["response"]["status"] != "completed":
-                    print(
-                        "response",
-                        e["response"]["status"],
-                        (e["response"].get("status_details") or {}).get("reason"),
-                        (
-                            (e["response"].get("status_details") or {}).get("error")
-                            or {}
-                        ).get("code"),
-                        flush=True,
-                    )
-                    raise ValueError()
-                calls = [
-                    item
-                    for item in e["response"].get("output", [])
-                    if item["type"] == "function_call"
-                ]
-                if calls:
-                    if looked_up:
-                        raise ValueError("unexpected additional tool round")
-                    # A tool preamble is not an answer. Discard its audio.
-                    pcm.clear()
-                    for item in function_outputs(rooms, calls):
-                        await send("conversation.item.create", item=item)
-                    looked_up = True
-                    await send("response.create", response={"tool_choice": "none"})
-                    continue
-                if not any(pcm):
-                    raise ValueError("empty audio")
-                return bytes(pcm)
+            )
+            while (await receive(ws))["type"] != "session.updated":
+                pass
+        yield ws
+
+
+async def speak(key, audio, rooms, diagnostic=False):
+    async with asyncio.timeout(18), session(key) as ws:
+        return await exchange(ws, single(audio), rooms, diagnostic)
+
+
+IDLE_SECONDS = 25
+
+
+class Standby:
+    """One prepared socket. It cannot receive audio until a paired turn claims it."""
+
+    def __init__(self, key):
+        self.request = asyncio.get_running_loop().create_future()
+        self.task = asyncio.create_task(self.run(key))
+
+    async def run(self, key):
+        try:
+            async with session(key) as ws:
+                async with asyncio.timeout(IDLE_SECONDS):
+                    audio, rooms = await self.request
+                return await exchange(ws, single(audio), rooms)
+        except (
+            OSError,
+            EOFError,
+            WebSocketException,
+            TypeError,
+            KeyError,
+            ValueError,
+            AttributeError,
+        ):
+            if self.request.done() and not self.request.cancelled():
+                raise
+            print("standby unavailable", flush=True)
+        finally:
+            self.request.cancel()
+
+    async def close(self):
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
 
 
 class Bridge:
@@ -194,6 +181,25 @@ class Bridge:
         self.expired: dict[str, float] = {}
         self.calls = []
         self.active = False
+        self.standby: Standby | None = None
+        self.opened: list[float] = []
+
+    def prime(self) -> None:
+        if self.cfg.get("preconnect") is not True or self.active:
+            return
+        if self.standby is not None and not self.standby.task.done():
+            return
+        now = time.monotonic()
+        self.opened = [start for start in self.opened if now - start < 3600]
+        if len(self.opened) >= 30 or sum(now - t < 3600 for t in self.calls) >= 30:
+            return
+        self.opened.append(now)
+        self.standby = Standby(self.key)
+
+    async def close(self) -> None:
+        if self.standby is not None:
+            await self.standby.close()
+            self.standby = None
 
     def stash(self, kind: str, audio: bytes) -> str:
         # Keep one slot available for the reply to the current provider call.
@@ -244,7 +250,14 @@ class Bridge:
         self.active = True
         self.calls.append(now)
         try:
-            pcm = await speak(self.key, audio, self.rooms)
+            slot = self.standby
+            if slot is not None and not slot.request.done() and not slot.task.done():
+                self.standby = None
+                slot.request.set_result((audio, self.rooms))
+                async with asyncio.timeout(18):
+                    pcm = await slot.task
+            else:
+                pcm = await speak(self.key, audio, self.rooms)
             if not isinstance(pcm, bytes) or not pcm or len(pcm) % 2:
                 raise ValueError("invalid PCM")
         except (
@@ -282,6 +295,8 @@ class Bridge:
                         chunk = AudioChunk.from_event(event)
                         if (chunk.rate, chunk.width, chunk.channels) != (16000, 2, 1):
                             raise ValueError()
+                        if not chunks and chunk.audio:
+                            self.prime()
                         chunks.extend(converter.convert(chunk).audio)
                         if len(chunks) > 48000 * 20:
                             raise ValueError()
@@ -381,8 +396,11 @@ async def main():
     b = Bridge(cfg, key)
     server = await asyncio.start_server(b.handle, cfg["bind"], cfg["port"])
     print("ready", flush=True)
-    async with server:
-        await asyncio.gather(server.serve_forever(), b.refresh())
+    try:
+        async with server:
+            await asyncio.gather(server.serve_forever(), b.refresh())
+    finally:
+        await b.close()
 
 
 if __name__ == "__main__":
