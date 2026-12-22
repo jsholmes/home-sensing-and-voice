@@ -1,0 +1,368 @@
+{
+  "$defs": {
+    "Context": {
+      "additionalProperties": false,
+      "properties": {
+        "as_of": {
+          "format": "date-time",
+          "title": "As Of",
+          "type": "string"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "last_observed": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Observed"
+        },
+        "occupancy": {
+          "enum": [
+            "unknown",
+            "occupied",
+            "empty"
+          ],
+          "title": "Occupancy",
+          "type": "string"
+        },
+        "quality": {
+          "enum": [
+            "usable",
+            "missing",
+            "expired",
+            "outage",
+            "uncertain"
+          ],
+          "title": "Quality",
+          "type": "string"
+        },
+        "room": {
+          "enum": [
+            "a",
+            "b"
+          ],
+          "title": "Room",
+          "type": "string"
+        },
+        "schema": {
+          "const": 1,
+          "title": "Schema",
+          "type": "integer"
+        },
+        "site": {
+          "const": "demo",
+          "title": "Site",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "sim1",
+                "sim2"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source"
+        },
+        "type": {
+          "const": "occupancy",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "site",
+        "as_of",
+        "last_observed",
+        "expires_at",
+        "type",
+        "room",
+        "source",
+        "occupancy",
+        "quality"
+      ],
+      "title": "Context",
+      "type": "object"
+    },
+    "Diary": {
+      "additionalProperties": false,
+      "properties": {
+        "as_of": {
+          "format": "date-time",
+          "title": "As Of",
+          "type": "string"
+        },
+        "confidence": {
+          "default": null,
+          "title": "Confidence",
+          "type": "null"
+        },
+        "continuity": {
+          "enum": [
+            "unknown",
+            "observed",
+            "inferred"
+          ],
+          "title": "Continuity",
+          "type": "string"
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expires At"
+        },
+        "gaps": {
+          "items": {
+            "$ref": "#/$defs/Gap"
+          },
+          "title": "Gaps",
+          "type": "array"
+        },
+        "last_observed": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Last Observed"
+        },
+        "onset_earliest": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Onset Earliest"
+        },
+        "onset_latest": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Onset Latest"
+        },
+        "provisional": {
+          "const": true,
+          "default": true,
+          "title": "Provisional",
+          "type": "boolean"
+        },
+        "revision": {
+          "minimum": 0,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "schema": {
+          "const": 1,
+          "title": "Schema",
+          "type": "integer"
+        },
+        "site": {
+          "const": "demo",
+          "title": "Site",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "unknown",
+            "awake",
+            "likely_asleep"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "type": {
+          "const": "diary",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "site",
+        "as_of",
+        "last_observed",
+        "expires_at",
+        "type",
+        "revision",
+        "state",
+        "onset_earliest",
+        "onset_latest",
+        "continuity",
+        "gaps"
+      ],
+      "title": "Diary",
+      "type": "object"
+    },
+    "Gap": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "format": "date-time",
+          "title": "End",
+          "type": "string"
+        },
+        "start": {
+          "format": "date-time",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "Gap",
+      "type": "object"
+    },
+    "Observation": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "awake",
+            "possible_onset",
+            "sleep",
+            "transfer_start",
+            "transfer_end",
+            "matched",
+            "outage",
+            "empty",
+            "ambiguous"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "received": {
+          "format": "date-time",
+          "title": "Received",
+          "type": "string"
+        },
+        "room": {
+          "enum": [
+            "a",
+            "b"
+          ],
+          "title": "Room",
+          "type": "string"
+        },
+        "schema": {
+          "const": 1,
+          "title": "Schema",
+          "type": "integer"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "session": {
+          "enum": [
+            "s1",
+            "s2"
+          ],
+          "title": "Session",
+          "type": "string"
+        },
+        "site": {
+          "const": "demo",
+          "title": "Site",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "sim1",
+            "sim2"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "type": {
+          "const": "observation",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "site",
+        "type",
+        "source",
+        "session",
+        "seq",
+        "room",
+        "kind",
+        "at",
+        "received"
+      ],
+      "title": "Observation",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "diary": "#/$defs/Diary",
+      "observation": "#/$defs/Observation",
+      "occupancy": "#/$defs/Context"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Observation"
+    },
+    {
+      "$ref": "#/$defs/Context"
+    },
+    {
+      "$ref": "#/$defs/Diary"
+    }
+  ]
+}

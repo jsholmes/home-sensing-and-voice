@@ -5,7 +5,7 @@ import json
 import math
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Literal, TypeGuard
 
@@ -119,7 +119,7 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def function_outputs(
-    rooms: Mapping[str, object], calls: list[dict]
+    rooms: Mapping[str, object], calls: Sequence[Mapping[str, object]]
 ) -> list[dict[str, str]]:
     """Respond to one bounded batch of completed calls from response.done."""
     if len(calls) > 4:

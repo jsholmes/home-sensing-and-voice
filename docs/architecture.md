@@ -31,7 +31,9 @@ Example synthetic observation, with illustrative values only
 }
 ```
 
-Proposed read-only API
+The [synthetic replay](../apps/sensing/README.md) implements current diary and occupancy views with a small status endpoint. Historical intervals, loss metrics and real adapters remain proposals.
+
+Proposed full read-only API
 
 - `GET /v1/status` returns each sensor's latest usable observation, age, loss and health.
 - `GET /v1/sleep/current?site=demo` returns state, earliest and latest plausible onset, last observation, confidence or null, evidence, provisional flag and revision.
