@@ -7,12 +7,13 @@ Start with [ready issues](https://github.com/jsholmes/home-sensing-and-voice/iss
 - [Commissioning](apps/voice/README.md) prepares local speech on compatible Home Assistant OS systems. Its tests simulate Supervisor. Installation and physical pairing are separate.
 - [Realtime](apps/voice/REALTIME.md) supports a single satellite. A synthetic question returned audio. A physical trial hit busy and incomplete responses with silent error playback. The bridge now returns a local failure cue on recoverable errors. Physical playback and end-to-end timing still need verification.
 - [Mac pilot](apps/voice/mac/README.md) is an optional historical text prototype. The active voice direction uses frontier providers. The synthetic Mac fixture never needs a household account.
+- The [voice benchmark](apps/voice/BENCHMARK.md) reports on synthetic traces and on a loopback run with a fake provider. No physical run has been made with it, so no VISION.md target has been measured at the speaker.
 - The offline demo tests byte transport, not audio quality. Cross-room arbitration, durable memory, speaker identity, delegation, sensing service and autonomous announcements are not implemented.
 
 ## First independent changes
 
 1. [#3](https://github.com/jsholmes/home-sensing-and-voice/issues/3) See test_failures.py for paired error recovery. Count a failure cue as a failed task even when audio is heard.
-2. [#4](https://github.com/jsholmes/home-sensing-and-voice/issues/4) Own the benchmark fixture and trace schema separately. Preserve failures and distinguish acoustic from server timing.
+2. [#4](https://github.com/jsholmes/home-sensing-and-voice/issues/4) See the [benchmark guide](apps/voice/BENCHMARK.md) for the trace format, replay command and physical protocol. Reuse them for #5, #6 and #12. The physical run is still to be done.
 3. [#8](https://github.com/jsholmes/home-sensing-and-voice/issues/8) Define the read-only sensor boundary. Include unavailable, stale and ambiguous rooms. Coordinate contract names before modifying the bridge.
 
 ## Backlog at bootstrap

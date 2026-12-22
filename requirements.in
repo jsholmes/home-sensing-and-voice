@@ -1,2 +1,3 @@
+pydantic==2.12.5
 websockets==16.0
 wyoming==1.11.0

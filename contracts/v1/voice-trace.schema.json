@@ -1,0 +1,381 @@
+{
+  "$defs": {
+    "Clock": {
+      "additionalProperties": false,
+      "description": "One monotonic source. Use a new name after a reboot or for a new recording.",
+      "properties": {
+        "layer": {
+          "enum": [
+            "acoustic",
+            "server"
+          ],
+          "title": "Layer",
+          "type": "string"
+        },
+        "uncertainty_ms": {
+          "minimum": 0,
+          "title": "Uncertainty Ms",
+          "type": "number"
+        }
+      },
+      "required": [
+        "layer",
+        "uncertainty_ms"
+      ],
+      "title": "Clock",
+      "type": "object"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "event",
+          "title": "Type",
+          "type": "string"
+        },
+        "turn": {
+          "pattern": "^t[0-9]{2,6}$",
+          "title": "Turn",
+          "type": "string"
+        },
+        "event": {
+          "anyOf": [
+            {
+              "enum": [
+                "wake_end",
+                "cue_start",
+                "request_end",
+                "filler_start",
+                "answer_start",
+                "action_confirmed",
+                "failure_cue_start",
+                "interrupt_start",
+                "output_halted"
+              ],
+              "type": "string"
+            },
+            {
+              "enum": [
+                "input_end",
+                "provider_first_audio",
+                "provider_done",
+                "first_chunk"
+              ],
+              "type": "string"
+            }
+          ],
+          "title": "Event"
+        },
+        "clock": {
+          "pattern": "^(mic|bridge|host)[0-9]{0,3}$",
+          "title": "Clock",
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "title": "T Ms",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "turn",
+        "event",
+        "clock",
+        "t_ms"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "FalseWake": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "false_wake",
+          "title": "Type",
+          "type": "string"
+        },
+        "clock": {
+          "pattern": "^(mic|bridge|host)[0-9]{0,3}$",
+          "title": "Clock",
+          "type": "string"
+        },
+        "t_ms": {
+          "minimum": 0,
+          "title": "T Ms",
+          "type": "number"
+        }
+      },
+      "required": [
+        "type",
+        "clock",
+        "t_ms"
+      ],
+      "title": "FalseWake",
+      "type": "object"
+    },
+    "Outcome": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "outcome",
+          "title": "Type",
+          "type": "string"
+        },
+        "turn": {
+          "pattern": "^t[0-9]{2,6}$",
+          "title": "Turn",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "ok",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "wake_missed",
+                "busy",
+                "timeout",
+                "empty",
+                "provider_error",
+                "incomplete",
+                "expired",
+                "wrong_answer",
+                "not_halted",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "cost_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Usd"
+        },
+        "cost_basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "estimated",
+                "observed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Basis"
+        }
+      },
+      "required": [
+        "type",
+        "turn",
+        "status"
+      ],
+      "title": "Outcome",
+      "type": "object"
+    },
+    "Run": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "run",
+          "title": "Type",
+          "type": "string"
+        },
+        "schema": {
+          "const": 1,
+          "title": "Schema",
+          "type": "integer"
+        },
+        "evidence": {
+          "enum": [
+            "synthetic",
+            "loopback",
+            "physical"
+          ],
+          "title": "Evidence",
+          "type": "string"
+        },
+        "attempts": {
+          "minimum": 1,
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "versions": {
+          "$ref": "#/$defs/Versions"
+        },
+        "clocks": {
+          "additionalProperties": false,
+          "minProperties": 1,
+          "patternProperties": {
+            "^(mic|bridge|host)[0-9]{0,3}$": {
+              "$ref": "#/$defs/Clock"
+            }
+          },
+          "title": "Clocks",
+          "type": "object"
+        },
+        "listen_hours": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Listen Hours"
+        }
+      },
+      "required": [
+        "type",
+        "schema",
+        "evidence",
+        "attempts",
+        "versions",
+        "clocks"
+      ],
+      "title": "Run",
+      "type": "object"
+    },
+    "Turn": {
+      "additionalProperties": false,
+      "description": "Written before the attempt, so an abandoned turn still counts.",
+      "properties": {
+        "type": {
+          "const": "turn",
+          "title": "Type",
+          "type": "string"
+        },
+        "turn": {
+          "pattern": "^t[0-9]{2,6}$",
+          "title": "Turn",
+          "type": "string"
+        },
+        "start": {
+          "enum": [
+            "cold",
+            "warm"
+          ],
+          "title": "Start",
+          "type": "string"
+        },
+        "expects": {
+          "items": {
+            "enum": [
+              "wake_cue",
+              "answer",
+              "action",
+              "live_answer",
+              "interruption",
+              "follow_up"
+            ],
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Expects",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "turn",
+        "start",
+        "expects"
+      ],
+      "title": "Turn",
+      "type": "object"
+    },
+    "Versions": {
+      "additionalProperties": false,
+      "properties": {
+        "satellite": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+          "title": "Satellite",
+          "type": "string"
+        },
+        "firmware": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+          "title": "Firmware",
+          "type": "string"
+        },
+        "bridge": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+          "title": "Bridge",
+          "type": "string"
+        },
+        "provider": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+          "title": "Provider",
+          "type": "string"
+        },
+        "model": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$",
+          "title": "Model",
+          "type": "string"
+        }
+      },
+      "required": [
+        "satellite",
+        "firmware",
+        "bridge",
+        "provider",
+        "model"
+      ],
+      "title": "Versions",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "event": "#/$defs/Event",
+      "false_wake": "#/$defs/FalseWake",
+      "outcome": "#/$defs/Outcome",
+      "run": "#/$defs/Run",
+      "turn": "#/$defs/Turn"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Run"
+    },
+    {
+      "$ref": "#/$defs/Turn"
+    },
+    {
+      "$ref": "#/$defs/Event"
+    },
+    {
+      "$ref": "#/$defs/Outcome"
+    },
+    {
+      "$ref": "#/$defs/FalseWake"
+    }
+  ]
+}
