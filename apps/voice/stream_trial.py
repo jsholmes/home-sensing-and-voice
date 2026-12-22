@@ -169,7 +169,7 @@ async def stock(peer: Peer, port: int) -> bytes:
         return b"".join(chunk for _, chunk in chunks)
 
 
-async def trial(mode: str, attempts: int) -> str:
+async def trial(mode: str, attempts: int, *, stages: bool = False) -> str:
     if mode not in ("buffered", "preconnect", "stream") or not 1 <= attempts <= 30:
         raise ValueError("expected a supported mode and 1..30 attempts")
     records = [
@@ -189,7 +189,13 @@ async def trial(mode: str, attempts: int) -> str:
         }
     ]
     bridge = Bridge(
-        {"ha": HOST, "device": "demo", "preconnect": mode == "preconnect"}, "dummy"
+        {
+            "ha": HOST,
+            "device": "demo",
+            "preconnect": mode == "preconnect",
+            "stage_timings": stages,
+        },
+        "dummy",
     )
     server = (
         await asyncio.start_server(bridge.handle, HOST, 0) if mode != "stream" else None
@@ -293,18 +299,27 @@ def main():
         "--stream", action="store_true", help="Include the synthetic direct preview"
     )
     parser.add_argument("--attempts", type=int, default=12)
+    parser.add_argument(
+        "--stages",
+        action="store_true",
+        help="Print bridge stage timings for the two Wyoming paths",
+    )
     args = parser.parse_args()
     modes = ["buffered", "preconnect"]
     if args.stream:
         modes.append("stream")
     for mode in modes:
-        with redirect_stdout(StringIO()):
-            data = asyncio.run(trial(mode, args.attempts))
+        with redirect_stdout(StringIO()) as output:
+            data = asyncio.run(trial(mode, args.attempts, stages=args.stages))
         result = parse(data)
         path = Path("artifacts") / ("trial-" + mode + ".jsonl")
         path.parent.mkdir(exist_ok=True)
         path.write_text(data, encoding="utf-8")
         print(mode, "· local synthetic bytes only ·", path)
+        if args.stages:
+            for line in output.getvalue().splitlines():
+                if line.startswith('{"type": "bridge_timing"'):
+                    print(line)
         print("Interval | Start | Attempts | Failed | Observed | Median ms | p95 ms")
         for row in server_rows(result):
             print(" | ".join(map(str, row)))

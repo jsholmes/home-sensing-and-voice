@@ -33,3 +33,26 @@ The stop experiment interrupts a separate direct preview just after the first de
 Use the [consented physical protocol](BENCHMARK.md#physical-test-protocol) for baseline and opt-in trials with matching hardware, answers and cold/warm conditions. Record first useful sound, failures and speech stopping on one acoustic clock. Preserve unsuccessful interruptions. Validate cancellation all the way through the playback queue before considering a live preview. Do not count the synthetic stop as evidence of device barge-in.
 
 For a matched physical hardware trial, read the [recovery and comparison guide](HARDWARE.md) first.
+
+## Finding the slow stage on the stock path
+
+Run `.venv/bin/python apps/voice/stream_trial.py --attempts 2 --stages` for four invented turns over the two Wyoming paths. The test peer adds a 40 ms connection delay. Look for that delay between `paired` and `session_ready` on the buffered path. A prepared connection should hide most of it.
+
+For an approved diagnostic session only, set `"stage_timings": true` in the private bridge config and restart the bridge. This option is independent of preconnection. Omit it and restart to disable it. Deploy matching versions of realtime.py, turn.py and facts.py. The new JSON lines go to standard output. Keep them private and check log retention. They contain a process-local sequence, path, outcome and relative milliseconds. The timing record has no audio, transcript, room name, device ID, reference token or wall clock.
+
+| Subtract these marks in one record | What the difference measures |
+|---|---|
+| `paired − input_end` | End of Wyoming input to the paired conversation request. Earlier wake and capture delays are outside this clock. |
+| `session_ready − paired` | Remaining provider setup after pairing, including any wait for a preconnection |
+| `submitted − session_ready` | Input upload, commit and request write |
+| `first_delta − submitted` | Wait for any first provider audio. A tool preamble can be discarded. |
+| `lookup_end − lookup_start` | Local fact handling and tool output writes. The model can take additional time before and after this. |
+| `after_lookup_delta − lookup_end` | Wait for the first new audio following a tool round |
+| `validated − first_delta` | Time until the complete answer is accepted. For answers with a lookup use `after_lookup_delta` as the start to isolate the final response. |
+| `reply_ready − validated` | Return from the provider session, including socket teardown |
+| `synthesis − reply_ready` | Wait for Home Assistant to claim the reply |
+| `first_write − synthesis` and `last_write − first_write` | First bridge chunk write and remaining transfer through the final stop event |
+
+Missing marks stay absent. Never treat them as zero. A local busy or limited turn can write a cue without provider marks. A failed response can have a first delta but no validated answer. An input or reply that is never claimed is reported once at reference expiry. An aborted connection may have only partial evidence. Late first use can still get the local cue after the earlier expiry record. A process crash can lose the record entirely.
+
+These lines are diagnostic summaries, separate from benchmark traces. `answer_written` and `cue_written` describe the bridge write. They cannot establish client receipt, factuality, first useful sound or a completed acoustic turn. Pair recordings by trial order, check for missing turns, and never subtract times across clocks.

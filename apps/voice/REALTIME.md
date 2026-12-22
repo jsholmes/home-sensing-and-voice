@@ -44,3 +44,5 @@ The bridge discards any tool preamble and requests one final answer with tool ch
 ## Connection timing
 
 The default path opens the provider session after the paired conversation arrives. See [the streaming experiment](STREAMING.md) for a disabled-by-default preconnection option, an offline synthetic preview, hardware limits and rollback. Deploy realtime.py, facts.py and turn.py from the same revision.
+
+For optional measurements of pairing, setup, lookup and playback handoff, see [bridge stage timings](STREAMING.md#finding-the-slow-stage-on-the-stock-path). They are off by default.
