@@ -9,12 +9,12 @@ Read [README.md](README.md) before implementation. Start with [roadmap](docs/roa
 - Keep versioned shared contracts in `contracts/v1`. Synthetic fixtures and generic deployment examples may be shared.
 - Use separate branches/worktrees for independent work. Coordinate schema changes. Build mock peers and keep the apps independently testable.
 
-## First milestones
+## Start a task
 
-1. Sensing: synthetic nap/transfer/outage replay, versioned event schema, timeline and read-only API. Add `make demo-sensing`.
-2. Voice: text-driven simulator for overlapping wake events, exactly one response/action, ambiguous or unavailable context. Add `make demo-voice`.
-3. Joint demo: read-only diary query across the two apps, including when sensing is unavailable. Verify each application survives the other's outage.
-4. Add live device adapters only after offline tests pass. Measure incremental sensor value using the same replay intervals.
+1. Read STATUS.md, VISION.md and ARCHITECTURE.md. Check current issues and open pull requests. Pick the highest priority unclaimed ready issue. Coordinate with its owner if work has started.
+2. Claim it in a comment with scope and branch. Use a separate worktree from current main. Keep the issue open until acceptance checks pass. Flag any contract changes before modifying shared files.
+3. Run make setup, make test and make demo-voice. Capture a synthetic failing case before a fix. Use offline doubles for external services. Keep live deployment and billable calls out of CI.
+4. Open a PR referencing the issue. Include verification commands, outstanding risks and rollback. On merge check downstream dependencies and update ready or blocked labels. Hand off unfinished work with branch, commit, redacted evidence, next command and blocker.
 
 Provide a reproducible setup, dependency lock, tests, configuration examples and rollback instructions. Report changes, commands, test outcomes and assumptions. Do not assume proposed interfaces or deliverables already exist.
 

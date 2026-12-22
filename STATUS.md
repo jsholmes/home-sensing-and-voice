@@ -1,0 +1,33 @@
+# Engineering handoff
+
+Start with [ready issues](https://github.com/jsholmes/home-sensing-and-voice/issues?q=is%3Aissue%20is%3Aopen%20label%3Aready). Priority order is P0, P1, P2. GitHub Issues holds current ownership and progress.
+
+## Current baseline
+
+- [Commissioning](apps/voice/README.md) prepares local speech on compatible Home Assistant OS systems. Its tests simulate Supervisor. Installation and physical pairing are separate.
+- [Realtime](apps/voice/REALTIME.md) supports a single satellite. A synthetic question returned audio. A physical trial hit busy and incomplete responses with silent error playback. A larger response limit and diagnostic reason were added. Successful physical playback after that change remains unverified.
+- [Mac pilot](apps/voice/mac/README.md) is an optional historical text prototype. The active voice direction uses frontier providers. The synthetic Mac fixture never needs a household account.
+- The offline demo tests byte transport, not audio quality. Cross-room arbitration, durable memory, speaker identity, delegation, sensing service and autonomous announcements are not implemented.
+
+## First independent changes
+
+1. [#3](https://github.com/jsholmes/home-sensing-and-voice/issues/3) Reproduce the error path in test_realtime.py. The bridge rejects a second turn while busy. Generic error text cannot be played as a one-use audio reference. Keep partial responses private.
+2. [#4](https://github.com/jsholmes/home-sensing-and-voice/issues/4) Own the benchmark fixture and trace schema separately. Preserve failures and distinguish acoustic from server timing.
+3. [#8](https://github.com/jsholmes/home-sensing-and-voice/issues/8) Define the read-only sensor boundary. Include unavailable, stale and ambiguous rooms. Coordinate contract names before modifying the bridge.
+
+## Backlog at bootstrap
+
+- P0 [#3 Prevent silent failures on incomplete, busy and failed turns](https://github.com/jsholmes/home-sensing-and-voice/issues/3)
+- P0 [#4 Build a repeatable acoustic latency and reliability harness](https://github.com/jsholmes/home-sensing-and-voice/issues/4)
+- P0 [#5 Stream input and first audio, support cancellation and interruption](https://github.com/jsholmes/home-sensing-and-voice/issues/5) after #4
+- P0 [#6 Benchmark frontier voice architectures on matched conversations](https://github.com/jsholmes/home-sensing-and-voice/issues/6) after #4
+- P1 [#7 Implement durable conversation recall with scoped memory](https://github.com/jsholmes/home-sensing-and-voice/issues/7)
+- P1 [#8 Expose trusted household facts through typed read-only tools](https://github.com/jsholmes/home-sensing-and-voice/issues/8)
+- P1 [#9 Evaluate speaker identification with an unknown-speaker outcome](https://github.com/jsholmes/home-sensing-and-voice/issues/9)
+- P1 [#10 Arbitrate multiple satellites before any action or reply](https://github.com/jsholmes/home-sensing-and-voice/issues/10)
+- P1 [#11 Define a permissioned handoff to a separate personal agent](https://github.com/jsholmes/home-sensing-and-voice/issues/11) after #7
+- P1 [#12 Evaluate stock firmware limits and alternate satellite hardware](https://github.com/jsholmes/home-sensing-and-voice/issues/12) after #4
+- P2 [#13 Connect the sensing diary to voice through an expiring context contract](https://github.com/jsholmes/home-sensing-and-voice/issues/13) after #8
+- P2 [#14 Design proactive event handling with delivery disabled](https://github.com/jsholmes/home-sensing-and-voice/issues/14) after #8
+
+Tests require loopback TCP. No API key, credentials, microphones or deploy access are needed. Record fresh evidence on the issue before handing off. Do not infer physical readiness from CI.
