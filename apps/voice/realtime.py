@@ -32,10 +32,10 @@ from wyoming.tts import Synthesize
 
 if __package__:
     from .facts import TOOL
-    from .turn import exchange, receive, send, single
+    from .turn import StageTimes, exchange, receive, send, single
 else:
     from facts import TOOL
-    from turn import exchange, receive, send, single
+    from turn import StageTimes, exchange, receive, send, single
 
 MODEL = "gpt-realtime-2.1"
 REFERENCE_TTL = 40
@@ -131,9 +131,11 @@ async def session(key):
         yield ws
 
 
-async def speak(key, audio, rooms, diagnostic=False):
+async def speak(
+    key, audio, rooms, diagnostic=False, *, timing: StageTimes | None = None
+):
     async with asyncio.timeout(18), session(key) as ws:
-        return await exchange(ws, single(audio), rooms, diagnostic)
+        return await exchange(ws, single(audio), rooms, diagnostic, timing=timing)
 
 
 IDLE_SECONDS = 25
@@ -150,8 +152,8 @@ class Standby:
         try:
             async with session(key) as ws:
                 async with asyncio.timeout(IDLE_SECONDS):
-                    audio, rooms = await self.request
-                return await exchange(ws, single(audio), rooms)
+                    audio, rooms, timing = await self.request
+                return await exchange(ws, single(audio), rooms, timing=timing)
         except (
             OSError,
             EOFError,
@@ -177,7 +179,8 @@ class Bridge:
         self.cfg = config
         self.key = key
         self.rooms = {}
-        self.pending: dict[str, tuple[float, bytes]] = {}
+        self.pending: dict[str, tuple[float, bytes, StageTimes | None]] = {}
+        self.sequence = 0
         self.expired: dict[str, float] = {}
         self.calls = []
         self.active = False
@@ -201,14 +204,21 @@ class Bridge:
             await self.standby.close()
             self.standby = None
 
-    def stash(self, kind: str, audio: bytes) -> str:
+    def timing_for(self, token: str) -> StageTimes | None:
+        item = self.pending.get(token)
+        return item[2] if item else None
+
+    def stash(self, kind: str, audio: bytes, timing: StageTimes | None = None) -> str:
         # Keep one slot available for the reply to the current provider call.
         if len(self.pending) + int(self.active) >= MAX_PENDING:
             raise ValueError("reference capacity")
         token = kind + secrets.token_hex(16)
         loop = asyncio.get_running_loop()
         deadline = loop.time() + REFERENCE_TTL
-        self.pending[token] = (deadline, audio)
+        if kind == "turn" and self.cfg.get("stage_timings") is True:
+            self.sequence += 1
+            timing = StageTimes(self.sequence)
+        self.pending[token] = (deadline, audio, timing)
         loop.call_at(deadline, self._expire, token)
         return token
 
@@ -216,6 +226,10 @@ class Bridge:
         item = self.pending.pop(token, None)
         if item is None:
             return
+        if item[2]:
+            item[2].finish(
+                "input_unclaimed" if token.startswith("turn") else "reply_unclaimed"
+            )
         # Retain only enough information to cue a late first use once.
         if len(self.expired) >= MAX_PENDING:
             del self.expired[next(iter(self.expired))]
@@ -227,9 +241,13 @@ class Bridge:
         """Consume once. Unknown and replayed references raise KeyError."""
         now = asyncio.get_running_loop().time()
         if token in self.pending:
-            deadline, audio = self.pending.pop(token)
+            deadline, audio, timing = self.pending.pop(token)
             if now < deadline:
                 return audio
+            if timing:
+                timing.finish(
+                    "input_unclaimed" if token.startswith("turn") else "reply_unclaimed"
+                )
             until = deadline + LATE_GRACE
         else:
             until = self.expired.pop(token)
@@ -239,12 +257,17 @@ class Bridge:
         return None
 
     async def answer(self, token: str) -> bytes:
+        timing = self.timing_for(token)
         audio = self.take(token)
         if audio is None:
             return CUE
+        if timing:
+            timing.mark("paired")
         now = time.monotonic()
         self.calls = [t for t in self.calls if now - t < 3600]
         if self.active or len(self.calls) >= 30:
+            if timing:
+                timing.mark("busy" if self.active else "limited")
             print("busy" if self.active else "rate limited", flush=True)
             return CUE
         self.active = True
@@ -253,9 +276,14 @@ class Bridge:
             slot = self.standby
             if slot is not None and not slot.request.done() and not slot.task.done():
                 self.standby = None
-                slot.request.set_result((audio, self.rooms))
+                if timing:
+                    timing.path = "preconnected"
+                slot.request.set_result((audio, self.rooms, timing))
                 async with asyncio.timeout(18):
                     pcm = await slot.task
+            elif timing:
+                timing.path = "buffered"
+                pcm = await speak(self.key, audio, self.rooms, timing=timing)
             else:
                 pcm = await speak(self.key, audio, self.rooms)
             if not isinstance(pcm, bytes) or not pcm or len(pcm) % 2:
@@ -269,6 +297,8 @@ class Bridge:
             WebSocketException,
             EOFError,
         ) as err:
+            if timing:
+                timing.mark("failed")
             print("provider failure", type(err).__name__, flush=True)
             return CUE
         finally:
@@ -280,6 +310,7 @@ class Bridge:
         async def write(event):
             await async_write_event(event.event(), writer)
 
+        timing = None
         try:
             if writer.get_extra_info("peername")[0] != self.cfg["ha"]:
                 return
@@ -314,22 +345,37 @@ class Bridge:
                         ] or not request.text.startswith("turn"):
                             print("ignored: unpaired request", flush=True)
                             return await write(Handled(text="Use the paired speaker."))
+                        timing = self.timing_for(request.text)
                         pcm = await self.answer(request.text)
-                        return await write(
+                        if timing:
+                            timing.mark("reply_ready")
+                        await write(
                             Handled(
-                                text=self.stash("reply", pcm),
+                                text=self.stash("reply", pcm, timing),
                                 continue_conversation=False,
                             )
                         )
+                        timing = None  # The reply reference now owns the timeline.
+                        return
                     elif Synthesize.is_type(event.type):
                         token = Synthesize.from_event(event).text.strip()
                         if not token.startswith("reply"):
                             raise ValueError()
+                        timing = self.timing_for(token)
                         pcm = self.take(token) or CUE
+                        if timing:
+                            timing.mark("synthesis")
                         await write(AudioStart(24000, 2, 1))
                         for i in range(0, len(pcm), 8192):
                             await write(AudioChunk(24000, 2, 1, pcm[i : i + 8192]))
+                            if timing and i == 0:
+                                timing.mark("first_write")
                         await write(AudioStop())
+                        if timing:
+                            timing.mark("last_write")
+                            timing.finish(
+                                "cue_written" if pcm is CUE else "answer_written"
+                            )
                         print("cue sent" if pcm is CUE else "audio sent", flush=True)
                         return
                     else:
@@ -348,6 +394,8 @@ class Bridge:
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
                 print("client disconnected", flush=True)
         finally:
+            if timing:
+                timing.finish("aborted")
             writer.close()
 
     async def refresh(self):
