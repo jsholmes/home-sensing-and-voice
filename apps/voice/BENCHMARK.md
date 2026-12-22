@@ -31,7 +31,7 @@ One JSON object per line. [voice_trace.py](voice_trace.py) defines and validates
 
 **Acoustic events.** `wake_end`, `cue_start`, `request_end`, `filler_start`, `answer_start`, `action_confirmed`, `failure_cue_start`, `interrupt_start`, `output_halted`. `answer_start` is the first sound of the useful answer. "Let me check" is `filler_start`.
 
-**Server events.** `input_end`, `provider_first_audio`, `provider_done`, `first_chunk`.
+**Server events.** `input_end`, `provider_first_audio`, `provider_done`, `first_chunk`, `cancel_sent`, `provider_stopped`. A provider stop requires a preceding cancellation. Compare them on one server clock only. Use [matched comparisons](COMPARISON.md) to report this separately from acoustic stopping.
 
 **Private data.** Unknown fields are rejected and there is no free text field. The parser reports a line number and never repeats the line. Version strings are the one place a person chooses the words, so check them before sharing.
 
