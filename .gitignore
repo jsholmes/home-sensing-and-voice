@@ -22,6 +22,9 @@ artifacts/
 *.sqlite
 *.sqlite3
 *.db
+*.db-*
+*.sqlite-*
+*.sqlite3-*
 *.pcap
 *.pcapng
 *.mp4
