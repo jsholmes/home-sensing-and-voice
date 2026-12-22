@@ -8,6 +8,16 @@ Use one satellite and a fake light. Inspect [Assist pipeline events](https://dev
 
 Add the second satellite. Start with each one separately to measure ordinary wake and recognition errors. Then enable both and count duplicate wakes, duplicate actions and duplicate replies separately. Grouping by time alone risks combining two speakers. Use an utterance-level decision before generating one shared action ID. Independent request IDs alone cannot deduplicate separate microphones. Test retries with a relative command like “turn it up” and simultaneous distinct commands in different rooms.
 
+### Offline arbitration replay
+
+Run `.venv/bin/python apps/voice/arbitration.py` after setup. [The simulator](../apps/voice/arbitration.py) replays two microphones detecting the same request at different gains and a second person speaking at the same time. Three detections produce two fake light changes and two reply decisions. Replaying the batch produces neither.
+
+- Each batch covers the full 400 ms decision window on one aligned synthetic clock. Compare a normalized eight-bin energy pattern and up to 80 ms onset skew. Never group by arrival or command text alone. Later arrivals can win on quality. Drop late input.
+- Pick one reply microphone. Ask once without acting if relative steps or explicit targets disagree, if the best quality is below 50 of 100, or if an inferred room leads another room by fewer than 15 points. An explicit known room takes precedence over an inferred room.
+- Keep capture IDs, decisions and fake light changes together in one SQLite transaction. Reuse the site and capture epoch when retrying after a process restart. Change the epoch when the source clock resets. The simulator records decisions only. It cannot guarantee physical delivery.
+
+All timings and quality thresholds are hypotheses. Matching energy contours can collide and real echoes can alter them. An identical simultaneous pair can be indistinguishable. Do not connect this grouping rule to actuators. The batch window may exceed the simple-action target. Benchmark a streaming implementation before choosing it. Tests include two speakers making the same command, ambiguous rooms, reordered detections, a room change, persistent retries and a failed write.
+
 ### Two-room experiment with reference hardware
 
 For an existing Home Assistant OS installation, use the [server setup helper](../apps/voice/README.md) before onboarding. Retain the preferred pipeline and review shared Assist exposure before testing microphones.
