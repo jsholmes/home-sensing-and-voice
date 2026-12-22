@@ -1,10 +1,11 @@
 PYTHON ?= python3.12
-.PHONY: setup test demo-voice replay-voice bench-voice
+.PHONY: setup test demo-voice demo-sensing replay-voice bench-voice
 setup:
 	$(PYTHON) -m venv .venv
 	.venv/bin/python -m pip install --require-hashes -r requirements.lock
 test:
 	.venv/bin/python -m unittest discover -s apps/voice -v
+	.venv/bin/python -m unittest discover -s apps/sensing -v
 demo-voice:
 	.venv/bin/python apps/voice/demo.py
 replay-voice:
@@ -12,3 +13,5 @@ replay-voice:
 bench-voice:
 	@mkdir -p artifacts
 	@.venv/bin/python apps/voice/benchmark.py loopback artifacts/loopback.jsonl --bridge "$$(git describe --always --dirty)"
+demo-sensing:
+	.venv/bin/python -m apps.sensing.demo
