@@ -1,0 +1,26 @@
+apps/voice/hardware_gate.py
+  s_6cf5b9998f878d::t_8158d57d26ce56 1-50,52-61,63-82
+  s_6cf5b9998f878d::t_c851b7050e682a 51,62
+apps/voice/HARDWARE.md
+  s_6cf5b9998f878d::t_4991179e930eaf 1-32
+apps/voice/STREAMING.md
+  s_6cf5b9998f878d::t_4991179e930eaf 34-35
+apps/voice/test_hardware_gate.py
+  s_6cf5b9998f878d::t_4742b0e8742dcd 1-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0cd16a13bced7501551a2583e5ba1d4ed73c871a",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
