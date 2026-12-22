@@ -1,0 +1,25 @@
+apps/voice/arbitration.py
+  s_6cf5b9998f878d::t_2dcb297b45319d 1-194
+apps/voice/test_arbitration.py
+  s_6cf5b9998f878d::t_67b556bcdb004b 1-142
+docs/roadmap.md
+  s_6cf5b9998f878d::t_81188e807f22c4 7
+docs/voice.md
+  s_6cf5b9998f878d::t_5874d1177522f6 11-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "98318adbdeedabfa66f3be492e7bf016c0007dd0",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
