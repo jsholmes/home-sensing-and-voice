@@ -1,0 +1,110 @@
+"""The adapter initiates a short, mutually authenticated tool channel per turn."""
+
+import asyncio
+import json
+import re
+import ssl
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from wyoming.event import Event, async_read_event, async_write_event
+
+
+def load_policy(folder: Path, pair: dict):
+    if not folder.exists():
+        return None
+    policy = json.loads((folder / "policy.json").read_text())
+    if not all(
+        policy.get(k) == pair[k] for k in ("device_id", "satellite_id", "host", "port")
+    ):
+        raise ValueError("policy does not match pair")
+    if not policy.get("room") or not isinstance(policy["room"], str):
+        raise ValueError("missing room")
+    for eid, label in policy.get("players", {}).items():
+        if (
+            not re.fullmatch(r"media_player\.[a-z0-9_]+", eid)
+            or not isinstance(label, str)
+            or not label
+        ):
+            raise ValueError("invalid player")
+    for uri in policy.get("stations", {}).values():
+        parts = urlsplit(uri)
+        if (
+            parts.scheme != "https"
+            or not parts.hostname
+            or parts.username
+            or parts.password
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError("invalid station")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.load_verify_locations(cafile=str(folder / "bridge.pem"))
+    ctx.load_cert_chain(folder / "adapter.pem", folder / "adapter.key")
+    return policy, ctx
+
+
+class Channel:
+    def __init__(self):
+        self.reader = None
+        self.writer = None
+
+    async def open(self, pair, tls):
+        async with asyncio.timeout(3):
+            self.reader, self.writer = await asyncio.open_connection(
+                pair["host"], pair["port"], limit=32768
+            )
+            if tls:
+                await self.write(Event(type="paired-tls"))
+                ack = await self.read()
+                if not ack or ack.type != "paired-ready":
+                    raise ValueError("missing secure bridge")
+                await self.writer.start_tls(
+                    tls, server_hostname="voice-bridge.local", ssl_handshake_timeout=2
+                )
+
+    async def read(self):
+        return await async_read_event(self.reader)
+
+    async def write(self, event):
+        await async_write_event(event, self.writer)
+
+    def close(self):
+        if self.writer:
+            self.writer.close()
+
+    async def serve(self, ref, dispatch):
+        """Only the socket which just produced a valid STT receipt can ask."""
+        try:
+            async with asyncio.timeout(26):
+                for index in range(1, 6):
+                    req = await self.read()
+                    if not req:
+                        return
+                    obj = req.data
+                    if (
+                        req.type != "paired-call"
+                        or req.payload
+                        or obj.get("turn") != ref
+                        or obj.get("seq") != index
+                        or obj.get("name") not in {"light_status", "music"}
+                        or len(json.dumps(obj)) > 768
+                    ):
+                        return
+                    try:
+                        async with asyncio.timeout(4):
+                            data = await dispatch(obj["name"], obj.get("args"))
+                    except Exception:
+                        # A transport timeout may happen after a command has reached a player.
+                        data = {"status": "unconfirmed"}
+                    await self.write(
+                        Event(
+                            type="paired-result",
+                            data={"turn": ref, "seq": index, "result": data},
+                        )
+                    )
+        except (OSError, TimeoutError, ValueError, asyncio.IncompleteReadError):
+            return
+        finally:
+            self.close()

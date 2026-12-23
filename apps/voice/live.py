@@ -12,7 +12,7 @@ from pathlib import Path
 from wyoming.asr import Transcribe, Transcript
 from wyoming.audio import AudioChunk, AudioChunkConverter, AudioStart, AudioStop
 from wyoming.error import Error
-from wyoming.event import async_read_event, async_write_event
+from wyoming.event import Event, async_read_event, async_write_event
 from wyoming.handle import Handled
 from wyoming.info import Describe
 from wyoming.tts import (
@@ -25,9 +25,13 @@ from wyoming.tts import (
 
 if __package__:
     from .live_session import RealtimeSession, context_rooms, generate, upload
+    from .live_tools import Tools, server_context
+    from .music_catalog import Catalog
     from .realtime import CUE, Bridge, info
 else:
     from live_session import RealtimeSession, context_rooms, generate, upload
+    from live_tools import Tools, server_context
+    from music_catalog import Catalog
     from realtime import CUE, Bridge, info
 
 LIVE_INFO = copy.deepcopy(info)
@@ -58,6 +62,9 @@ class Turn:
         self.worker: asyncio.Task | None = None
         self.expiry: asyncio.TimerHandle | None = None
         self.result = False
+        self.tools: Tools | None = None
+        self.listen_again = False
+        self.finished = asyncio.Event()
 
     def mark(self, name: str) -> None:
         self.times.setdefault(name, time.monotonic())
@@ -99,6 +106,10 @@ class LiveBridge(Bridge):
             raise ValueError("Need one device, satellite and HA host")
         self.provider = RealtimeSession(key, cfg.get("idle_seconds", 600))
         self.approved = context_rooms(cfg)
+        self.tls = server_context(cfg["paired_tls"]) if cfg.get("paired_tls") else None
+        self.catalog = (
+            Catalog(key, cfg["catalog_model"]) if cfg.get("catalog_model") else None
+        )
         self.current: Turn | None = None
         self.jobs: set[asyncio.Task] = set()
 
@@ -113,6 +124,7 @@ class LiveBridge(Bridge):
         if self.current is not turn:
             return
         self.current = None
+        turn.finished.set()
         if turn.expiry:
             turn.expiry.cancel()
         if turn.worker and not turn.worker.done():
@@ -179,6 +191,7 @@ class LiveBridge(Bridge):
                     turn.outgoing.put,
                     turn.mark,
                     approved=self.approved,
+                    tools=turn.tools,
                 )
             self.provider.release()
         except asyncio.CancelledError:
@@ -191,18 +204,39 @@ class LiveBridge(Bridge):
                 self.provider.discard(cancel=turn.paired.is_set())
         await turn.outgoing.put(None)
 
-    async def listen(self, transcribe: Transcribe, reader, writer) -> None:
+    async def listen(
+        self, transcribe: Transcribe, reader, writer, secure=False
+    ) -> None:
         # Legacy STT has no device identity. Keep those frames local until
         # the conversation service verifies both IDs. Reject a mismatched claim.
         if transcribe.context is not None and not self.verified(transcribe.context):
             raise ValueError("wrong microphone")
         early = self.verified(transcribe.context)
+        if secure and not early or self.tls and not secure:
+            raise ValueError("paired transport required")
         turn = self.begin(early)
         try:
+            if secure:
+                ctx = transcribe.context
+                depth = ctx.get("depth")
+                if type(depth) is not int or not 0 <= depth <= 2:
+                    raise ValueError("invalid continuation")
+                if depth:
+                    turn.mark("followup")
+                turn.listen_again = (
+                    ctx.get("can_listen") is True
+                    and self.cfg.get("followups") is True
+                    and depth < 2
+                    and not turn.failure
+                )
+                playback = (
+                    ctx.get("playback") is True and self.cfg.get("playback") is True
+                )
+                turn.tools = Tools(reader, writer, turn, playback, self.catalog)
             converter = AudioChunkConverter(rate=24000, width=2, channels=1)
             size = 0
             started = False
-            async with asyncio.timeout(24):
+            async with asyncio.timeout(24) as deadline:
                 while (ev := await async_read_event(reader)) is not None:
                     if AudioStart.is_type(ev.type) and not started:
                         fmt = AudioStart.from_event(ev)
@@ -219,9 +253,16 @@ class LiveBridge(Bridge):
                         turn.ended = True
                         turn.incoming.put_nowait(None)
                         self.expire_after(turn, "input_unclaimed")
-                        await async_write_event(
-                            Transcript(turn.input_ref).event(), writer
+                        context = (
+                            {"listen_again": turn.listen_again} if secure else None
                         )
+                        await async_write_event(
+                            Transcript(turn.input_ref, context=context).event(), writer
+                        )
+                        if secure:
+                            # Keep the adapter's private channel open for only this turn.
+                            deadline.reschedule(asyncio.get_running_loop().time() + 27)
+                            await turn.finished.wait()
                         return
                     if not AudioChunk.is_type(ev.type):
                         raise ValueError("missing stop")
@@ -268,7 +309,11 @@ class LiveBridge(Bridge):
         self.expire_after(turn, "reply_unclaimed")
         # Give HA a one-use stream reference immediately, even before delta 1.
         await async_write_event(
-            Handled(text=turn.reply_ref, continue_conversation=False).event(), writer
+            Handled(
+                text=turn.reply_ref,
+                continue_conversation=turn.listen_again and not turn.failure,
+            ).event(),
+            writer,
         )
         turn.mark("reply_ready")
 
@@ -334,11 +379,20 @@ class LiveBridge(Bridge):
         try:
             if writer.get_extra_info("peername")[0] != self.cfg["ha"]:
                 return
-            async with asyncio.timeout(35):
+            async with asyncio.timeout(55):
                 ev = await async_read_event(reader)
                 if ev is None:
                     return
-                if Describe.is_type(ev.type):
+                if ev.type == "paired-tls" and self.tls:
+                    await async_write_event(Event(type="paired-ready"), writer)
+                    await writer.start_tls(self.tls, ssl_handshake_timeout=3)
+                    request = await async_read_event(reader)
+                    if not request or not Transcribe.is_type(request.type):
+                        raise ValueError("expected paired audio")
+                    await self.listen(
+                        Transcribe.from_event(request), reader, writer, secure=True
+                    )
+                elif Describe.is_type(ev.type):
                     await async_write_event(LIVE_INFO.event(), writer)
                 elif Transcribe.is_type(ev.type):
                     await self.listen(Transcribe.from_event(ev), reader, writer)
