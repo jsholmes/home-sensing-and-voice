@@ -1,0 +1,23 @@
+apps/voice/PAIRED_TOOLS.md
+  s_6cf5b9998f878d::t_8b94d6692138d6 1-56
+apps/voice/PAIRED.md
+  s_6cf5b9998f878d::t_d7adc6693b837a 3,13,33,59
+STATUS.md
+  s_6cf5b9998f878d::t_61c78f596cc25a 20-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1ae60e7201b4c0db230309f6db84626d8749aa18",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
