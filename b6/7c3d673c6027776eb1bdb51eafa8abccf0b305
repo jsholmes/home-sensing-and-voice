@@ -1,0 +1,44 @@
+apps/voice/facts.py
+  s_6cf5b9998f878d::t_2f497e48ac15da 121-141,170-174,178
+apps/voice/test_live.py
+  s_6cf5b9998f878d::t_cc678a64065b79 1-344
+apps/voice/realtime.py
+  s_6cf5b9998f878d::t_dd9dea6750029b 96-97,104,128
+apps/voice/live.py
+  s_6cf5b9998f878d::t_eace3bcfc4a764 1-17,25-27,29-30,32-75,90-94,99-104,110-118,124,128-144,147-151,155-214,218-222,228-242,256-262,266-269,276-288,292-297,299-300,306-307,311-340,344-368,372-394
+  s_6cf5b9998f878d::t_cc678a64065b79 18-24,28,31,76-89,95-98,105-109,119-123,125-127,145-146,152-154,215-217,223-227,243-255,263-265,270-275,289-291,298,301-305,308-310,341-343,369-371
+apps/voice/home_assistant/custom_components/jarvis_input/__init__.py
+  s_6cf5b9998f878d::t_81ff84cc488351 1-17
+apps/voice/home_assistant/custom_components/jarvis_input/config_flow.py
+  s_6cf5b9998f878d::t_7cfe353d59a248 1-78
+apps/voice/home_assistant/custom_components/jarvis_input/gate.py
+  s_6cf5b9998f878d::t_39f32950ee793d 1-54
+apps/voice/home_assistant/custom_components/jarvis_input/manifest.json
+  s_6cf5b9998f878d::t_60797aed9420d4 1-12
+apps/voice/home_assistant/custom_components/jarvis_input/stt.py
+  s_6cf5b9998f878d::t_1bea35a62c2ac9 1-87
+apps/voice/home_assistant/custom_components/jarvis_input/translations/en.json
+  s_6cf5b9998f878d::t_4c3852d155da23 1-16
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_34082e573b663c 1-235
+apps/voice/test_gate.py
+  s_6cf5b9998f878d::t_5fc8e62d88b7db 1-89
+apps/voice/test_spoken_clock.py
+  s_6cf5b9998f878d::t_429bc2e07df635 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b67c3d673c6027776eb1bdb51eafa8abccf0b305",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
