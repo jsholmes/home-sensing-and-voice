@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import re
+import time
+from pathlib import Path
 
 from homeassistant.components import stt
 from homeassistant.components.assist_pipeline.runtime import (
@@ -12,15 +14,20 @@ from homeassistant.components.assist_pipeline.runtime import (
 from homeassistant.helpers import entity_registry as er
 from wyoming.asr import Transcribe, Transcript
 from wyoming.audio import AudioChunk, AudioStart, AudioStop
-from wyoming.client import AsyncTcpClient
 
 from .gate import PairError, paired_frames
+from .household import speech_gate
+from .link import Channel, load_policy
+from .site_tools import tool_set
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([PairedInput(entry)])
+    policy = await hass.async_add_executor_job(
+        load_policy, Path(hass.config.path(".jarvis_paired")), entry.data
+    )
+    async_add_entities([PairedInput(entry, policy)])
 
 
 class PairedInput(stt.SpeechToTextEntity):
@@ -32,7 +39,11 @@ class PairedInput(stt.SpeechToTextEntity):
     supported_sample_rates = [stt.AudioSampleRates.SAMPLERATE_16000]
     supported_channels = [stt.AudioChannels.CHANNEL_MONO]
 
-    def __init__(self, entry):
+    def __init__(self, entry, setup=None):
+        self.entry = entry
+        self.policy, self.tls = setup or ({}, None)
+        self.pending = None
+        self.current = None
         self.config = entry.data
         self._attr_unique_id = f"{entry.entry_id}-paired-input"
 
@@ -54,34 +65,94 @@ class PairedInput(stt.SpeechToTextEntity):
             raise PairError("check pairing")
 
     async def async_process_audio_stream(self, metadata, stream):
+        channel = Channel()
+        handed_off = False
         try:
             self._check_site()
             cfg = self.config
             ctx = {k: cfg[k] for k in ("device_id", "satellite_id")}
             runtime = self.hass.data[KEY_ASSIST_PIPELINE]
-            async with (
-                asyncio.timeout(25),
-                AsyncTcpClient(
-                    cfg["host"], cfg["port"], connect_timeout=3, read_timeout=4
-                ) as client,
-            ):
+            async with asyncio.timeout(25):
                 with paired_frames(
                     runtime, cfg, self.entity_id, DeviceAudioQueue
                 ) as check:
-                    await client.write_event(
-                        Transcribe(language="en", context=ctx).event()
+                    active = runtime.pipeline_runs._pipeline_runs[cfg["pipeline_id"]]
+                    run = next(iter(active.values()))
+                    debug = runtime.pipeline_debug.get(cfg["pipeline_id"], {}).get(
+                        run.id
                     )
-                    await client.write_event(AudioStart(16000, 2, 1).event())
-                    async for frame in stream:
-                        check(frame)
-                        await client.write_event(AudioChunk(16000, 2, 1, frame).event())
-                await client.write_event(AudioStop().event())
-                result = await client.read_event()
-                if result and Transcript.is_type(result.type):
-                    ref = Transcript.from_event(result).text
-                    if re.fullmatch("turn[0-9a-f]{32}", ref):
-                        return stt.SpeechResult(ref, stt.SpeechResultState.SUCCESS)
-                raise PairError("no turn")
+                    depth = 0
+                    pending, self.pending = self.pending, None
+                    if pending and time.monotonic() < pending[0]:
+                        _, depth, previous = pending
+                        # Music may have started after HA was given the continuation flag.
+                        if previous.suppress_listening or not debug:
+                            return stt.SpeechResult("", stt.SpeechResultState.SUCCESS)
+                    self.current = None
+                    if self.tls:
+                        ctx.update(
+                            depth=depth,
+                            can_listen=bool(debug)
+                            and self.policy.get("followups") is True,
+                            playback=self.policy.get("playback") is True,
+                        )
+
+                    async def verified():
+                        async for frame in stream:
+                            check(frame)
+                            yield frame
+
+                    def speech_started():
+                        return any(ev.type == "stt-vad-start" for ev in debug.events)
+
+                    audio = (
+                        speech_gate(verified(), speech_started) if depth else verified()
+                    )
+                    connected = False
+                    async for frame in audio:
+                        if not connected:
+                            await channel.open(cfg, self.tls)
+                            await channel.write(
+                                Transcribe(language="en", context=ctx).event()
+                            )
+                            await channel.write(AudioStart(16000, 2, 1).event())
+                            connected = True
+                        await channel.write(AudioChunk(16000, 2, 1, frame).event())
+                    if not connected:
+                        return stt.SpeechResult("", stt.SpeechResultState.SUCCESS)
+                await channel.write(AudioStop().event())
+                async with asyncio.timeout(4):
+                    event = await channel.read()
+                if not event or not Transcript.is_type(event.type):
+                    raise PairError("no receipt")
+                result = Transcript.from_event(event)
+                ref = result.text
+                if not re.fullmatch("turn[0-9a-f]{32}", ref):
+                    raise PairError("no turn")
+                if self.tls:
+                    tools = tool_set(self.hass, self.policy, self._check_site)
+                    self.current = tools
+                    if (
+                        (result.context or {}).get("listen_again") is True
+                        and ctx["can_listen"]
+                        and depth < 2
+                    ):
+                        self.pending = time.monotonic() + 90, depth + 1, tools
+
+                    async def dispatch(name, args):
+                        if self.current is not tools:
+                            return {"status": "expired"}
+                        self._check_site()
+                        return await tools.call(name, args)
+
+                    self.entry.async_create_background_task(
+                        self.hass, channel.serve(ref, dispatch), "paired-tools"
+                    )
+                    handed_off = True
+                return stt.SpeechResult(ref, stt.SpeechResultState.SUCCESS)
         except Exception as exc:
             _LOGGER.warning("Paired input unavailable (%s)", type(exc).__name__)
             return stt.SpeechResult(None, stt.SpeechResultState.ERROR)
+        finally:
+            if not handed_off:
+                channel.close()

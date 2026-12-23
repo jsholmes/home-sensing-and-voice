@@ -1,0 +1,218 @@
+"""Offline paired adapter protocol including a real mutually authenticated loopback."""
+
+import asyncio
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+from wyoming.asr import Transcribe, Transcript
+from wyoming.audio import AudioChunk, AudioStart, AudioStop
+from wyoming.handle import Handled
+
+import test_live
+from live import Turn
+from live_session import tool_outputs
+from live_tools import Tools, server_context
+from music_catalog import select
+
+sys.path.insert(
+    0, str(Path(__file__).parent / "home_assistant/custom_components/jarvis_input")
+)
+from link import Channel, load_policy
+
+
+def cert(folder, role):
+    name = f"voice-{role}.local"
+    config = folder / "tls.cnf"
+    config.write_text(
+        "[req]\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\n[ext]\n"
+        f"subjectAltName=DNS:{name}\nbasicConstraints=critical,CA:FALSE\n"
+    )
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-nodes",
+            "-days",
+            "1",
+            "-newkey",
+            "rsa:2048",
+            "-sha256",
+            "-subj",
+            f"/CN={name}",
+            "-config",
+            str(config),
+            "-keyout",
+            str(folder / (role + ".key")),
+            "-out",
+            str(folder / (role + ".pem")),
+        ],
+        capture_output=True,
+        check=True,
+    )
+
+
+def call(name="light_status", tag="one", args=None):
+    return dict(
+        type="function_call",
+        name=name,
+        call_id=tag,
+        status="completed",
+        arguments=json.dumps({"room": "Fixture A"} if args is None else args),
+    )
+
+
+class Validation(unittest.IsolatedAsyncioTestCase):
+    def test_source_match(self):
+        item = "track/" + "a" * 22
+        base = "https://open.spotify.com/"
+        result = {
+            "status": "completed",
+            "output": [{"type": "message", "content": [{"text": base + item}]}],
+        }
+        self.assertIsNone(select(result, "track"))
+        result["output"].append(
+            {
+                "type": "web_search_call",
+                "action": {"sources": [{"url": base + "intl-en/" + item}]},
+            }
+        )
+        self.assertEqual(select(result, "track"), item)
+        self.assertIsNone(select(result, "album"))
+        result["output"][1]["action"]["sources"][0]["url"] = (
+            "https://example.org/" + base + item
+        )
+        self.assertIsNone(select(result, "track"))
+
+    async def test_untrusted_parameters_and_failed_channel(self):
+        handler = Tools(None, None, Turn(1, True, False), True, None)
+        for payload in (
+            {"action": "play", "spotify": "track/" + "b" * 22},
+            {"action": "play", "volume": "1"},
+            {"action": "set_volume"},
+            {"action": "play", "room": False},
+        ):
+            self.assertEqual(
+                (await handler.invoke("music", payload))["status"], "invalid"
+            )
+        self.assertEqual(handler.sequence, 0)
+
+    async def test_duplicate_denied_before_any_call(self):
+        tools = AsyncMock()
+        with self.assertRaises(ValueError):
+            _ = [
+                i
+                async for i in tool_outputs(
+                    {},
+                    [call("music", args={"action": "play"}), call()],
+                    tools,
+                    (),
+                    set(),
+                )
+            ]
+        tools.invoke.assert_not_awaited()
+
+    async def test_no_effects_in_batch(self):
+        tools = AsyncMock()
+        output = [
+            i
+            async for i in tool_outputs(
+                {},
+                [
+                    call("music", args={"action": "pause"}),
+                    call("music", "two", {"action": "play"}),
+                ],
+                tools,
+                (),
+                set(),
+            )
+        ]
+        self.assertTrue(all("one_command" in r["output"] for r in output))
+        tools.invoke.assert_not_awaited()
+
+
+@unittest.skipUnless(
+    shutil.which("openssl"), "OpenSSL CLI required for ephemeral test certificates"
+)
+class ChannelTests(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp = test_live.LiveTests.asyncSetUp
+    client = test_live.LiveTests.client
+    read = test_live.LiveTests.read
+    play = test_live.LiveTests.play
+
+    def enable(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cert(root, "adapter")
+        cert(root, "bridge")
+        self.bridge.tls = server_context(root)
+        self.bridge.approved = ("Fixture A",)
+        self.bridge.cfg.update(followups=True, playback=True)
+        cfg = {**test_live.CTX, "host": "127.0.0.1", "port": self.port}
+        (root / "policy.json").write_text(json.dumps(dict(cfg, room="Fixture A")))
+        return cfg, load_policy(root, cfg)[1]
+
+    async def test_secure_two_rounds_and_bound(self):
+        cfg, tls = self.enable()
+        for depth in range(3):
+            ch = Channel()
+            await ch.open(cfg, tls)
+            context = dict(test_live.CTX, can_listen=True, depth=depth, playback=True)
+            for item in (
+                Transcribe(context=context),
+                AudioStart(16000, 2, 1),
+                AudioChunk(16000, 2, 1, test_live.PCM),
+                AudioStop(),
+            ):
+                await ch.write(item.event())
+            receipt = Transcript.from_event(await ch.read())
+            self.assertEqual(receipt.context["listen_again"], depth < 2)
+            fake = AsyncMock(
+                side_effect=[{"status": "ok", "on": ["Fixture B"]}, {"status": "sent"}]
+            )
+            worker = asyncio.create_task(ch.serve(receipt.text, fake))
+            async with self.client() as c:
+                await c.write_event(
+                    Transcript(receipt.text, context=test_live.CTX).event()
+                )
+                reply = Handled.from_event(await c.read_event())
+                self.assertEqual(reply.continue_conversation, depth < 2)
+            p = self.peers[0]
+            await asyncio.wait_for(p.answer.wait(), 1)
+            p.answer.clear()
+            request = p.sent[-1]["response"]
+            self.assertEqual(
+                {s["name"] for s in request["tools"]}, {"light_status", "music"}
+            )
+            self.assertNotIn("Fixture B", str(request))
+            self.assertNotIn("You are read-only", request["instructions"])
+            p.done([call("music", args={"action": "status"})])
+            p.done([call("music", "two", {"action": "pause"})])
+            p.delta()
+            p.done()
+            self.assertEqual(await self.read(reply.text), test_live.PCM)
+            await asyncio.wait_for(worker, 2)
+            self.assertEqual(fake.await_count, 2)
+            self.assertEqual(p.sent[-1]["response"]["tool_choice"], "none")
+            p.answer.clear()
+            self.assertNotIn("Fixture B", self.log.getvalue())
+            self.assertNotIn(receipt.text, self.log.getvalue())
+
+    async def test_cross_topic_lookups_stay_local(self):
+        handler = Tools(None, None, Turn(1, True, False), True, None)
+        handler.domain = "light_status"
+        result = await handler.invoke("music", {"action": "status"})
+        self.assertEqual(result["status"], "one_topic_per_turn")
+        self.assertEqual(handler.sequence, 0)
+
+    async def test_plaintext_downgrade_denied(self):
+        self.enable()
+        async with self.client() as c:
+            await c.write_event(Transcribe(context=test_live.CTX).event())
+            self.assertEqual((await c.read_event()).type, "error")
+        self.assertFalse(self.peers)
