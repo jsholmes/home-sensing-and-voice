@@ -1,5 +1,7 @@
 # Finding the delay before the first answer
 
+For the separately enabled satellite bridge, see [paired streaming](PAIRED.md). It adds an input adapter and forwards actual provider audio through Wyoming. The original benchmark below remains an offline comparison of the buffered, preconnected and simulated paths.
+
 Run the following from the repository root after setup. All three paths use a fake peer. No key, microphone, Home Assistant connection or live provider is involved.
 
 ```sh
@@ -24,13 +26,13 @@ The stop experiment interrupts a separate direct preview just after the first de
 ## Compatibility and rollback
 
 - [Home Assistant's Wyoming STT client](https://github.com/home-assistant/core/blob/dev/homeassistant/components/wyoming/stt.py) sends a language and audio chunks. The [conversation client](https://github.com/home-assistant/core/blob/dev/homeassistant/components/wyoming/conversation.py) supplies device context afterward. Check the installed version before relying on these upstream details. Sending speech to a provider during stock capture would bypass the current device check.
-- The [Wyoming TTS client](https://github.com/home-assistant/core/blob/dev/homeassistant/components/wyoming/tts.py) has a whole-WAV path and a streaming path. The bridge currently issues one complete reply reference and supports ordinary synthesis. Early provider bytes cannot establish which bytes Home Assistant, the player and the satellite actually buffer. Unconfirmed audio may contain a tool preamble or an incomplete answer. Only the fake preview consumes it.
+- The [Wyoming TTS client](https://github.com/home-assistant/core/blob/dev/homeassistant/components/wyoming/tts.py) has a whole-WAV path and a streaming path. The reference bridge in `realtime.py` issues one complete reply reference and supports ordinary synthesis. Early provider bytes cannot establish which bytes Home Assistant, the player and the satellite actually buffer. Unconfirmed audio may contain a tool preamble or an incomplete answer. The live experiment in `live.py` has separate opt-in and recovery instructions.
 - During an approved trial only, set `"preconnect": true` in the private bridge config and restart that process. Omit it or set it to false and restart to roll back. Deploy the matching realtime.py, facts.py and turn.py together. Keep the previous assistant available. No satellite, firmware or HA configuration change is required for this switch.
 - This option starts an authenticated provider connection when the configured host sends the first audio chunk, even if the device is later rejected. It sends generic session settings only until pairing passes. It allows at most one standby and 30 preconnection attempts per rolling hour in this process. A standby waits up to 25 seconds after setup. There is no background reconnect. A missing standby uses the ordinary path. A failed submitted request gets the local cue and is never retried automatically. The existing 30-turn limit still applies. Neither guard enforces a monetary budget.
 
 ## Still needed
 
-Use the [consented physical protocol](BENCHMARK.md#physical-test-protocol) for baseline and opt-in trials with matching hardware, answers and cold/warm conditions. Record first useful sound, failures and speech stopping on one acoustic clock. Preserve unsuccessful interruptions. Validate cancellation all the way through the playback queue before considering a live preview. Do not count the synthetic stop as evidence of device barge-in.
+Use the [consented physical protocol](BENCHMARK.md#physical-test-protocol) for baseline and opt-in trials with matching hardware, answers and cold/warm conditions. Record first useful sound, failures and speech stopping on one acoustic clock. Preserve unsuccessful interruptions. Validate cancellation all the way through the playback queue before expanding the trial. Record the synthetic stop separately from device barge-in.
 
 For a matched physical hardware trial, read the [recovery and comparison guide](HARDWARE.md) first.
 

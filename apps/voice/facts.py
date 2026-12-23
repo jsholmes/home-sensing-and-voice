@@ -118,6 +118,27 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def spoken_clock(now: float | None = None) -> str:
+    """Give a voice model just the local hour and minute, in spoken English."""
+    clock = dt.datetime.fromtimestamp(time.time() if now is None else now)
+    small = (
+        "zero one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen"
+    ).split()
+    if (clock.hour, clock.minute) == (0, 0):
+        return "midnight"
+    if (clock.hour, clock.minute) == (12, 0):
+        return "noon"
+    hour = small[clock.hour % 12 or 12]
+    m = clock.minute
+    if m == 0:
+        return hour + " o'clock"
+    if m < 20:
+        return hour + (" oh " if m < 10 else " ") + small[m]
+    tens = ("twenty", "thirty", "forty", "fifty")[m // 10 - 2]
+    return hour + " " + tens + ("-" + small[m % 10] if m % 10 else "")
+
+
 def function_outputs(
     rooms: Mapping[str, object], calls: Sequence[Mapping[str, object]]
 ) -> list[dict[str, str]]:
@@ -146,9 +167,14 @@ def function_outputs(
             except ValueError:
                 pass
         fact = lookup_fact(rooms, args)
+        if args == {"kind": "local_time"}:
+            # The internal record retains precision. Never read its metadata aloud.
+            payload = {"status": "ok", "value": spoken_clock(fact.observed_at)}
+        else:
+            payload = asdict(fact)
         results[tag] = {
             "type": "function_call_output",
             "call_id": tag,
-            "output": json.dumps(asdict(fact), allow_nan=False),
+            "output": json.dumps(payload, allow_nan=False),
         }
     return list(results.values())

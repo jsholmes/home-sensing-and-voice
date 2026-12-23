@@ -1,0 +1,16 @@
+{
+  "title": "Jarvis Paired Input",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pair the existing Jarvis input",
+        "description": "Allow the Jarvis bridge to receive triggered audio from {satellite} while the request is in progress. The bridge may send this audio to its configured cloud provider. Select Jarvis Paired Input in the existing Jarvis assistant to activate it."
+      }
+    },
+    "abort": {
+      "ambiguous_pair": "Expected one enabled ESPHome satellite and one existing Jarvis Wyoming assistant. Check the selected devices and assistant.",
+      "single_instance_allowed": "The input is already registered.",
+      "already_configured": "This satellite is already paired."
+    }
+  }
+}
