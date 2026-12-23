@@ -1,5 +1,7 @@
 # Realtime speaker pilot
 
+This page describes the buffered reference. The separate [paired streaming pilot](PAIRED.md) keeps a bounded conversation, checks each input frame and begins playback during generation.
+
 Use Python 3.12 with wyoming==1.11.0 and websockets==16.0. From the repository root run `python -m unittest discover -s apps/voice` then `python apps/voice/realtime.py /path/to/private.json`. The ignored .env.local must contain only the dedicated OPENAI_API_KEY assignment. Never put the key in the JSON file. Example configuration with documentation addresses:
 
 ```json
@@ -33,7 +35,7 @@ The bridge does not include the room inventory in session instructions. It suppl
 | Query | Output |
 |---|---|
 | `{"kind":"temperature","room":"demo studio"}` | Fresh measured value, source, timestamp and F units |
-| `{"kind":"local_time"}` | Bridge host time with UTC offset, clock source and timestamp |
+| `{"kind":"local_time"}` | Spoken hour and minute from the bridge clock. The internal record retains the timestamp and offset. |
 | Unclear or unavailable reading | Null value and a specific status such as ambiguous, missing, disconnected, invalid or stale |
 | Other operations or extra fields | Unsupported, no action |
 
