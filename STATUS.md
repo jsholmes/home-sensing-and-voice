@@ -17,6 +17,8 @@ The [single-satellite reference](apps/voice/REALTIME.md) connects a paired Wyomi
 
 The separate [paired streaming experiment](apps/voice/PAIRED.md) adds early input checks in Home Assistant, progressive Wyoming output, a per-turn spoken clock and bounded session reuse. Supplying fresh room temperatures with each turn requires an explicit allowlist. Interrupted or incomplete output can leave partial audio. A cue still counts as a failed task. All deployment steps are opt-in.
 
+The optional [paired tools extension](apps/voice/PAIRED_TOOLS.md) adds speech-gated follow-ups, on-demand light status and scoped music requests. Playback needs independent enablement on both endpoints. Test it with the offline suite before any approved physical trial.
+
 The [commissioning helper](apps/voice/README.md) prepares a separate local speech pipeline. The [historical Mac pilot](apps/voice/mac/README.md) is a separate text experiment. Do not assume a merged change has reached a running installation.
 
 ## Offline experiments

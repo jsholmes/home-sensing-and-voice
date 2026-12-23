@@ -1,6 +1,6 @@
 # Streaming with a paired satellite
 
-This experimental path connects one local-wake ESPHome satellite to a read-only voice bridge. It uses the existing Home Assistant conversation and playback engines. The [buffered reference](REALTIME.md) stays available. No firmware change is required.
+This experimental path connects one local-wake ESPHome satellite to a voice bridge. Its baseline is read-only. The separate [paired tools option](PAIRED_TOOLS.md) enables on-demand light status, music and short follow-up windows. It uses the existing Home Assistant conversation and playback engines. The [buffered reference](REALTIME.md) stays available. No firmware change is required.
 
 ## What moves when
 
@@ -10,7 +10,7 @@ This experimental path connects one local-wake ESPHome satellite to a read-only 
 4. The player can claim the reference before the answer exists. The bridge writes PCM deltas to Wyoming as they arrive. Home Assistant may transcode and buffer them. The speaker also has its own buffer.
 5. A new paired wake during a claimed reply cancels pending work and clears queued PCM. A disconnect or failed turn discards the model session. Audio already delivered downstream can still play. A surviving stream can end with a local cue after a partial reply. Count that as a failure.
 
-The pilot trusts a private LAN. Plain Wyoming traffic is unencrypted. Network and device checks do not establish a person's identity. The provider receives triggered audio, even if a later conversation claim fails. No speaker enrollment, action tools or continuous microphone feed are enabled. Anyone at this satellite could ask about an earlier turn. Avoid personal or sensitive questions. Home Assistant and the provider have their own data retention behavior.
+The pilot trusts a private LAN. Plain Wyoming traffic is unencrypted. Network and device checks do not establish a person's identity. The provider receives triggered audio, even if a later conversation claim fails. No speaker enrollment, action tools or continuous microphone feed are enabled by default. Anyone at this satellite could ask about an earlier turn. Avoid personal or sensitive questions. Home Assistant and the provider have their own data retention behavior.
 
 ## Reproduce offline
 
@@ -30,7 +30,7 @@ The loopback tests hold back the end of input, provider completion and socket cl
 
 1. Confirm the fallback assistant works. Record the current assistant, wake word, end-of-speech setting, default pipeline, exposure rules and original Jarvis engines. Preserve the previous launcher and private configuration. Check the site, network, operator consent and provider budget.
 2. Start from a working [Wyoming pilot](REALTIME.md) with one enabled ESPHome satellite. This adapter expects the existing `stt.jarvis_input`, `conversation.jarvis_realtime` and `tts.jarvis_voice` on one Wyoming entry with local command preference off. A second eligible satellite or ambiguous pipeline stops setup.
-3. Save an external, private JSON configuration. All addresses and identifiers here are fictitious documentation examples. Supply your own private configuration and audited reader. The process reads a dedicated key from the working directory's private `.env.local` as described in the reference guide. Keep credentials out of the config. Use matching revisions of `live.py`, `live_session.py`, `turn.py`, `facts.py` and `realtime.py`.
+3. Save an external, private JSON configuration. All addresses and identifiers here are fictitious documentation examples. Supply your own private configuration and audited reader. The process reads a dedicated key from the working directory's private `.env.local` as described in the reference guide. Keep credentials out of the config. Use matching revisions of `live.py`, `live_session.py`, `live_tools.py`, `music_catalog.py`, `turn.py`, `facts.py` and `realtime.py`.
 
 ```json
 {
@@ -56,7 +56,7 @@ The loopback tests hold back the end of input, provider completion and socket cl
 
 The selected model is `gpt-realtime-2.1` with minimal reasoning and `marin`. Each wake requires a new verified turn. Successful turns reuse one connection until idle expiry (default ten minutes) or a 45-minute session limit checked between turns. Closing the process clears the bridge session. Context is shared within that conversation. There is no durable recall here.
 
-By default a room question can invoke one read-only tool round. An explicitly approved list such as `"context_rooms": ["Fixture A", "Fixture E"]` switches to a single response with tools disabled. It sends the labels and fresh Fahrenheit values of just those rooms on **every paired turn**, including unrelated questions. Rooms outside that list are unavailable in this mode. The bridge filters at response creation, omitting future, ambiguous, disconnected, invalid and ten-minute-old readings. No timestamps, source identifiers or full sensor records enter this projection. Disable by removing the list and restarting the bridge. Earlier spoken answers can remain in the current model conversation until it closes.
+By default a room question can invoke one read-only tool round. An explicitly approved list such as `"context_rooms": ["Fixture A", "Fixture E"]` switches temperature questions to a single response, independent of any paired tools. It sends the labels and fresh Fahrenheit values of just those rooms on **every paired turn**, including unrelated questions. Rooms outside that list are unavailable in this mode. The bridge filters at response creation, omitting future, ambiguous, disconnected, invalid and ten-minute-old readings. No timestamps, source identifiers or full sensor records enter this projection. Disable by removing the list and restarting the bridge. Earlier spoken answers can remain in the current model conversation until it closes.
 
 The bridge limits input to 20 seconds, permits one capture at a time, expires unclaimed references after eight seconds per handoff and admits up to 30 provider turns per rolling hour per process. A restart resets that limit. These controls do not enforce a dollar budget.
 
