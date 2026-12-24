@@ -24,25 +24,28 @@ from wyoming.tts import (
 )
 
 if __package__:
-    from .live_session import RealtimeSession, context_rooms, generate, upload
+    from .diagnostics import Dialog, Journal, complete_input
+    from .live_session import ASR, RealtimeSession, context_rooms, generate, upload
     from .live_tools import Tools, server_context
     from .music_catalog import Catalog
-    from .realtime import CUE, Bridge, info
+    from .realtime import CUE, MODEL, Bridge, info
 else:
-    from live_session import RealtimeSession, context_rooms, generate, upload
+    from diagnostics import Dialog, Journal, complete_input
+    from live_session import ASR, RealtimeSession, context_rooms, generate, upload
     from live_tools import Tools, server_context
     from music_catalog import Catalog
-    from realtime import CUE, Bridge, info
+    from realtime import CUE, MODEL, Bridge, info
 
 LIVE_INFO = copy.deepcopy(info)
 LIVE_INFO.tts[0].supports_synthesize_streaming = True
 CAPTURE_LIMIT = 16000 * 2 * 20
 CLAIM_TIMEOUT = 8
 PROVIDER_TIMEOUT = 18
+FIRST_AUDIO_TIMEOUT = 22  # Adapter serves tools for 26 seconds from end of input.
 
 
 class Turn:
-    """Per-request, in-memory queues. Only timing offsets leave this object."""
+    """Per-request, in-memory queues. No speech goes into the timing log."""
 
     def __init__(self, sequence: int, early: bool, enabled: bool):
         self.sequence = sequence
@@ -65,6 +68,13 @@ class Turn:
         self.tools: Tools | None = None
         self.listen_again = False
         self.finished = asyncio.Event()
+        self.playable = asyncio.Event()
+        self.trace = None
+        self.backup = bytearray()
+
+    async def offer(self, audio: bytes):
+        await self.outgoing.put(audio)
+        self.playable.set()
 
     def mark(self, name: str) -> None:
         self.times.setdefault(name, time.monotonic())
@@ -104,7 +114,15 @@ class LiveBridge(Bridge):
             for i in ("device", "satellite", "ha")
         ):
             raise ValueError("Need one device, satellite and HA host")
-        self.provider = RealtimeSession(key, cfg.get("idle_seconds", 600))
+        self.journal = (
+            Journal(cfg["transcript_dir"]) if cfg.get("transcript_dir") else None
+        )
+        recover = cfg.get("recover_context") is True
+        idle = cfg.get("idle_seconds", 600)
+        self.dialog = (
+            Dialog(idle, self.journal, recover) if self.journal or recover else None
+        )
+        self.provider = RealtimeSession(key, idle, transcribe=self.dialog is not None)
         self.approved = context_rooms(cfg)
         self.tls = server_context(cfg["paired_tls"]) if cfg.get("paired_tls") else None
         self.catalog = (
@@ -125,6 +143,8 @@ class LiveBridge(Bridge):
             return
         self.current = None
         turn.finished.set()
+        turn.backup.clear()
+        turn.playable.set()
         if turn.expiry:
             turn.expiry.cancel()
         if turn.worker and not turn.worker.done():
@@ -138,6 +158,10 @@ class LiveBridge(Bridge):
             self.provider.discard(
                 cancel=turn.paired.is_set() and "validated" not in turn.times
             )
+        if turn.trace:
+            if "submitted" not in turn.times and not turn.trace.user_ready.is_set():
+                turn.trace.input("", "not_submitted")
+            turn.trace.finish(result, turn.failure, turn.times, turn.reused)
         turn.report(result)
 
     def expire_after(self, turn: Turn, reason: str) -> None:
@@ -153,9 +177,18 @@ class LiveBridge(Bridge):
         if self.jobs:
             await asyncio.gather(*tuple(self.jobs), return_exceptions=True)
         await self.provider.close()
+        if self.dialog:
+            self.dialog.reset()
+        if self.journal:
+            await self.journal.close()
 
     def begin(self, early: bool) -> Turn:
-        if self.current and early and self.current.claimed:
+        if (
+            self.current
+            and early
+            and self.current.paired.is_set()
+            and (self.current.claimed or self.cfg.get("defer_playback") is True)
+        ):
             self.finish(self.current, "interrupted")
         if self.current is not None:
             raise ValueError("busy")
@@ -185,13 +218,18 @@ class LiveBridge(Bridge):
                 await upload(ws, turn.frames(), turn.mark)
                 await turn.paired.wait()
             async with asyncio.timeout(PROVIDER_TIMEOUT):
+                background = None
+                if self.dialog and turn.trace and not turn.reused:
+                    background = await self.dialog.background(turn.trace)
                 await generate(
                     ws,
                     self.rooms,
-                    turn.outgoing.put,
+                    turn.offer,
                     turn.mark,
                     approved=self.approved,
                     tools=turn.tools,
+                    trace=turn.trace,
+                    background=background,
                 )
             self.provider.release()
         except asyncio.CancelledError:
@@ -203,6 +241,7 @@ class LiveBridge(Bridge):
             if self.current is turn:
                 self.provider.discard(cancel=turn.paired.is_set())
         await turn.outgoing.put(None)
+        turn.playable.set()
 
     async def listen(
         self, transcribe: Transcribe, reader, writer, secure=False
@@ -214,13 +253,14 @@ class LiveBridge(Bridge):
         early = self.verified(transcribe.context)
         if secure and not early or self.tls and not secure:
             raise ValueError("paired transport required")
+        if secure:
+            depth = transcribe.context.get("depth")
+            if type(depth) is not int or not 0 <= depth <= 2:
+                raise ValueError("invalid continuation")
         turn = self.begin(early)
         try:
             if secure:
                 ctx = transcribe.context
-                depth = ctx.get("depth")
-                if type(depth) is not int or not 0 <= depth <= 2:
-                    raise ValueError("invalid continuation")
                 if depth:
                     turn.mark("followup")
                 turn.listen_again = (
@@ -282,6 +322,12 @@ class LiveBridge(Bridge):
                         raise ValueError("bad audio")
                     if chunk.audio:
                         turn.mark("first_input")
+                        if (
+                            self.journal
+                            and self.cfg.get("retry_transcription") is True
+                            and not turn.failure
+                        ):
+                            turn.backup.extend(chunk.audio)
                         frame = converter.convert(chunk).audio
                         if frame:
                             turn.incoming.put_nowait(frame)
@@ -292,7 +338,7 @@ class LiveBridge(Bridge):
             self.finish(turn, "input_aborted")
             raise
 
-    async def pair(self, request: Transcript, writer):
+    async def pair(self, request: Transcript, writer, reader=None):
         turn = self.current
         if (
             turn is None
@@ -310,10 +356,56 @@ class LiveBridge(Bridge):
                 self.finish(turn, "denied")
             raise ValueError("unpaired")
         turn.mark("paired")
+        if self.dialog:
+            turn.trace = self.dialog.add(
+                turn.sequence,
+                turn.start,
+                MODEL,
+                ASR,
+                followup="followup" in turn.times,
+            )
+            if turn.backup and not turn.failure:
+                job = asyncio.create_task(
+                    complete_input(turn.trace, self.provider.key, turn.backup)
+                )
+                turn.backup = bytearray()
+                self.jobs.add(job)
+                job.add_done_callback(self.jobs.discard)
+        if turn.expiry:
+            turn.expiry.cancel()
         turn.paired.set()
         self.start(turn)
+        # On stock satellites a response reference arms a two-second playback
+        # timer. Keep HA in conversation processing until PCM or a failure cue
+        # is available. The separate authenticated tool socket stays live.
+        if self.cfg.get("defer_playback") is True and turn.worker and not turn.failure:
+            ready = asyncio.create_task(turn.playable.wait())
+            closed = asyncio.create_task(reader.read(1)) if reader else None
+            waiters = [ready, closed] if closed else [ready]
+            try:
+                done, _ = await asyncio.wait(
+                    waiters,
+                    timeout=FIRST_AUDIO_TIMEOUT,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if self.current is not turn or closed in done:
+                    raise EOFError
+                if not done:
+                    turn.failure = "FirstAudioTimeout"
+                    turn.mark("failed")
+                    turn.worker.cancel()
+                    self.provider.discard(cancel=True)
+                    turn.worker = None
+            except BaseException:
+                self.finish(turn, "aborted")
+                raise
+            finally:
+                for waiter in waiters:
+                    waiter.cancel()
+                await asyncio.gather(*waiters, return_exceptions=True)
+            if self.current is not turn:
+                raise EOFError
         self.expire_after(turn, "reply_unclaimed")
-        # Give HA a one-use stream reference immediately, even before delta 1.
         await async_write_event(
             Handled(
                 text=turn.reply_ref,
@@ -403,7 +495,7 @@ class LiveBridge(Bridge):
                 elif Transcribe.is_type(ev.type):
                     await self.listen(Transcribe.from_event(ev), reader, writer)
                 elif Transcript.is_type(ev.type):
-                    await self.pair(Transcript.from_event(ev), writer)
+                    await self.pair(Transcript.from_event(ev), writer, reader)
                 elif Synthesize.is_type(ev.type):
                     await self.play(
                         Synthesize.from_event(ev).text.strip(), False, reader, writer
@@ -448,6 +540,8 @@ async def main():
         raise ValueError("Explicit streaming opt-in required")
     key = Path(".env.local").read_text().strip().split("=", 1)[1].strip('"')
     bridge = LiveBridge(cfg, key)
+    if bridge.journal:
+        bridge.journal.start()
     server = await asyncio.start_server(bridge.handle, cfg["bind"], cfg["port"])
     try:
         async with server:

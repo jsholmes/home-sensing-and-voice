@@ -42,7 +42,7 @@ Only confirm playback on an ok result. Explain other failures in one short sente
 ## Tool timing
 SILENT TOOLS. If needed, call only the matching tool immediately, BEFORE any speech.
 No preamble, announcement, filler or “let me check”. Your first spoken words should be the
-answer. Only when searching for a named track may you first say “Looking for [title].”
+answer. Stay silent during music searches as well.
 """
 
 
@@ -143,7 +143,20 @@ class Tools:
                     return {"status": "invalid"}
                 self.searched = True
                 self.turn.mark("catalog_start")
-                found = await self.catalog.find(args.pop("query"), args.pop("kind"))
+                query, kind = args.pop("query"), args.pop("kind")
+                trace = self.turn.trace
+                if trace:
+                    step = trace.begin(
+                        "catalog.find", {"query": query, "kind": kind}, "catalog"
+                    )
+                found = await self.catalog.find(query, kind, trace=trace)
+                if trace:
+                    trace.end(
+                        step,
+                        {"status": "ok", "spotify": found[0], "title": found[1]}
+                        if found
+                        else {"status": "not_found"},
+                    )
                 self.turn.mark("catalog_end")
                 if not found:
                     self.turn.mark("catalog_miss")
@@ -153,6 +166,9 @@ class Tools:
                 self.used = True
         self.sequence += 1
         self.turn.mark(mode + "_start")
+        trace = self.turn.trace
+        if trace:
+            service = trace.begin(name, args, "adapter")
         try:
             async with asyncio.timeout(6.6 if name == "home_control" else 4.6):
                 await async_write_event(
@@ -185,6 +201,8 @@ class Tools:
             self.broken = True
             result = {"status": "unconfirmed"}
         status = result.get("status")
+        if trace:
+            trace.end(service, result)
         label = (
             status
             if status

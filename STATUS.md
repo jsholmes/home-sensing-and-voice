@@ -13,6 +13,8 @@ Setup downloads locked dependencies. After that these four targets require no ac
 
 ## What runs together
 
+The [paired recovery experiment](apps/voice/DIAGNOSTICS.md) delays the playback signal until audio exists, carries bounded context through interruption and supports a separate, local 24-hour transcript when explicitly enabled. Track acoustic acceptance and context checks in [#35](https://github.com/jsholmes/home-sensing-and-voice/issues/35).
+
 The [single-satellite reference](apps/voice/REALTIME.md) connects a paired Wyoming turn to a frontier voice provider. It can request measured room temperatures and host time. The default path buffers the utterance and validated response. An optional connection can open early without uploading speech before pairing.
 
 The separate [paired streaming experiment](apps/voice/PAIRED.md) adds early input checks in Home Assistant, progressive Wyoming output, a per-turn spoken clock and bounded session reuse. Supplying fresh room temperatures with each turn requires an explicit allowlist. Interrupted or incomplete output can leave partial audio. A cue still counts as a failed task. All deployment steps are opt-in.

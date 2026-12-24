@@ -215,6 +215,39 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(p.closed.wait(), 1)
         self.assertIsNone(await self.pair(ref))
 
+    async def test_slow_lookup_cannot_arm_playback_until_audio(self):
+        self.bridge.cfg["defer_playback"] = True
+        ref = await self.capture()
+        p = self.peers[0]
+        async with AsyncTcpClient("127.0.0.1", self.port, read_timeout=5) as c:
+            await c.write_event(Transcript(ref, context=CTX).event())
+            reply = asyncio.create_task(c.read_event())
+            await asyncio.wait_for(p.answer.wait(), 1)
+            p.done(
+                [
+                    dict(
+                        type="function_call",
+                        call_id="lookup",
+                        status="completed",
+                        name="lookup_fact",
+                        arguments='{"kind":"temperature","room":"Fixture C"}',
+                    )
+                ]
+            )
+            await asyncio.sleep(2.1)
+            self.assertFalse(
+                reply.done(), "playback advertised while lookup response pending"
+            )
+            p.delta()
+            token = Handled.from_event(await asyncio.wait_for(reply, 0.4)).text
+            async with self.play(token) as sink:
+                self.assertEqual(
+                    AudioChunk.from_event(await sink.read_event()).audio, PCM
+                )
+                self.assertNotIn("validated", self.bridge.current.times)
+                p.done()
+                self.assertTrue(AudioStop.is_type((await sink.read_event()).type))
+
     async def test_only_current_data_on_verified_turns_no_extra_tool_pass(self):
         import time
 
