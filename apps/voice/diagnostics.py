@@ -404,7 +404,14 @@ class Dialog:
     async def background(self, record):
         if not self.recover or len(self.recent) < 2 or self.recent[-1] is not record:
             return None
-        prior = list(self.recent)[:-1]
+        prior = [
+            row
+            for row in list(self.recent)[:-1]
+            if row.data["outcome"] != "ignored_followup"
+            and row.data.get("followup_decision", "KEEP") == "KEEP"
+        ]
+        if not prior:
+            return None
         if not prior[-1].user_ready.is_set():
             try:
                 await asyncio.wait_for(prior[-1].user_ready.wait(), 0.35)

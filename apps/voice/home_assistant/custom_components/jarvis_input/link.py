@@ -80,18 +80,33 @@ class Channel:
         if self.writer:
             self.writer.close()
 
-    async def serve(self, ref, dispatch):
+    async def serve(self, ref, dispatch, arm=None):
         """Only the socket which just produced a valid STT receipt can ask."""
         try:
             async with asyncio.timeout(26):
-                for index in range(1, 6):
+                index = 1
+                while index <= 5 or arm is not None:
                     req = await self.read()
                     if not req:
                         return
                     obj = req.data
+                    if req.type == "paired-listen":
+                        if arm is None or req.payload or obj != {"turn": ref}:
+                            return
+                        ready = arm() is True
+                        arm = None
+                        await self.write(
+                            Event(
+                                type="paired-listen-ready",
+                                data={"turn": ref, "ready": ready},
+                            )
+                        )
+                        continue
                     if (
-                        req.type != "paired-call"
+                        index > 5
+                        or req.type != "paired-call"
                         or req.payload
+                        or not isinstance(obj, dict)
                         or obj.get("turn") != ref
                         or obj.get("seq") != index
                         or obj.get("name")
@@ -121,6 +136,7 @@ class Channel:
                             data={"turn": ref, "seq": index, "result": data},
                         )
                     )
+                    index += 1
         except (OSError, TimeoutError, ValueError, asyncio.IncompleteReadError):
             return
         finally:

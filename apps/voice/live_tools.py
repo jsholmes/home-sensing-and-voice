@@ -104,6 +104,36 @@ class Tools:
         self.domain = None
         self.broken = False
 
+    async def arm(self) -> bool:
+        """Ask once, with no model-controlled data, just before audio playback."""
+        if self.broken:
+            return False
+        ref = self.turn.input_ref
+        try:
+            async with asyncio.timeout(0.6):
+                await async_write_event(
+                    Event(type="paired-listen", data={"turn": ref}), self.writer
+                )
+                ack = await async_read_event(self.reader)
+                if (
+                    ack
+                    and ack.type == "paired-listen-ready"
+                    and not ack.payload
+                    and ack.data.get("turn") == ref
+                    and type(ack.data.get("ready")) is bool
+                ):
+                    return ack.data["ready"]
+        except (
+            OSError,
+            asyncio.IncompleteReadError,
+            TimeoutError,
+            ValueError,
+            AttributeError,
+        ):
+            pass
+        self.broken = True
+        return False
+
     async def invoke(self, name, args):
         if self.broken or self.sequence >= 5 or not isinstance(args, dict):
             return {"status": "unavailable"}

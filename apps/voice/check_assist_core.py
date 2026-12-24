@@ -264,9 +264,117 @@ async def verify_review(hass, house, assist):
     print("Admin review, readback and replay checks passed")
 
 
+async def verify_continuation(hass):
+    """Exercise the real STT adapter without any microphone, socket or HA action."""
+    ns = SimpleNamespace
+    cfg = dict(
+        pipeline_id="demo", device_id="fixture", satellite_id="assist_satellite.demo"
+    )
+    policy = dict(room="Study", followups=True, rolling_followups=True)
+    jobs = []
+
+    def schedule(core, coro, label):
+        jobs.append(asyncio.create_task(coro))
+
+    entry = ns(data=cfg, entry_id="synthetic", async_create_background_task=schedule)
+    entity = stt.PairedInput(entry, (policy, True))
+    entity.hass = hass
+    entity.entity_id = "stt.paired_demo"
+    run = ns(
+        id="run",
+        device_id=cfg["device_id"],
+        satellite_id=cfg["satellite_id"],
+        start_stage="stt",
+        end_stage="tts",
+        pipeline=ns(
+            stt_engine=entity.entity_id,
+            tts_engine="tts.jarvis_voice",
+            conversation_engine="conversation.jarvis_realtime",
+            prefer_local_intents=False,
+        ),
+    )
+    debug = ns(events=[])
+    runtime = ns(
+        device_audio_queues={},
+        pipeline_debug={"demo": {"run": debug}},
+        pipeline_runs=ns(_pipeline_runs={"demo": {"run": run}}),
+    )
+    sent = []
+    arms = []
+    ref = "turn" + "1" * 32
+
+    class Peer:
+        async def open(self, config, tls):
+            assert config == cfg and tls
+
+        async def write(self, event):
+            if event.type == "transcribe":
+                ctx = stt.Transcribe.from_event(event).context
+                assert ctx["rolling_followups"] and ctx["can_listen"]
+                sent.append(ctx["depth"])
+
+        async def read(self):
+            return stt.Transcript(
+                ref, context={"listen_again": False, "rolling_followups": True}
+            ).event()
+
+        async def serve(self, token, dispatch, arm):
+            assert token == ref
+            arms.append(arm)
+
+        def close(self):
+            pass
+
+    async def capture(voice=True):
+        count = 0
+        debug.events.clear()
+
+        async def frames():
+            nonlocal count
+            for _ in range(250):
+                frame = bytes(640)
+                count += 1
+                if voice and count == 3:
+                    debug.events.append(ns(type="stt-vad-start"))
+                runtime.device_audio_queues["fixture"].queue.put_nowait(frame)
+                yield frame
+                if voice and count == 12:
+                    break
+
+        result = await entity.async_process_audio_stream(None, frames())
+        await asyncio.gather(*jobs)
+        jobs.clear()
+        assert result.result == stt.stt.SpeechResultState.SUCCESS
+        assert not runtime.device_audio_queues
+        assert result.text == (ref if voice else "")
+        assert entity.pending is None
+        return count
+
+    with (
+        patch.dict(hass.data, {stt.KEY_ASSIST_PIPELINE: runtime}),
+        patch.object(entity, "_check_site", return_value=None),
+        patch.object(stt, "Channel", Peer),
+    ):
+        for _ in range(5):
+            await capture()
+            assert arms[-1]() is True
+        assert sent == [0, 1, 2, 2, 2]
+        # Four seconds of 16 kHz mono, 16 bit audio. No outbound turn.
+        assert await capture(False) == 200
+        assert len(sent) == 5
+        await capture()
+        assert sent[-1] == 0 and not arms[-2]()
+        entity.current.suppress_listening = True
+        assert not arms[-1]() and entity.pending is None
+    print(
+        "Rolling STT, four seconds of local silence, new wake and music suppression passed"
+    )
+
+
 async def run(folder):
     assert stt.PairedInput.supported_languages == ["en"]
     hass = await empty_home(folder)
+    await verify_continuation(hass)
     house = home_runtime.House(
         hass,
         {
