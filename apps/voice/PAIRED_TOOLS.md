@@ -51,7 +51,11 @@ For the client certificate, use the same recipe on the adapter host with `voice-
 
 ## Optional voice and continuing conversation
 
-Select a built-in [Realtime voice](https://developers.openai.com/api/docs/guides/realtime-conversations) in the bridge configuration. For example, set `"voice": "ash"` and `"voice_style": "british"` for a lower, formal British delivery. The defaults are `marin` and `default`. The style is an instruction, so the accent may vary. Restart the idle bridge, refresh the dedicated Wyoming entry and match the voice in its assistant editor. The bridge generates the audio during conversation processing, before the TTS request arrives.
+Select a built-in [Realtime voice](https://developers.openai.com/api/docs/guides/realtime-conversations) in the bridge configuration. For British English, try `"voice": "ballad"` with `"voice_style": "british"`. The defaults are `marin` and `default`. The style steers delivery, but the underlying voice has a strong accent of its own. Listen to several consecutive replies including a short answer, a number and a tool result. Pitch, transcripts and the assistant's own description cannot establish the accent.
+
+The optional bridge setting `"voice_rate": 0.93` lowers the pitch by about 1.26 semitones and makes speech 7% slower. Playback converts each chunk as it arrives, retaining the 24 kHz output format. The default `1.0` passes the original speech through unchanged. Values outside 0.9 to 1.1 are rejected. The rate applies to replies only.
+
+Restart the idle bridge, refresh the dedicated Wyoming entry and match the named voice in the assistant editor. The bridge generates the audio during conversation processing, before the TTS request arrives.
 
 To renew the local window after every eligible answer, set `"followups": true` and `"rolling_followups": true` on **both** private configurations and `"defer_playback": true` on the bridge. Renew only with consent from the operator. Update the adapter and reload Core. An older peer retains the two-follow-up limit. To undo just this feature, disable `rolling_followups` on the bridge and restart it while idle.
 

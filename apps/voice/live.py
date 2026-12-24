@@ -137,7 +137,16 @@ class LiveBridge(Bridge):
             voice_style=cfg.get("voice_style", "default"),
         )
         self.info = copy.deepcopy(LIVE_INFO)
-        self.info.tts[0].voices[0].name = self.provider.voice
+        # Home Assistant shows the voice description in its selector.
+        voice = self.info.tts[0].voices[0]
+        voice.name = self.provider.voice
+        voice.description = self.provider.voice.title()
+        self.voice_rate = cfg.get("voice_rate", 1.0)
+        if (
+            type(self.voice_rate) not in (int, float)
+            or not 0.9 <= self.voice_rate <= 1.1
+        ):
+            raise ValueError("Invalid voice rate")
         self.approved = context_rooms(cfg)
         self.tls = server_context(cfg["paired_tls"]) if cfg.get("paired_tls") else None
         self.catalog = (
@@ -475,6 +484,10 @@ class LiveBridge(Bridge):
         result = "aborted"
         try:
             await async_write_event(AudioStart(24000, 2, 1).event(), writer)
+            # Varispeed adjusts pitch and tempo together. Keep conversion state
+            # for one answer only and leave the wire format and cues unchanged.
+            source_rate = round(24000 * self.voice_rate)
+            convert = AudioChunkConverter(rate=24000, width=2, channels=1)
             sent = False
             while turn.worker is not None:
                 next_frame = asyncio.create_task(turn.outgoing.get())
@@ -490,6 +503,8 @@ class LiveBridge(Bridge):
                         next_frame.cancel()
                 if audio is None or self.current is not turn:
                     break
+                if source_rate != 24000:
+                    audio = convert.convert(AudioChunk(source_rate, 2, 1, audio)).audio
                 for i in range(0, len(audio), 8192):
                     if self.current is not turn:
                         break

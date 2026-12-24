@@ -249,15 +249,19 @@ class Decisions(unittest.IsolatedAsyncioTestCase):
         with patch("live_session.session", connect):
             for transcribe in (False, True):
                 client = RealtimeSession(
-                    "unused", transcribe=transcribe, voice="ash", voice_style="british"
+                    "unused",
+                    transcribe=transcribe,
+                    voice="ballad",
+                    voice_style="british",
                 )
                 self.addAsyncCleanup(client.close)
                 await client.borrow()
                 client.release()
                 _, reused = await client.borrow()
                 self.assertTrue(reused)
-                self.assertEqual(opts[-1]["audio"]["output"]["voice"], "ash")
+                self.assertEqual(opts[-1]["audio"]["output"]["voice"], "ballad")
                 self.assertIn("Received Pronunciation", opts[-1]["instructions"])
+                self.assertIn("non-rhotic", opts[-1]["instructions"])
                 self.assertEqual(
                     "transcription" in opts[-1]["audio"]["input"], transcribe
                 )
@@ -275,6 +279,7 @@ class Decisions(unittest.IsolatedAsyncioTestCase):
         self.assertIn(
             "Received Pronunciation", peer.sent[-1]["response"]["instructions"]
         )
+        self.assertIn("non-rhotic", peer.sent[-1]["response"]["instructions"])
         self.assertNotIn(
             "light British cadence", peer.sent[-1]["response"]["instructions"]
         )
@@ -283,6 +288,13 @@ class Decisions(unittest.IsolatedAsyncioTestCase):
         cfg = dict(ha="127.0.0.1", device="demo", satellite="demo")
         british = LiveBridge(dict(cfg, voice="cedar", voice_style="british"), "unused")
         self.assertEqual(british.info.tts[0].voices[0].name, "cedar")
+        self.assertEqual(british.info.tts[0].voices[0].description, "Cedar")
+        self.assertEqual(british.info.tts[0].name, "Jarvis Voice")
+        selected = LiveBridge(
+            dict(cfg, voice="ballad", voice_style="british"), "unused"
+        )
+        self.assertEqual(selected.info.tts[0].voices[0].description, "Ballad")
+        self.assertEqual(selected.provider.voice, "ballad")
         self.assertEqual(LiveBridge(cfg, "unused").info.tts[0].voices[0].name, "marin")
         for bad in ({"voice": "bogus"}, {"voice_style": "arbitrary prompt"}):
             with self.assertRaises(ValueError):

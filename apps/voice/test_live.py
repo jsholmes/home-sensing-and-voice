@@ -198,6 +198,36 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(reply, self.log.getvalue())
         self.assertNotIn("seven oh nine", self.log.getvalue())
 
+    async def test_voice_rate_streams_continuously_and_resets_between_answers(self):
+        configured = LiveBridge(dict(self.bridge.cfg, voice_rate=0.93), "unused")
+        self.addAsyncCleanup(configured.close)
+        self.bridge.voice_rate = configured.voice_rate
+        for _ in range(2):
+            ref = await self.capture()
+            token = await self.pair(ref)
+            p = self.peers[-1]
+            await asyncio.wait_for(p.answer.wait(), 1)
+            p.answer.clear()
+            p.delta()
+            async with self.play(token) as c:
+                first = AudioChunk.from_event(await c.read_event())
+                self.assertEqual(
+                    (first.rate, first.width, first.channels), (24000, 2, 1)
+                )
+                self.assertGreater(len(first.audio), len(PCM))
+                self.assertNotIn("validated", self.bridge.current.times)
+                p.delta()
+                p.done()
+                second = AudioChunk.from_event(await c.read_event())
+                full = first.audio + second.audio
+                self.assertLess(abs(len(full) / 2 - 4800 / 0.93), 2)
+                self.assertEqual(full, b"\x02\x00" * (len(full) // 2))
+                self.assertTrue(AudioStop.is_type((await c.read_event()).type))
+                self.assertTrue(SynthesizeStopped.is_type((await c.read_event()).type))
+        for rate in (False, "0.93", 0.0, float("nan"), 1.25):
+            with self.assertRaises(ValueError):
+                LiveBridge(dict(self.bridge.cfg, voice_rate=rate), "unused")
+
     async def test_missing_and_wrong_pairing(self):
         async with self.client() as c:
             await c.write_event(
