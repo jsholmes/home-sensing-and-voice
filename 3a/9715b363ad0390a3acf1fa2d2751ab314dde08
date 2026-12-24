@@ -1,0 +1,47 @@
+apps/voice/PAIRED_TOOLS.md
+  s_6cf5b9998f878d::t_777e5800b04f70 10,52-61
+  s_6cf5b9998f878d::t_d86f952e81f446 62
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_74db5a3d8ac2ca 107-123
+  s_6cf5b9998f878d::t_eb4406b0c2a132 124-136
+apps/voice/home_assistant/custom_components/jarvis_input/stt.py
+  s_6cf5b9998f878d::t_74db5a3d8ac2ca 117-118,166-170,172-173,179-183
+  s_6cf5b9998f878d::t_f8559337343fd0 184-187,195-197
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_ef1ec49e3127a9 32-42,44,215-223,226-231,283,285-290,393-445,473
+  s_6cf5b9998f878d::t_0e522abcaf7fd9 446-461,472,474,476-478,512-518,576
+apps/voice/diagnostics.py
+  s_6cf5b9998f878d::t_ef1ec49e3127a9 407-413
+  s_6cf5b9998f878d::t_831b9924ba8e30 414
+apps/voice/live.py
+  s_6cf5b9998f878d::t_74db5a3d8ac2ca 70-71,78-82,132-140,174-176,241,250-251,253-259,291-296
+  s_6cf5b9998f878d::t_259964f293e59b 297,301-302,338-339,402-403,445-450,537
+apps/voice/home_assistant/custom_components/jarvis_input/link.py
+  s_6cf5b9998f878d::t_74db5a3d8ac2ca 83,87-88,93-104
+  s_6cf5b9998f878d::t_081fd6706135f3 106-107,109,139
+apps/voice/test_dialogue.py
+  s_6cf5b9998f878d::t_5cc481fc6c2ec2 1-13,18-20,36-47,49-54,61-62,64-65,67,69,71-78,80,82-85,87,90-92,95-96,98,100-109,111-113,116-117,119-120,123,125,132-138,164,174,176,189-190,207,210,215-216,221-222,225,227-228,235-237,239,246-247,262-263,269
+  s_6cf5b9998f878d::t_aac5df1df1bb43 14-17,21-35,48,55-60,63,66,68,70,79,81,86,88-89,93-94,97,99,110,114-115,118,121-122,124,126-131,139-163,165-173,175,177-188,191-206,208-209,211-214,217-220,223-224,226,229-234,238,240-245,248-261,264-268,270
+  s_6cf5b9998f878d::t_63af97be9e2f83 271-289
+apps/voice/check_assist_core.py
+  s_6cf5b9998f878d::t_4aef66a49601de 267-334
+  s_6cf5b9998f878d::t_9bd875d3fe3e03 335-373,377
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_aac5df1df1bb43 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3a9715b363ad0390a3acf1fa2d2751ab314dde08",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
