@@ -108,11 +108,17 @@ async def run(folder):
         "satellite": "assist_satellite.desk",
         "name": "Desk",
         "mute": "switch.desk_mute",
+        "player": "media_player.desk",
+        "button": "event.desk_press",
     }
     hass.states.async_set(room["mute"], "off")
     cfg = {"user_id": "owner", "rooms": {"desk": room}, "mode": "chime"}
     station = pair.intercom = ic.Intercom(pair, cfg, VOICE)
-    station.state = lambda *_, **kwargs: "ready"
+    hass.states.async_set(room["player"], "idle")
+    hass.states.async_set(room["satellite"], "idle")
+    station.state = lambda *_, **kwargs: (
+        "busy" if hass.states.is_state(room["player"], "playing") else "ready"
+    )
     assert station.permitted(user) and not station.permitted(
         NS(is_admin=False, is_active=True)
     )
@@ -212,7 +218,6 @@ async def run(folder):
     ):
         for idx, mode in enumerate(["chime", "button", "send"]):
             station.hub.mode = mode
-            station.accept = AsyncMock(return_value=True)
             key = str(idx) * 32
             station.hub.handle(
                 "owner",
@@ -224,7 +229,24 @@ async def run(folder):
                     "audio": base64.b64encode(VOICE).decode(),
                 },
             )
-            await station.hub.active.legs[0].task
+            leg = station.hub.active.legs[0]
+            if mode == "button":
+                async with asyncio.timeout(3):
+                    while leg.phase != "ringing" and not leg.task.done():
+                        await asyncio.sleep(0.01)
+                assert leg.phase == "ringing"
+                # The stock acknowledgement begins shortly AFTER the event.
+                hass.states.async_set(
+                    room["button"], "press", {"event_type": "double_press"}
+                )
+                await asyncio.sleep(0.13)
+                hass.states.async_set(room["player"], "playing")
+                await asyncio.sleep(1.22)
+                assert not leg.task.done(), (
+                    f"reply ended during button sound: {leg.phase}"
+                )
+                hass.states.async_set(room["player"], "idle")
+            await leg.task
             result = station.hub.handle("owner", {"op": "poll", "call": key})
             assert result["done"] and not runtime.device_audio_queues
             response = result["rooms"][0]

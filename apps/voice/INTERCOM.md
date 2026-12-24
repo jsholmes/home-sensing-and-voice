@@ -2,7 +2,12 @@
 
 Use the **Intercom** sidebar panel in the Home Assistant Companion app. Select a room or **All rooms**, then **Two-way** or **Send only**. Tap the mic, wait for **Tap to send**, speak and tap again. An unsent recording stops at 15 seconds and needs confirmation. Choose audio accepts a short file supported by the phone. The selected device plays the caller's voice.
 
-In button mode, wait for the spoken invitation, double-press the speaker's centre button within 14 seconds, wait for the rising cue and answer. The phone stays open while you wait. Start speaking within four seconds. One reply can run for up to 12 seconds. The caller can hang up, replay a response or tap to speak again. Closing or hiding the page discards the local clips and requests cancellation. An announcement that reached a speaker may finish. No wake word is needed during an intercom exchange.
+For **Two-way**, keep the phone panel open. No wake word is required. The installation determines how each ready room replies.
+
+- **Hands-free** (`chime`) plays a spoken invitation and a rising tone. Start speaking after the tone. Anyone near the speaker can be heard. **All rooms** offers this window in every ready room.
+- **Button** (`button`) asks someone to double-press the speaker's centre button within 14 seconds. Wait for the acknowledgement sound to finish and the rising tone to play before speaking. If the player stays busy the room skips the reply.
+
+Begin speaking within four seconds. Each room can return one reply up to 12 seconds long. The caller can hang up, replay a response or tap to speak again. **Send only** never requests room audio. Closing or hiding the page discards local clips and requests cancellation. An announcement that reached a speaker may finish.
 
 This is half-duplex. The phone sends a complete message. Single-room audio returns progressively. Several rooms can respond independently to a broadcast, with labelled playback in order after the windows close. Unavailable, busy and muted rooms are skipped. No outgoing retries, automatic volume changes, permanent open microphones or new Jarvis tools.
 
@@ -48,6 +53,6 @@ Run a configuration check, then restart Core when idle. Refresh the panel after 
 
 Run `make test` and `make demo-voice`. For browser checks, supply Playwright 1.58.0 with its matching Chromium and WebKit builds and run `node apps/voice/check_phone.cjs`. All URLs are intercepted and audio is generated locally. The test includes real peer connections with a simulated Companion bridge. In a temporary copy inside the target Home Assistant Core environment run `python check_assist_core.py` and `python check_intercom_core.py` from this directory. These run against empty registries. They do not contact the household. The intercom test exercises native signaling, the installed question and announcement methods, local FFmpeg and a synthetic return path. The adapter uses version-specific Core interfaces. Repeat these checks before upgrades.
 
-For physical acceptance, get permission first. Check the visible mic indicator, denial and cancellation, the full message, the double press and rising tone, an audible reply, silence and hang-up. Confirm ordinary wake-word operation afterwards. Commission a second device before testing physical broadcast and partial delivery. Keep the issue open until acoustic verification.
+For physical acceptance, get permission first. Check the visible mic indicator, denial and cancellation, the full message, the spoken invitation, the rising tone, an audible reply, silence and hang-up. In button mode check the double press and acknowledgement. In hands-free mode check that no press is required. Verify that **Send only** closes without listening. Confirm ordinary wake-word operation afterwards. Commission a second device before testing physical broadcast and partial delivery. Keep the issue open until acoustic verification.
 
 To disable, set `enabled` to false in the private file and restart Core. To roll back completely, restore the saved component directory and configuration, validate, restart Core and check the original assistant and automations. If a disabled signaling entity remains in the registry, confirm that it is the intercom-only entry before removing it. Do not change camera permissions, other camera entities, application credentials or firmware.
