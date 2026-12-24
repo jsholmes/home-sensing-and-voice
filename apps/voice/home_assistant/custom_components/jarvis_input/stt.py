@@ -41,6 +41,12 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
         async def ready(core):
             if house.active:
+                try:
+                    from .intercom_ha import setup_if_configured
+
+                    await setup_if_configured(paired)
+                except Exception as exc:
+                    _LOGGER.error("Intercom unavailable (%s)", type(exc).__name__)
                 await report(house)
 
         entry.async_on_unload(async_at_started(hass, ready))
@@ -62,6 +68,7 @@ class PairedInput(stt.SpeechToTextEntity):
         self.pending = None
         self.current = None
         self.house = None
+        self.intercom = None
         self.config = entry.data
         self._attr_unique_id = f"{entry.entry_id}-paired-input"
 
@@ -90,6 +97,12 @@ class PairedInput(stt.SpeechToTextEntity):
             cfg = self.config
             ctx = {k: cfg[k] for k in ("device_id", "satellite_id")}
             runtime = self.hass.data[KEY_ASSIST_PIPELINE]
+            if self.intercom and self.intercom.replies.open:
+                # The satellite's ask_question turn must end at STT. Keep its
+                # entire stream outside the assistant, including on failure.
+                self.pending = self.current = None
+                await self.intercom.replies.capture(stream)
+                return stt.SpeechResult("intercom", stt.SpeechResultState.SUCCESS)
             async with asyncio.timeout(25):
                 with paired_frames(
                     runtime, cfg, self.entity_id, DeviceAudioQueue

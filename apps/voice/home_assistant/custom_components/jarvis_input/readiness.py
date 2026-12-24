@@ -9,6 +9,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from . import MIC_KEY
 from .home_assist import TIMERS, Assist
 from .home_model import inspect_house, normalize
 from .home_runtime import recent
@@ -29,6 +30,14 @@ async def report(house):
     from homeassistant.util import dt as dt_util
 
     info = {"version": "0.3.0", "at": dt_util.utcnow().isoformat()}
+    if station := house.hass.data.get("jarvis_intercom.local"):
+        # Exercise the actual room selector at startup without placing a call.
+        rooms = station.hub.handle("self-check", {"op": "rooms"})["rooms"]
+        info["intercom"] = {
+            "enabled": len(rooms),
+            "ready": sum(r["state"] == "ready" for r in rooms),
+            "native_phone": MIC_KEY in house.hass.data,
+        }
     try:
         house.verify()
         started = time.monotonic()
