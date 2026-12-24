@@ -43,6 +43,14 @@ Start with the verified [paired setup](PAIRED.md) and [mutual TLS](PAIRED_TOOLS.
 
 ## Acceptance and rollback
 
+For Core compatibility, copy this directory's `check_assist_core.py` and the adjacent `home_assistant/custom_components/jarvis_input` tree into a fresh directory in a Python environment with the target Core and Wyoming libraries. Run the following from that directory as a separate process. It creates an empty temporary home with synthetic entities. Never import the checker into the running server.
+
+```sh
+python3 -I -B check_assist_core.py
+```
+
+The check exercises installed intent matching, service arguments, percentage conversion, isolation of the pool cover, a timer lifecycle, list output filtering, the administrator form, readback and replay rejection. Actual services are mocked. It cannot establish device connectivity or validate the microphone. Treat failure as a compatibility issue before a rollout.
+
 From the repository root run `make setup`, `make test`, `make demo-voice` and `make replay-voice`. Tests exercise simulated targets, a real loopback TLS exchange, missing scope, ambiguity, inactivity gaps, stale approvals, duplicate effects and false success reports. Live checks require explicit authorization and isolated doubles first. Check real readbacks against HA, then supervise one reversible fixture change, restore it and verify. Measure time to first useful sound at the satellite separately from bridge time. Keep normal logs free of audio, transcripts, names and service data.
 
 For rollback select the verified local assistant on this satellite first. Stop the correct idle bridge, restore its previous launcher and runtime, restore the previous component and policy as a matched pair, check Core configuration and restart. Preserve original certificates and other settings. Verify the local assistant, affected assistant and protected configuration independently. Revoking an in-memory request does not undo an action already sent.
