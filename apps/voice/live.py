@@ -67,12 +67,19 @@ class Turn:
         self.result = False
         self.tools: Tools | None = None
         self.listen_again = False
+        self.rolling = False
+        self.ignored = False
         self.finished = asyncio.Event()
         self.playable = asyncio.Event()
         self.trace = None
         self.backup = bytearray()
 
     async def offer(self, audio: bytes):
+        # Called serially with tool use on the same socket. Never arm while
+        # the follow-up is still undecided, or after a playback suppression.
+        if self.rolling and self.listen_again and not self.playable.is_set():
+            self.listen_again = await self.tools.arm()
+            self.mark("armed" if self.listen_again else "suppressed")
         await self.outgoing.put(audio)
         self.playable.set()
 
@@ -122,7 +129,15 @@ class LiveBridge(Bridge):
         self.dialog = (
             Dialog(idle, self.journal, recover) if self.journal or recover else None
         )
-        self.provider = RealtimeSession(key, idle, transcribe=self.dialog is not None)
+        self.provider = RealtimeSession(
+            key,
+            idle,
+            transcribe=self.dialog is not None,
+            voice=cfg.get("voice", "marin"),
+            voice_style=cfg.get("voice_style", "default"),
+        )
+        self.info = copy.deepcopy(LIVE_INFO)
+        self.info.tts[0].voices[0].name = self.provider.voice
         self.approved = context_rooms(cfg)
         self.tls = server_context(cfg["paired_tls"]) if cfg.get("paired_tls") else None
         self.catalog = (
@@ -156,7 +171,9 @@ class LiveBridge(Bridge):
             turn.outgoing.put_nowait(None)
         if result != "answer_written" and turn.worker:
             self.provider.discard(
-                cancel=turn.paired.is_set() and "validated" not in turn.times
+                cancel=turn.paired.is_set()
+                and not turn.ignored
+                and "validated" not in turn.times
             )
         if turn.trace:
             if "submitted" not in turn.times and not turn.trace.user_ready.is_set():
@@ -221,7 +238,7 @@ class LiveBridge(Bridge):
                 background = None
                 if self.dialog and turn.trace and not turn.reused:
                     background = await self.dialog.background(turn.trace)
-                await generate(
+                answered = await generate(
                     ws,
                     self.rooms,
                     turn.offer,
@@ -230,8 +247,16 @@ class LiveBridge(Bridge):
                     tools=turn.tools,
                     trace=turn.trace,
                     background=background,
+                    voice_style=self.provider.voice_style,
+                    screen_followup=turn.rolling and "followup" in turn.times,
                 )
-            self.provider.release()
+            if answered:
+                self.provider.release()
+            else:
+                # Throw away the entire socket, including the ignored input.
+                # finish() handles the async drain and local trace.
+                turn.ignored = True
+                turn.listen_again = False
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -263,10 +288,18 @@ class LiveBridge(Bridge):
                 ctx = transcribe.context
                 if depth:
                     turn.mark("followup")
+                turn.rolling = (
+                    self.cfg.get("rolling_followups") is True
+                    and self.cfg.get("followups") is True
+                    and self.cfg.get("defer_playback") is True
+                    and ctx.get("rolling_followups") is True
+                    and ctx.get("can_listen") is True
+                )
                 turn.listen_again = (
                     ctx.get("can_listen") is True
                     and self.cfg.get("followups") is True
-                    and depth < 2
+                    and (depth < 2 or turn.rolling)
+                    and len(self.calls) < 29
                     and not turn.failure
                 )
                 playback = (
@@ -302,6 +335,8 @@ class LiveBridge(Bridge):
                         context = (
                             {"listen_again": turn.listen_again} if secure else None
                         )
+                        if turn.rolling:
+                            context = {"listen_again": False, "rolling_followups": True}
                         await async_write_event(
                             Transcript(turn.input_ref, context=context).event(), writer
                         )
@@ -364,6 +399,8 @@ class LiveBridge(Bridge):
                 ASR,
                 followup="followup" in turn.times,
             )
+            if turn.rolling and "followup" in turn.times:
+                turn.trace.data["followup_decision"] = "pending"
             if turn.backup and not turn.failure:
                 job = asyncio.create_task(
                     complete_input(turn.trace, self.provider.key, turn.backup)
@@ -405,6 +442,12 @@ class LiveBridge(Bridge):
                 await asyncio.gather(*waiters, return_exceptions=True)
             if self.current is not turn:
                 raise EOFError
+        if turn.ignored:
+            self.finish(turn, "ignored_followup")
+            await async_write_event(
+                Handled(text="", continue_conversation=False).event(), writer
+            )
+            return
         self.expire_after(turn, "reply_unclaimed")
         await async_write_event(
             Handled(
@@ -491,7 +534,7 @@ class LiveBridge(Bridge):
                         Transcribe.from_event(request), reader, writer, secure=True
                     )
                 elif Describe.is_type(ev.type):
-                    await async_write_event(LIVE_INFO.event(), writer)
+                    await async_write_event(self.info.event(), writer)
                 elif Transcribe.is_type(ev.type):
                     await self.listen(Transcribe.from_event(ev), reader, writer)
                 elif Transcript.is_type(ev.type):

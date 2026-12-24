@@ -114,6 +114,8 @@ class PairedInput(stt.SpeechToTextEntity):
                             and self.policy.get("followups") is True,
                             playback=self.policy.get("playback") is True,
                             native_assist=self.house is not None,
+                            rolling_followups=self.policy.get("rolling_followups")
+                            is True,
                         )
 
                     async def verified():
@@ -161,12 +163,27 @@ class PairedInput(stt.SpeechToTextEntity):
                             self.house, tools, run.context, check_current
                         )
                     self.current = tools
+                    rolling = (
+                        ctx["can_listen"]
+                        and ctx["rolling_followups"]
+                        and (result.context or {}).get("rolling_followups") is True
+                    )
                     if (
-                        (result.context or {}).get("listen_again") is True
+                        not rolling
+                        and (result.context or {}).get("listen_again") is True
                         and ctx["can_listen"]
                         and depth < 2
                     ):
                         self.pending = time.monotonic() + 90, depth + 1, tools
+
+                    def arm():
+                        if self.current is not tools or tools.suppress_listening:
+                            return False
+                        self._check_site()
+                        # Depth 2 represents any subsequent continuation. It
+                        # never wraps back to a fresh (ungated) wake.
+                        self.pending = time.monotonic() + 90, min(depth + 1, 2), tools
+                        return True
 
                     async def dispatch(name, args):
                         if self.current is not tools:
@@ -175,7 +192,9 @@ class PairedInput(stt.SpeechToTextEntity):
                         return await tools.call(name, args)
 
                     self.entry.async_create_background_task(
-                        self.hass, channel.serve(ref, dispatch), "paired-tools"
+                        self.hass,
+                        channel.serve(ref, dispatch, arm if rolling else None),
+                        "paired-tools",
                     )
                     handed_off = True
                 return stt.SpeechResult(ref, stt.SpeechResultState.SUCCESS)
