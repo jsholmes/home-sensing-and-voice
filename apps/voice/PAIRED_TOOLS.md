@@ -1,5 +1,7 @@
 # Paired follow-ups and home tools
 
+This guide describes the two-tool baseline. The separate [household extension](NATIVE_ASSIST.md) adds on-demand queries, verified controls, native countdowns, lists and local review. Its new capabilities require separate opt-in. Keep the baseline disabled on an untrusted network.
+
 This opt-in extension to [paired streaming](PAIRED.md) needs a working single-satellite setup, a trusted LAN and an operator who has approved the device, cloud usage, rooms and allowed actions. Keep all site data and certificates outside source control. Run the baseline without the private policy or bridge options to leave these capabilities disabled.
 
 ## What changes
