@@ -7,6 +7,11 @@ from pathlib import Path
 
 from wyoming.event import Event, async_read_event, async_write_event
 
+if __package__:
+    from . import home_tools
+else:
+    import home_tools
+
 ROOM = {
     "type": "string",
     "description": "Room as spoken. Use here for the current room, all for a whole-home status request.",
@@ -84,11 +89,15 @@ def server_context(folder):
 
 
 class Tools:
-    def __init__(self, reader, writer, turn, playback, catalog):
+    def __init__(self, reader, writer, turn, playback, catalog, *, native=False):
         self.reader, self.writer, self.turn = reader, writer, turn
         self.playback = playback
         self.catalog = catalog
-        self.specs = [LIGHTS, music_tool(playback, catalog is not None)]
+        self.native = native
+        self.specs = [
+            *(home_tools.SPECS if native else [LIGHTS]),
+            music_tool(playback, catalog is not None),
+        ]
         self.sequence = 0
         self.used = False
         self.searched = False
@@ -101,25 +110,20 @@ class Tools:
         spec = next((s["parameters"] for s in self.specs if s["name"] == name), None)
         if (
             not spec
-            or args.keys() - spec["properties"].keys()
-            or not set(spec["required"]) <= args.keys()
-            or any(
-                not isinstance(v, str)
-                or not 0 < len(v) <= 120
-                or (
-                    "enum" in spec["properties"][k]
-                    and v not in spec["properties"][k]["enum"]
-                )
-                for k, v in args.items()
-            )
+            or not home_tools.validate(spec, args)
+            or len(json.dumps(args)) > 2048
         ):
             return {"status": "invalid"}
         args = dict(args)
-        if self.domain is not None and self.domain != name:
+        if not self.native and self.domain is not None and self.domain != name:
             return {"status": "one_topic_per_turn"}
         self.domain = name
         title = None
-        mode = "lights"
+        mode = name if self.native else "lights"
+        if self.native and name != "music" and home_tools.writes(name, args):
+            if self.used:
+                return {"status": "blocked"}
+            self.used = True
         if name == "music":
             action = args["action"]
             write = action not in {"status", "stations"}
@@ -150,7 +154,7 @@ class Tools:
         self.sequence += 1
         self.turn.mark(mode + "_start")
         try:
-            async with asyncio.timeout(4.6):
+            async with asyncio.timeout(6.6 if name == "home_control" else 4.6):
                 await async_write_event(
                     Event(
                         type="paired-call",
@@ -195,6 +199,14 @@ class Tools:
                 "check_volume",
                 "already_playing",
                 "not_found",
+                "approval_required",
+                "preview",
+                "partial",
+                "not_configured",
+                "ambiguous",
+                "unsupported",
+                "no_history",
+                "not_dimmable",
             )
             else "rejected"
         )

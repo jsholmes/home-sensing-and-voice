@@ -1,0 +1,301 @@
+"""One verified turn. The model can ask for an action, never approve one."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import logging
+from datetime import timedelta
+from functools import partial
+
+from .home_actions import compile_step, outcome
+from .home_assist import Assist
+from .home_graph import snapshot
+from .home_model import (
+    Refusal,
+    Review,
+    clean,
+    idle_lights,
+    in_room,
+    inspect_house,
+    plan,
+    select,
+    summarize_history,
+)
+
+_LOGGER = logging.getLogger(__name__)
+HISTORY = {
+    "idle_lights",
+    "motion",
+    "occupancy",
+    "light",
+    "power",
+    "temperature",
+    "energy",
+    "humidity",
+    "fan",
+    "shade",
+    "opening",
+    "network",
+    "outlet",
+    "speaker",
+    "switch",
+    "alert",
+    "pool",
+}
+
+
+async def recent(hass, points, args, here, aliases):
+    if (
+        args.keys() - {"topic", "room", "name", "minutes"}
+        or not isinstance(args.get("topic"), str)
+        or args["topic"] not in HISTORY
+    ):
+        raise Refusal("unsupported_history")
+    minutes = args.get("minutes", 60)
+    if type(minutes) is not int or not 1 <= minutes <= 1440:
+        raise Refusal("invalid_window")
+    if args["topic"] == "idle_lights":
+        if "name" in args or not isinstance(args.get("room", "all"), str):
+            raise Refusal("invalid")
+        points = in_room(points, args.get("room", "all"), here, aliases)
+        selected = [p for p in points if p.kind == "occupancy"]
+        if not selected:
+            raise Refusal("no_coverage")
+    else:
+        selected = select(points, args, here, aliases)
+    if len(selected) > 128 or (
+        len(selected) > 20 and args["topic"] in {"power", "energy"} and minutes > 180
+    ):
+        raise Refusal("narrow_request")
+    from homeassistant.components import recorder
+    from homeassistant.components.recorder import history
+    from homeassistant.util import dt as dt_util
+
+    start = dt_util.utcnow() - timedelta(minutes=minutes)
+    result = await recorder.get_instance(hass).async_add_executor_job(
+        partial(
+            history.get_significant_states,
+            hass,
+            start_time=start,
+            entity_ids=[p.eid for p in selected],
+            no_attributes=True,
+            significant_changes_only=True,
+        )
+    )
+    events = {
+        k: [(s.last_changed or s.last_updated, clean(s.state, 48)) for s in v]
+        for k, v in result.items()
+    }
+    if args["topic"] == "idle_lights":
+        return idle_lights(points, events, start, minutes)
+    return summarize_history(
+        selected,
+        events,
+        minutes,
+        lambda stamp: dt_util.as_local(stamp).isoformat(timespec="seconds"),
+        start,
+    )
+
+
+def is_write(name, args):
+    if name == "home_control":
+        return args.get("preview") is not True
+    if name == "music":
+        return args.get("action") not in ("status", "stations")
+    if name == "shopping":
+        return args.get("action") != "list"
+    if name == "timer":
+        return args.get("action") != "status"
+    return False
+
+
+class House:
+    """Shared only within this HA config entry. A review never survives reload."""
+
+    def __init__(self, hass, policy, check):
+        self.hass, self.policy, self.check = hass, policy, check
+        self.here = policy["room"]
+        self.aliases = policy.get("room_aliases", {})
+        self.review = Review()
+        self.busy = asyncio.Lock()
+        self.active = True
+
+    def verify(self):
+        if not self.active:
+            raise Refusal("expired")
+        self.check()
+
+    def points(self, only=None):
+        return snapshot(self.hass, self.policy, only)
+
+    def prepare(self, requests):
+        return plan(self.points(), requests, self.here, self.aliases)
+
+    def compile(self, steps):
+        commands = [cmd for step in steps for cmd in compile_step(step)]
+        for cmd in commands:
+            if not self.hass.services.has_service(cmd.domain, cmd.service):
+                raise Refusal("not_configured")
+        return commands
+
+    async def control(self, args, assist, check):
+        if (
+            args.keys() - {"steps", "preview"}
+            or type(args.get("preview", False)) is not bool
+        ):
+            raise Refusal("invalid")
+        requests = args.get("steps")
+        if isinstance(requests, list) and any(
+            isinstance(step, dict) and "room" not in step for step in requests
+        ):
+            raise Refusal("need_room")
+        steps = self.prepare(requests)
+        self.compile(steps)
+        review = any(s.review for s in steps)
+        count = sum(len(s.targets) for s in steps)
+        if args.get("preview"):
+            return {
+                "status": "preview",
+                "would_need_approval": review,
+                "targets": count,
+                "plan": [s.describe()[:360] for s in steps],
+            }
+        check()
+        if review:
+            self.review.propose(steps, copy.deepcopy(requests))
+            return {
+                "status": "approval_required",
+                "targets": count,
+                "expires_seconds": 120,
+                "where": "Home Assistant Settings, Devices and services, Jarvis Paired Input, Configure",
+            }
+        return await self.execute(assist, steps, requests, check)
+
+    async def decide(self, code, approve, context):
+        self.verify()
+        steps, requests = self.review.claim(code)
+        if approve is not True:
+            return {"status": "declined"}
+        return await self.execute(
+            Assist(self.hass, context, self.policy["device_id"]),
+            steps,
+            requests,
+            self.verify,
+        )
+
+    async def execute(self, assist, steps, requests, check):
+        """Preflight all steps before one pass. No retries, including after a timeout."""
+        if self.busy.locked():
+            raise Refusal("busy")
+        async with self.busy:
+            commands = self.compile(steps)
+            if any(c.intent and all(p.exposed for p in c.targets) for c in commands):
+                try:
+                    await assist.get()
+                except Exception as exc:
+                    # This is discovery before any effect. The pinned route still uses HA.
+                    _LOGGER.warning(
+                        "Assist discovery unavailable (%s)", type(exc).__name__
+                    )
+            current = self.prepare(requests)
+            if [s.fingerprint() for s in steps] != [s.fingerprint() for s in current]:
+                raise Refusal("changed")
+            commands = self.compile(current)
+            sent = set()
+            routes = set()
+            failed = False
+            for cmd in commands:
+                try:
+                    check()
+                    self.verify()
+                    # Never retarget after the approval or silently fall back after dispatch.
+                    fresh = {
+                        p.eid: p for p in self.points({p.eid for p in cmd.targets})
+                    }
+                    if any(fresh.get(p.eid) != p for p in cmd.targets):
+                        raise Refusal("changed")
+                    slots = assist.resolve(cmd) if cmd.intent and assist.api else None
+                    if slots is not None:
+                        routes.add("assist")
+                        await assist.invoke(cmd.intent, slots)
+                    else:
+                        routes.add("pinned")
+                        await self.hass.services.async_call(
+                            cmd.domain,
+                            cmd.service,
+                            {"entity_id": [p.eid for p in cmd.targets], **cmd.data},
+                            blocking=True,
+                            context=assist.context.context,
+                        )
+                    sent.update(p.eid for p in cmd.targets)
+                except Exception as exc:
+                    failed = True
+                    _LOGGER.warning("House action unconfirmed (%s)", type(exc).__name__)
+                    break
+            _LOGGER.info(
+                "House action routes=%s requested=%d sent=%d",
+                ",".join(sorted(routes)),
+                len(commands),
+                len(sent),
+            )
+            for n in range(8):
+                latest = {p.eid: p for p in self.points(sent)} if sent else {}
+                result = outcome(steps, latest, sent, failed)
+                if (
+                    result["confirmed"] == result["targets"]
+                    or failed
+                    or all(s.kind == "scene" or s.action == "stop" for s in steps)
+                    or n == 7
+                ):
+                    return result
+                await asyncio.sleep(0.1)
+            raise Refusal("unconfirmed")
+
+
+class HouseholdTurn:
+    def __init__(self, house, legacy, context, check):
+        self.house, self.legacy, self.check = house, legacy, check
+        self.assist = Assist(house.hass, context, house.policy["device_id"])
+        self.used = False
+
+    @property
+    def suppress_listening(self):
+        return self.legacy.suppress_listening
+
+    async def call(self, name, args):
+        if not isinstance(args, dict):
+            return {"status": "invalid"}
+        write = is_write(name, args)
+        if write:
+            if self.used:
+                return {"status": "blocked"}
+            self.used = True
+        house = self.house
+        try:
+            self.check()
+            house.verify()
+            if name in ("light_status", "music"):
+                if name == "music" and isinstance(args.get("room"), str):
+                    from .home_graph import canonical
+
+                    args = {**args, "room": canonical(args["room"], house.aliases)}
+                return await self.legacy.call(name, args)
+            if name == "home_status":
+                return inspect_house(house.points(), args, house.here, house.aliases)
+            if name == "home_history":
+                return await recent(
+                    house.hass, house.points(), args, house.here, house.aliases
+                )
+            if name == "home_control":
+                return await house.control(args, self.assist, self.check)
+            if name == "timer":
+                return await self.assist.timer(args, self.check)
+            if name == "shopping":
+                return await self.assist.shopping(args, house.points(), self.check)
+            return {"status": "unsupported"}
+        except Refusal as exc:
+            return exc.data
+        except Exception as exc:
+            _LOGGER.warning("Household request unavailable (%s)", type(exc).__name__)
+            return {"status": "unconfirmed" if write else "unavailable"}

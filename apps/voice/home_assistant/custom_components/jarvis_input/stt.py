@@ -15,7 +15,9 @@ from homeassistant.helpers import entity_registry as er
 from wyoming.asr import Transcribe, Transcript
 from wyoming.audio import AudioChunk, AudioStart, AudioStop
 
+from . import DOMAIN
 from .gate import PairError, paired_frames
+from .home_runtime import House, HouseholdTurn
 from .household import speech_gate
 from .link import Channel, load_policy
 from .site_tools import tool_set
@@ -27,7 +29,22 @@ async def async_setup_entry(hass, entry, async_add_entities):
     policy = await hass.async_add_executor_job(
         load_policy, Path(hass.config.path(".jarvis_paired")), entry.data
     )
-    async_add_entities([PairedInput(entry, policy)])
+    paired = PairedInput(entry, policy)
+    if paired.tls and paired.policy.get("native_assist") is True:
+        from homeassistant.helpers.start import async_at_started
+
+        from .readiness import report
+
+        house = House(hass, paired.policy, paired._check_site)
+        paired.house = house
+        hass.data.setdefault(DOMAIN, {})[entry.entry_id] = house
+
+        async def ready(core):
+            if house.active:
+                await report(house)
+
+        entry.async_on_unload(async_at_started(hass, ready))
+    async_add_entities([paired])
 
 
 class PairedInput(stt.SpeechToTextEntity):
@@ -44,6 +61,7 @@ class PairedInput(stt.SpeechToTextEntity):
         self.policy, self.tls = setup or ({}, None)
         self.pending = None
         self.current = None
+        self.house = None
         self.config = entry.data
         self._attr_unique_id = f"{entry.entry_id}-paired-input"
 
@@ -95,6 +113,7 @@ class PairedInput(stt.SpeechToTextEntity):
                             can_listen=bool(debug)
                             and self.policy.get("followups") is True,
                             playback=self.policy.get("playback") is True,
+                            native_assist=self.house is not None,
                         )
 
                     async def verified():
@@ -131,6 +150,16 @@ class PairedInput(stt.SpeechToTextEntity):
                     raise PairError("no turn")
                 if self.tls:
                     tools = tool_set(self.hass, self.policy, self._check_site)
+                    if self.house:
+
+                        def check_current():
+                            if self.current is not tools:
+                                raise PairError("turn expired")
+                            self._check_site()
+
+                        tools = HouseholdTurn(
+                            self.house, tools, run.context, check_current
+                        )
                     self.current = tools
                     if (
                         (result.context or {}).get("listen_again") is True

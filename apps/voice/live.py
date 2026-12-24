@@ -232,7 +232,13 @@ class LiveBridge(Bridge):
                 playback = (
                     ctx.get("playback") is True and self.cfg.get("playback") is True
                 )
-                turn.tools = Tools(reader, writer, turn, playback, self.catalog)
+                native = (
+                    ctx.get("native_assist") is True
+                    and self.cfg.get("native_assist") is True
+                )
+                turn.tools = Tools(
+                    reader, writer, turn, playback, self.catalog, native=native
+                )
             converter = AudioChunkConverter(rate=24000, width=2, channels=1)
             size = 0
             started = False
