@@ -13,6 +13,8 @@ Setup downloads locked dependencies. After that these four targets require no ac
 
 ## What runs together
 
+The optional [phone intercom](apps/voice/INTERCOM.md) adds a private panel for one commissioned satellite or all enabled rooms. It uses incoming voice messages and one speech-gated response per room. Track physical acceptance independently of browser and Core simulation in [#39](https://github.com/jsholmes/home-sensing-and-voice/issues/39).
+
 The [paired recovery experiment](apps/voice/DIAGNOSTICS.md) delays the playback signal until audio exists, carries bounded context through interruption and supports a separate, local 24-hour transcript when explicitly enabled. Track acoustic acceptance and context checks in [#35](https://github.com/jsholmes/home-sensing-and-voice/issues/35).
 
 The [single-satellite reference](apps/voice/REALTIME.md) connects a paired Wyoming turn to a frontier voice provider. It can request measured room temperatures and host time. The default path buffers the utterance and validated response. An optional connection can open early without uploading speech before pairing.
