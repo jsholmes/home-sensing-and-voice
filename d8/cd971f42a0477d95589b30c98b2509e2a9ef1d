@@ -1,0 +1,31 @@
+apps/voice/README.md
+  s_6cf5b9998f878d::t_bdf0ca152fda77 3-4
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_8bdb2d67280131 1-48
+apps/voice/PAIRED_TOOLS.md
+  s_6cf5b9998f878d::t_945bf782bd2d52 3-4
+STATUS.md
+  s_6cf5b9998f878d::t_c49e3a315fa88b 22-23
+apps/voice/PAIRED.md
+  s_6cf5b9998f878d::t_666f0f45c3da3e 33
+docs/architecture.md
+  s_6cf5b9998f878d::t_d66204c0bdbeb9 5-8
+docs/roadmap.md
+  s_6cf5b9998f878d::t_52160523b3d25b 9-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d8cd971f42a0477d95589b30c98b2509e2a9ef1d",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}
