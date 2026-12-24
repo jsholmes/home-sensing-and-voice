@@ -6,9 +6,9 @@ This experimental path connects one local-wake ESPHome satellite to a voice brid
 
 1. After a local wake, the input adapter checks the configured satellite, service endpoint and active Assist run. It verifies each yielded frame against Core's temporary device capture queue. A competing capture, a different pipeline or an ambiguous run stops capture. It never takes over another queue.
 2. The bridge accepts the configured Home Assistant source. A matching device and satellite can send audio to the provider while you speak. With stock STT and no early identity, audio stays local until conversation pairing. A mismatched identity is rejected.
-3. Home Assistant still ends the utterance. The conversation service has to present the one-use input reference and both identifiers. The bridge provides a separate reply reference immediately and commits the verified input to the model. It supplies a fresh spoken clock for every turn.
-4. The player can claim the reference before the answer exists. The bridge writes PCM deltas to Wyoming as they arrive. Home Assistant may transcode and buffer them. The speaker also has its own buffer.
-5. A new paired wake during a claimed reply cancels pending work and clears queued PCM. A disconnect or failed turn discards the model session. Audio already delivered downstream can still play. A surviving stream can end with a local cue after a partial reply. Count that as a failure.
+3. Home Assistant still ends the utterance. The conversation service presents the one-use input reference and both identifiers. The bridge commits the verified input and supplies a fresh spoken clock for every turn.
+4. By default the player can claim its separate reference before the answer exists. With deferred playback, the first audio frame or an error cue releases the reference. The bridge continues to stream PCM to Wyoming. Home Assistant and the speaker may add buffering.
+5. A new paired wake during a claimed reply cancels pending work and clears queued PCM. Deferred playback also allows interruption while waiting for the first frame. A disconnect or failed turn discards the model socket. Optional text recovery carries relevant history into the next session. Audio already delivered downstream can still play. A surviving stream can end with a local cue after a partial reply. Count that as a failure.
 
 The pilot trusts a private LAN. Plain Wyoming traffic is unencrypted. Network and device checks do not establish a person's identity. The provider receives triggered audio, even if a later conversation claim fails. No speaker enrollment, action tools or continuous microphone feed are enabled by default. Anyone at this satellite could ask about an earlier turn. Avoid personal or sensitive questions. Home Assistant and the provider have their own data retention behavior.
 
@@ -59,6 +59,12 @@ The selected model is `gpt-realtime-2.1` with minimal reasoning and `marin`. Eac
 By default a room question can invoke one read-only tool round. An explicitly approved list such as `"context_rooms": ["Fixture A", "Fixture E"]` switches temperature questions to a single response, independent of any paired tools. It sends the labels and fresh Fahrenheit values of just those rooms on **every paired turn**, including unrelated questions. Rooms outside that list are unavailable in this mode. The bridge filters at response creation, omitting future, ambiguous, disconnected, invalid and ten-minute-old readings. No timestamps, source identifiers or full sensor records enter this projection. Disable by removing the list and restarting the bridge. Earlier spoken answers can remain in the current model conversation until it closes.
 
 The bridge limits input to 20 seconds, permits one capture at a time, expires unclaimed references after eight seconds per handoff and admits up to 30 provider turns per rolling hour per process. A restart resets that limit. These controls do not enforce a dollar budget.
+
+## Slow tools and interruption recovery
+
+For a satellite that starts a playback deadline upon receiving its reply reference, enable `"defer_playback": true` in the private bridge config. The conversation socket waits for the first PCM frame or failure cue. Input and later output still stream. The eight-second handoff timer starts when the reference is offered. The first frame has a separate 22-second limit within the 26-second paired tool window. A disconnected conversation client or a new verified input cancels pending work. Playback during an actual interruption depends on the device and its buffers.
+
+The [private debugging guide](DIAGNOSTICS.md) covers optional text recovery after a socket change, asynchronous transcription, tool logs and deletion. Include `diagnostics.py` in the release alongside the other bridge modules even when logging is disabled.
 
 ## Read the timings
 

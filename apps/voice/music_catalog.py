@@ -5,7 +5,7 @@ import json
 import re
 import urllib.parse
 import urllib.request
-from functools import lru_cache
+from collections import OrderedDict
 
 KINDS = {"track", "album", "playlist"}
 SONG = re.compile(
@@ -75,9 +75,9 @@ class Catalog:
     def __init__(self, key, model):
         self.key = key
         self.model = model
-        self.lookup = lru_cache(maxsize=64)(self._lookup)
+        self.cache = OrderedDict()
 
-    def _lookup(self, query, kind):
+    def _request(self, query, kind):
         data = {
             "model": self.model,
             "store": False,
@@ -104,7 +104,7 @@ class Catalog:
             ),
             "input": json.dumps({"music_query": query}),
         }
-        req = urllib.request.Request(
+        return urllib.request.Request(
             "https://api.openai.com/v1/responses",
             data=json.dumps(data).encode(),
             headers={
@@ -112,13 +112,8 @@ class Catalog:
                 "Authorization": "Bearer " + self.key,
             },
         )
-        item = select(fetch(req, 8), kind)
-        found = verify(item) if item else None
-        if not found:
-            raise LookupError("no verified catalog result")
-        return found
 
-    async def find(self, query, kind):
+    async def find(self, query, kind, *, trace=None):
         if (
             kind not in KINDS
             or not isinstance(query, str)
@@ -126,10 +121,69 @@ class Catalog:
             or re.search(r"[\x00-\x1f@/\\:{}]|https?|\bwww\b", query, re.I)
         ):
             return None
+        query = " ".join(query.split())
+        key = query, kind
+        if key in self.cache:
+            self.cache.move_to_end(key)
+            if trace:
+                trace.event("catalog_cache_hit")
+            return self.cache[key][0]
+        step = None
         try:
             async with asyncio.timeout(10):
-                return await asyncio.to_thread(
-                    self.lookup, " ".join(query.split()), kind
+                if trace:
+                    step = trace.begin(
+                        "web_search",
+                        {
+                            "model": self.model,
+                            "query": query,
+                            "kind": kind,
+                            "allowed_domains": ["open.spotify.com"],
+                        },
+                        "catalog",
+                    )
+                result = await asyncio.to_thread(fetch, self._request(query, kind), 8)
+                item = select(result, kind)
+                if trace:
+                    trace.end(
+                        step,
+                        {
+                            "status": result.get("status"),
+                            "selection": item,
+                            "calls": [
+                                o
+                                for o in result.get("output", [])
+                                if o.get("type") == "web_search_call"
+                            ],
+                        },
+                    )
+                if not item:
+                    return None
+                if trace:
+                    step = trace.begin("spotify.oembed", {"item": item}, "catalog")
+                found = await asyncio.to_thread(verify, item)
+                if trace:
+                    trace.end(
+                        step,
+                        {"verified": bool(found), "title": found[1] if found else None},
+                    )
+        except BaseException as exc:
+            if trace and step:
+                trace.end(
+                    step,
+                    {"error": type(exc).__name__},
+                    "interrupted"
+                    if isinstance(exc, asyncio.CancelledError)
+                    else "failed",
                 )
-        except Exception:
+            if not isinstance(exc, Exception):
+                raise
             return None
+        if found:
+            if len(self.cache) >= 64:
+                self.cache.popitem(last=False)[1][1].cancel()
+            expiry = asyncio.get_running_loop().call_later(
+                600, self.cache.pop, key, None
+            )
+            self.cache[key] = found, expiry
+        return found
