@@ -198,6 +198,45 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(reply, self.log.getvalue())
         self.assertNotIn("seven oh nine", self.log.getvalue())
 
+    async def test_quiet_speech_raised_before_last_delta_and_cue_unchanged(self):
+        configured = LiveBridge(dict(self.bridge.cfg, voice_gain_db=14), "unused")
+        self.addAsyncCleanup(configured.close)
+        self.bridge.voice_gain_db = configured.voice_gain_db
+        token = await self.pair(await self.capture())
+        p = self.peers[-1]
+        await asyncio.wait_for(p.answer.wait(), 1)
+        p.delta()
+        async with self.play(token) as c:
+            first = AudioChunk.from_event(await c.read_event())
+            self.assertEqual(first.audio[:2], b"\x0a\x00")
+            self.assertNotIn("validated", self.bridge.current.times)
+            p.done(status="failed")
+            tail = bytearray()
+            while True:
+                event = await c.read_event()
+                if AudioStop.is_type(event.type):
+                    break
+                tail.extend(AudioChunk.from_event(event).audio)
+            self.assertEqual(first.audio + tail, b"\x0a\x00" * 2400 + CUE)
+        for gain in (True, "14", -1, float("nan"), float("inf"), 19):
+            with self.assertRaises(ValueError):
+                LiveBridge(dict(self.bridge.cfg, voice_gain_db=gain), "unused")
+
+    async def test_level_after_varispeed_on_whole_and_streaming_answers(self):
+        self.bridge.voice_rate = 0.93
+        self.bridge.voice_gain_db = 18
+        for streaming in (False, True):
+            token = await self.pair(await self.capture())
+            peer = self.peers[-1]
+            await asyncio.wait_for(peer.answer.wait(), 1)
+            peer.answer.clear()
+            peer.delta()
+            peer.delta()
+            peer.done()
+            audio = await self.read(token, streaming)
+            self.assertLess(abs(len(audio) / 2 - 4800 / 0.93), 2)
+            self.assertEqual(audio, b"\x10\x00" * (len(audio) // 2))
+
     async def test_voice_rate_streams_continuously_and_resets_between_answers(self):
         configured = LiveBridge(dict(self.bridge.cfg, voice_rate=0.93), "unused")
         self.addAsyncCleanup(configured.close)

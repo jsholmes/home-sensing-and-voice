@@ -55,7 +55,11 @@ Select a built-in [Realtime voice](https://developers.openai.com/api/docs/guides
 
 The optional bridge setting `"voice_rate": 0.93` lowers the pitch by about 1.26 semitones and makes speech 7% slower. Playback converts each chunk as it arrives, retaining the 24 kHz output format. The default `1.0` passes the original speech through unchanged. Values outside 0.9 to 1.1 are rejected. The rate applies to replies only.
 
-Restart the idle bridge, refresh the dedicated Wyoming entry and match the named voice in the assistant editor. The bridge generates the audio during conversation processing, before the TTS request arrives.
+To raise quiet speech independently of the device volume, set a maximum gain such as `"voice_gain_db": 6` in the private bridge configuration. The range is 0 to 18 dB. The default of 0 bypasses leveling. Positive settings limit peaks and sustained loud sounds, so actual gain varies. The bridge applies this to each answer after rate conversion. It uses 5 ms of lookahead and holds less than 10 ms of audio across chunks. Error cues, other media, microphone input and intercom audio bypass this stage.
+
+Compare several short and long replies with a familiar prompt at the same speaker volume. Check quiet speech, loud syllables, the end of the last word and interruptions. Run `.venv/bin/python -m unittest discover -s apps/voice -p test_voice_level.py` for synthetic clipping and streaming checks. To undo leveling, remove `voice_gain_db` or set it to zero and restart only the idle bridge.
+
+Restart the idle bridge to apply voice settings. When changing voices, refresh the dedicated Wyoming entry and match the named voice in the assistant editor. The bridge generates the audio during conversation processing, before the TTS request arrives.
 
 To renew the local window after every eligible answer, set `"followups": true` and `"rolling_followups": true` on **both** private configurations and `"defer_playback": true` on the bridge. Renew only with consent from the operator. Update the adapter and reload Core. An older peer retains the two-follow-up limit. To undo just this feature, disable `rolling_followups` on the bridge and restart it while idle.
 

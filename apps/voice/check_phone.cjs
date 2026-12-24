@@ -90,7 +90,7 @@ async function companion(browser) {
           throw Error("invalid action");
         const room = { name: "Study", key: "demo", state: "ready" };
         if (m.op === "rooms")
-          return { native: true, mode: "button", rooms: [room] };
+          return { native: true, mode: "chime", rooms: [room] };
         if (m.op === "mic_open") {
           offer = null;
           ice = [];
@@ -111,6 +111,14 @@ async function companion(browser) {
         if (m.op === "send") {
           s.sends++;
           s.bytes = atob(m.audio).length;
+          if (m.reply) {
+            if (m.target !== "all") throw Error("expected hands-free broadcast");
+            const audio = btoa("\0".repeat(8000));
+            return {
+              done: true,
+              rooms: [{ ...room, phase: "replied", offset: 0, audio }],
+            };
+          }
           return { done: true, rooms: [{ ...room, phase: "sent" }] };
         }
         throw Error("unexpected command");
@@ -128,6 +136,7 @@ async function companion(browser) {
   try {
     await title("Tap to talk");
     assert.equal(await p.evaluate(() => window.isSecureContext), false);
+    assert.match(await p.locator("#hint").textContent(), /after the chime/i);
     await p.locator("#one").click();
     await p.locator("#talk").click();
     await title("Tap to send");
@@ -140,15 +149,26 @@ async function companion(browser) {
     assert.equal(state.sends, 1);
     assert.equal(state.stops, 1);
     assert.ok(state.bytes > 6800);
+    await p.locator("#rooms").selectOption("all");
+    await p.locator("#two").click();
+    await p.locator("#talk").click();
+    await title("Tap to send");
+    await p.waitForFunction(
+      () => document.querySelector("house-intercom").count > 29500,
+    );
+    await p.locator("#talk").click();
+    await title("Reply received");
+    assert.equal(await p.evaluate(() => window.testState.stops), 2);
+    await p.locator(".line button").click();
     await p.evaluate(() => {
       window.testState.wrong = true;
     });
     await p.locator("#talk").click();
     await title("Microphone unavailable");
-    assert.equal(await p.evaluate(() => window.testState.sends), 1);
+    assert.equal(await p.evaluate(() => window.testState.sends), 2);
     assert.deepEqual(errors, []);
     console.log(
-      "WebKit HTTP native audio handoff, real RTCPeerConnection, PCM, mic stop and session mismatch passed",
+      "WebKit HTTP native audio handoff, real RTCPeerConnection, mic stop, chime reply, replay and session mismatch passed",
     );
   } catch (e) {
     console.log(

@@ -225,14 +225,28 @@ class Intercom:
                 while not leg.closed.is_set():
                     try:
                         await asyncio.wait_for(pressed.wait(), 0.2)
-                        await asyncio.sleep(0.5)
-                        return not leg.closed.is_set()
+                        break
                     except TimeoutError:
                         pass
         except TimeoutError:
             leg.phase = "quiet"
+            return False
         finally:
             stop()
+        # The physical acknowledgement starts just AFTER the button event.
+        # Give its state change time to arrive, then wait for playback to end.
+        # Always repeat the full safety checks in announce before accepting.
+        if leg.closed.is_set():
+            return False
+        await asyncio.sleep(0.45)
+        try:
+            async with asyncio.timeout(2.5):
+                while not leg.closed.is_set():
+                    if not self.hass.states.is_state(r["player"], "playing"):
+                        return True
+                    await asyncio.sleep(0.05)
+        except TimeoutError:
+            leg.phase = "busy"
         return False
 
     async def play(self, leg, pcm):

@@ -29,12 +29,14 @@ if __package__:
     from .live_tools import Tools, server_context
     from .music_catalog import Catalog
     from .realtime import CUE, MODEL, Bridge, info
+    from .voice_level import SpeechLevel, checked_gain
 else:
     from diagnostics import Dialog, Journal, complete_input
     from live_session import ASR, RealtimeSession, context_rooms, generate, upload
     from live_tools import Tools, server_context
     from music_catalog import Catalog
     from realtime import CUE, MODEL, Bridge, info
+    from voice_level import SpeechLevel, checked_gain
 
 LIVE_INFO = copy.deepcopy(info)
 LIVE_INFO.tts[0].supports_synthesize_streaming = True
@@ -147,6 +149,7 @@ class LiveBridge(Bridge):
             or not 0.9 <= self.voice_rate <= 1.1
         ):
             raise ValueError("Invalid voice rate")
+        self.voice_gain_db = checked_gain(cfg.get("voice_gain_db", 0))
         self.approved = context_rooms(cfg)
         self.tls = server_context(cfg["paired_tls"]) if cfg.get("paired_tls") else None
         self.catalog = (
@@ -488,6 +491,7 @@ class LiveBridge(Bridge):
             # for one answer only and leave the wire format and cues unchanged.
             source_rate = round(24000 * self.voice_rate)
             convert = AudioChunkConverter(rate=24000, width=2, channels=1)
+            level = SpeechLevel(self.voice_gain_db)
             sent = False
             while turn.worker is not None:
                 next_frame = asyncio.create_task(turn.outgoing.get())
@@ -501,10 +505,12 @@ class LiveBridge(Bridge):
                 finally:
                     if not next_frame.done():
                         next_frame.cancel()
-                if audio is None or self.current is not turn:
+                if self.current is not turn:
                     break
-                if source_rate != 24000:
+                final = audio is None
+                if not final and source_rate != 24000:
                     audio = convert.convert(AudioChunk(source_rate, 2, 1, audio)).audio
+                audio = level.process(audio or b"", final=final)
                 for i in range(0, len(audio), 8192):
                     if self.current is not turn:
                         break
@@ -513,6 +519,8 @@ class LiveBridge(Bridge):
                     )
                     turn.mark("first_write")
                     sent = True
+                if final:
+                    break
             if self.current is not turn:
                 result = "interrupted"
             elif turn.failure or not sent:
