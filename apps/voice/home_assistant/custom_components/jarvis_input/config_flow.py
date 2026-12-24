@@ -1,11 +1,17 @@
 """Limit setup to a single unambiguous, existing ESPHome and Jarvis pair."""
 
+import asyncio
+import re
+
 import probatio
 from homeassistant.components.assist_pipeline import async_get_pipelines
-from homeassistant.config_entries import ConfigFlow
+from homeassistant.components.http import current_request
+from homeassistant.config_entries import ConfigFlow, OptionsFlow
+from homeassistant.core import Context, callback
 from homeassistant.helpers import entity_registry as er
 
 from . import DOMAIN
+from .home_model import Refusal
 
 
 def existing_pair(hass):
@@ -58,6 +64,11 @@ def existing_pair(hass):
 class JarvisInputFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return ReviewFlow()
+
     async def async_step_user(self, user_input=None):
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
@@ -76,3 +87,47 @@ class JarvisInputFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(pair["device_id"])
         self._abort_if_unique_id_configured()
         return self.async_create_entry(title="Jarvis Paired Input", data=pair)
+
+
+class ReviewFlow(OptionsFlow):
+    """Admin must see and authorize this exact pending plan in Home Assistant."""
+
+    async def async_step_init(self, user_input=None):
+        request = current_request.get()
+        user = request.get("hass_user") if request is not None else None
+        if not user or not user.is_admin:
+            return self.async_abort(reason="admin_required")
+        house = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        pending = house.review.get() if house and house.active else None
+        if not pending:
+            return self.async_abort(reason="no_request")
+        code, _, steps, _ = pending
+        if user_input is None:
+            self._seen = (user.id, code)
+            # Escape markdown in integration-provided names.
+            details = "\n\n".join(
+                re.sub(r"([\\\x60*_\[\]<>!#|])", r"\\\1", step.describe())
+                for step in steps
+            )
+            return self.async_show_form(
+                step_id="init",
+                description_placeholders={"summary": details},
+                data_schema=probatio.Schema(
+                    {probatio.Required("approve", default=False): bool}
+                ),
+            )
+        if getattr(self, "_seen", None) != (user.id, code):
+            return self.async_abort(reason="changed")
+        try:
+            async with asyncio.timeout(8):
+                result = await house.decide(
+                    code, user_input.get("approve") is True, Context(user_id=user.id)
+                )
+            status = result["status"]
+        except Refusal as exc:
+            status = exc.data["status"]
+        except Exception:
+            status = "unconfirmed"
+        if status not in {"declined", "ok", "changed", "partial", "sent"}:
+            status = "unconfirmed"
+        return self.async_abort(reason=status)

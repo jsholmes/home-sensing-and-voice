@@ -30,7 +30,7 @@ The loopback tests hold back the end of input, provider completion and socket cl
 
 1. Confirm the fallback assistant works. Record the current assistant, wake word, end-of-speech setting, default pipeline, exposure rules and original Jarvis engines. Preserve the previous launcher and private configuration. Check the site, network, operator consent and provider budget.
 2. Start from a working [Wyoming pilot](REALTIME.md) with one enabled ESPHome satellite. This adapter expects the existing `stt.jarvis_input`, `conversation.jarvis_realtime` and `tts.jarvis_voice` on one Wyoming entry with local command preference off. A second eligible satellite or ambiguous pipeline stops setup.
-3. Save an external, private JSON configuration. All addresses and identifiers here are fictitious documentation examples. Supply your own private configuration and audited reader. The process reads a dedicated key from the working directory's private `.env.local` as described in the reference guide. Keep credentials out of the config. Use matching revisions of `live.py`, `live_session.py`, `live_tools.py`, `music_catalog.py`, `turn.py`, `facts.py` and `realtime.py`.
+3. Save an external, private JSON configuration. All addresses and identifiers here are fictitious documentation examples. Supply your own private configuration and audited reader. The process reads a dedicated key from the working directory's private `.env.local` as described in the reference guide. Keep credentials out of the config. Use matching revisions of `live.py`, `live_session.py`, `live_tools.py`, `home_tools.py`, `music_catalog.py`, `turn.py`, `facts.py` and `realtime.py`.
 
 ```json
 {

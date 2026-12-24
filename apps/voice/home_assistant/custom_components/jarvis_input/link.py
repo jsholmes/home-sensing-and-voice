@@ -20,6 +20,12 @@ def load_policy(folder: Path, pair: dict):
         raise ValueError("policy does not match pair")
     if not policy.get("room") or not isinstance(policy["room"], str):
         raise ValueError("missing room")
+    aliases = policy.get("room_aliases", {})
+    if not isinstance(aliases, dict) or any(
+        not isinstance(n, str) or not n.strip() or len(n) > 80
+        for n in (*aliases, *aliases.values())
+    ):
+        raise ValueError("invalid room aliases")
     for eid, label in policy.get("players", {}).items():
         if (
             not re.fullmatch(r"media_player\.[a-z0-9_]+", eid)
@@ -88,12 +94,23 @@ class Channel:
                         or req.payload
                         or obj.get("turn") != ref
                         or obj.get("seq") != index
-                        or obj.get("name") not in {"light_status", "music"}
-                        or len(json.dumps(obj)) > 768
+                        or obj.get("name")
+                        not in {
+                            "light_status",
+                            "music",
+                            "home_status",
+                            "home_history",
+                            "home_control",
+                            "timer",
+                            "shopping",
+                        }
+                        or len(json.dumps(obj)) > 2400
                     ):
                         return
                     try:
-                        async with asyncio.timeout(4):
+                        async with asyncio.timeout(
+                            6 if obj["name"] == "home_control" else 4
+                        ):
                             data = await dispatch(obj["name"], obj.get("args"))
                     except Exception:
                         # A transport timeout may happen after a command has reached a player.

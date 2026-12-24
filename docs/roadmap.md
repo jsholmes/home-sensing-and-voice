@@ -6,6 +6,8 @@ See the [live engineering handoff](../STATUS.md) for current implementation stat
 
 The [Voice PE commissioning helper](../apps/voice/README.md) covers server preparation and simulated setup checks. The [two-room arbitration simulator](voice.md#offline-arbitration-replay) uses synthetic evidence. Physical pairing and live validation are separate operator steps.
 
+For the [optional household tools](../apps/voice/NATIVE_ASSIST.md), run synthetic targeting, coverage and approval tests first. Next verify live discovery and the selected fallback, then supervise one reversible fixture action and a follow-up that reads the new state. Measure first useful audio separately from recorded bridge timing. Keep the pilot opt-in until recovery has been verified at the device.
+
 **Common development guidance.** Inspect the repository, its instructions and existing services. Reuse working integrations. If starting empty, implement your assigned offline milestone in a small Python project. Work with synthetic data until local capture is configured. Report the commit or changed files, commands run, test results and any assumptions. Do not infer authorization to place orders, flash hardware, record rooms or actuate the house from this brief.
 
 | Work item | Deliverable | Completion check |

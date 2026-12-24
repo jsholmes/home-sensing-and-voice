@@ -19,6 +19,8 @@ The separate [paired streaming experiment](apps/voice/PAIRED.md) adds early inpu
 
 The optional [paired tools extension](apps/voice/PAIRED_TOOLS.md) adds speech-gated follow-ups, on-demand light status and scoped music requests. Playback needs independent enablement on both endpoints. Test it with the offline suite before any approved physical trial.
 
+The [household tools extension](apps/voice/NATIVE_ASSIST.md) adds room discovery, live queries, recent history with coverage checks, native Assist plans, HA admin review, timers and a shopping list. The local adapter verifies each target and keeps the full registry local. Track supervised device trials in [#33](https://github.com/jsholmes/home-sensing-and-voice/issues/33).
+
 The [commissioning helper](apps/voice/README.md) prepares a separate local speech pipeline. The [historical Mac pilot](apps/voice/mac/README.md) is a separate text experiment. Do not assume a merged change has reached a running installation.
 
 ## Offline experiments

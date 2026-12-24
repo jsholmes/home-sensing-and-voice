@@ -1,5 +1,24 @@
 {
   "title": "Jarvis Paired Input",
+  "options": {
+    "step": {
+      "init": {
+        "title": "Review the voice request",
+        "description": "Check every target and value. A scene can change additional devices. The request expires two minutes after it was spoken.\n\n{summary}\n\nSubmit with the box unchecked to decline.",
+        "data": {"approve": "Approve and apply this request once"}
+      }
+    },
+    "abort": {
+      "admin_required": "Sign in as a Home Assistant administrator to review a request.",
+      "no_request": "There is no current request. Requests expire after two minutes.",
+      "changed": "The request or its targets changed. Please ask again.",
+      "declined": "Request declined.",
+      "ok": "Home Assistant confirmed the new state of every target.",
+      "partial": "Home Assistant confirmed only some changes. Check the devices before trying again.",
+      "sent": "Request sent. Check the resulting device states in Home Assistant.",
+      "unconfirmed": "Could not confirm the result. Check device states before trying again."
+    }
+  },
   "config": {
     "step": {
       "user": {

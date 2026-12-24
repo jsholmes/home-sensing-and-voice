@@ -210,6 +210,68 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "one_topic_per_turn")
         self.assertEqual(handler.sequence, 0)
 
+    async def test_house_tools_require_both_ends(self):
+        cfg, tls = self.enable()
+        for i, (client, server) in enumerate(
+            ((True, False), (False, True), (True, True))
+        ):
+            self.bridge.cfg["native_assist"] = server
+            ch = Channel()
+            await ch.open(cfg, tls)
+            context = dict(
+                test_live.CTX,
+                can_listen=True,
+                depth=0,
+                playback=True,
+                native_assist=client,
+            )
+            for item in (
+                Transcribe(context=context),
+                AudioStart(16000, 2, 1),
+                AudioChunk(16000, 2, 1, test_live.PCM),
+                AudioStop(),
+            ):
+                await ch.write(item.event())
+            receipt = Transcript.from_event(await ch.read())
+            fake = AsyncMock(
+                return_value={"status": "ok", "name": "Synthetic sensitive label"}
+            )
+            worker = asyncio.create_task(ch.serve(receipt.text, fake))
+            async with self.client() as c:
+                await c.write_event(
+                    Transcript(receipt.text, context=test_live.CTX).event()
+                )
+                reply = Handled.from_event(await c.read_event())
+            p = self.peers[0]
+            await asyncio.wait_for(p.answer.wait(), 1)
+            p.answer.clear()
+            request = p.sent[-1]["response"]
+            names = {s["name"] for s in request["tools"]}
+            self.assertEqual("home_status" in names, client and server)
+            self.assertNotIn("Synthetic sensitive label", str(request))
+            if client and server:
+                p.done([call("home_status", "a", {"topic": "occupancy"})])
+                p.done(
+                    [
+                        call(
+                            "home_control",
+                            "b",
+                            {
+                                "steps": [
+                                    {"kind": "fan", "room": "here", "action": "on"}
+                                ]
+                            },
+                        )
+                    ]
+                )
+            p.delta()
+            p.done()
+            self.assertEqual(await self.read(reply.text), test_live.PCM)
+            await asyncio.wait_for(worker, 2)
+            self.assertEqual(fake.await_count, 2 if i == 2 else 0)
+            p.answer.clear()
+            self.assertNotIn("Synthetic sensitive label", self.log.getvalue())
+
     async def test_plaintext_downgrade_denied(self):
         self.enable()
         async with self.client() as c:

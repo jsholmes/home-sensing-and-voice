@@ -2,6 +2,10 @@
 
 Run voice and sensing as separate processes on a local Unix host. Begin with one host per site and independent configurations. Check the actual OS, CPU architecture, accelerator support, available memory, storage and USB proximity before picking containers. Benchmark speech while processing video. If transcription latency spikes, bound the video queue and drop stale frames before adding compute.
 
+## Paired voice and Home Assistant
+
+The opt-in [household extension](../apps/voice/NATIVE_ASSIST.md) separates the voice session from local authority. The bridge sends typed, bounded requests over a turn-specific authenticated channel. The adapter queries current HA state, resolves every target, selects native Assist intents or fixed services and checks the result. A separate administrator form handles consequential actions. Sensor history can inform a response without creating ongoing triggers or a second microphone subscription. Keep diary inferences and speaker hypotheses outside the permission decision.
+
 ## Implementation languages
 
 - **Python** for both independently runnable applications. Use uv, strict type checking, Pydantic, asyncio, FastAPI and pytest. Native OpenCV/FFmpeg/model runtimes handle heavy computation.

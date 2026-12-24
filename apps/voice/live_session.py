@@ -12,11 +12,13 @@ from typing import Any
 from websockets.protocol import State
 
 if __package__:
+    from . import home_tools
     from .facts import _unique_keys, function_outputs, lookup_fact, spoken_clock
     from .live_tools import RULES, Tools
     from .realtime import session
     from .turn import Wire, receive, send
 else:
+    import home_tools
     from facts import _unique_keys, function_outputs, lookup_fact, spoken_clock
     from live_tools import RULES, Tools
     from realtime import session
@@ -232,7 +234,9 @@ async def tool_outputs(rooms, calls, tools, approved, seen):
         seen.add(tag)
         payload = call.get("arguments")
         args = None
-        if isinstance(payload, str) and len(payload) <= 512:
+        if isinstance(payload, str) and len(payload) <= (
+            2048 if call.get("name") == "home_control" else 512
+        ):
             try:
                 args = json.loads(payload, object_pairs_hook=_unique_keys)
             except ValueError:
@@ -247,12 +251,7 @@ async def tool_outputs(rooms, calls, tools, approved, seen):
                 for k in ("status", "value", "units")
                 if fact.get(k) is not None
             }
-        elif (
-            name == "music"
-            and len(parsed) > 1
-            and isinstance(args, dict)
-            and args.get("action") not in ("status", "stations")
-        ):
+        elif len(parsed) > 1 and home_tools.writes(name, args):
             data = {"status": "one_command_at_a_time"}
         elif tools:
             data = await tools.invoke(name, args)
@@ -278,7 +277,10 @@ async def generate(
     instructions = instructions_for(rooms, approved)
     request = {"instructions": instructions}
     if tools:
-        request["instructions"] = instructions.replace(READ_ONLY, RULES)
+        native = getattr(tools, "native", False) is True
+        request["instructions"] = instructions.replace(
+            READ_ONLY, home_tools.RULES if native else RULES
+        )
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
         request["tool_choice"] = "auto"
     elif approved:
@@ -287,7 +289,7 @@ async def generate(
     await send(ws, "response.create", response=request)
     mark("submitted")
     looked_up = 0
-    rounds = 2 if tools else (0 if approved else 1)
+    rounds = (3 if native else 2) if tools else (0 if approved else 1)
     seen = set()
     calling = False
     count = 0
