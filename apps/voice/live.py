@@ -152,6 +152,15 @@ class LiveBridge(Bridge):
         self.voice_gain_db = checked_gain(cfg.get("voice_gain_db", 0))
         self.approved = context_rooms(cfg)
         self.tls = server_context(cfg["paired_tls"]) if cfg.get("paired_tls") else None
+        self.assessor = None
+        if cfg.get("assessment_model"):
+            if not self.journal or not self.tls:
+                raise ValueError("Assessment requires paired TLS and a private journal")
+            if __package__:
+                from .turn_assessment import Assessor
+            else:
+                from turn_assessment import Assessor
+            self.assessor = Assessor(key, cfg["assessment_model"])
         self.catalog = (
             Catalog(key, cfg["catalog_model"]) if cfg.get("catalog_model") else None
         )
@@ -385,6 +394,17 @@ class LiveBridge(Bridge):
             self.finish(turn, "input_aborted")
             raise
 
+    async def finish_text(self, trace, pcm, finished, prior, capabilities):
+        """Finish the paired transcript without delaying playback or a new turn."""
+        if pcm:
+            await complete_input(trace, self.provider.key, pcm)
+        if self.assessor and capabilities:
+            await finished.wait()
+            if not trace.user_ready.is_set():
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(trace.user_ready.wait(), 5)
+            await self.assessor.assess(trace, prior, capabilities)
+
     async def pair(self, request: Transcript, writer, reader=None):
         turn = self.current
         if (
@@ -413,9 +433,17 @@ class LiveBridge(Bridge):
             )
             if turn.rolling and "followup" in turn.times:
                 turn.trace.data["followup_decision"] = "pending"
-            if turn.backup and not turn.failure:
+            capabilities = None
+            prior = None
+            if self.assessor and turn.tools and not turn.failure:
+                capabilities = self.assessor.capabilities(turn.tools)
+                if turn.trace.data["followup"] and len(self.dialog.recent) > 1:
+                    prior = self.dialog.recent[-2]
+            if (turn.backup or capabilities) and not turn.failure:
                 job = asyncio.create_task(
-                    complete_input(turn.trace, self.provider.key, turn.backup)
+                    self.finish_text(
+                        turn.trace, turn.backup, turn.finished, prior, capabilities
+                    )
                 )
                 turn.backup = bytearray()
                 self.jobs.add(job)

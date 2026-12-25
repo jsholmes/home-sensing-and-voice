@@ -42,6 +42,32 @@ TOPICS = {
     "motion",
     "occupancy",
 }
+OPPORTUNITIES = (
+    "unsupported_claim",
+    "missed_capability",
+    "tool_failure",
+    "missing_feature",
+)
+CHOICES = {
+    "verdict": (*OPPORTUNITIES, "fulfilled", "appropriate_limit", "uncertain"),
+    "capability": (
+        "weather",
+        "lighting",
+        "climate",
+        "music",
+        "time",
+        "timer",
+        "shopping",
+        "intercom",
+        "house",
+        "history",
+        "knowledge",
+        "conversation",
+        "other",
+    ),
+    "confidence": ("high", "medium", "low"),
+}
+NOTES = ("evidence", "expected", "test")
 ISSUES = {
     "unknown_room",
     "ambiguous_room",
@@ -103,6 +129,43 @@ def private_json(path: Path):
 
 def label(value, permitted):
     return value if isinstance(value, str) and value in permitted else "other"
+
+
+def validate_assessment(value):
+    """Only fixed choices may reach the index. Notes remain private case data."""
+    if (
+        not isinstance(value, dict)
+        or set(value) != set(CHOICES) | set(NOTES)
+        or any(value[k] not in allowed for k, allowed in CHOICES.items())
+        or any(not isinstance(value[k], str) or len(value[k]) > 480 for k in NOTES)
+        or not value["evidence"].strip()
+        or (
+            value["verdict"] in OPPORTUNITIES
+            and not all(value[k].strip() for k in NOTES)
+        )
+    ):
+        raise ValueError("Invalid assessment")
+    return {**value, **{k: scrub(" ".join(value[k].split())) for k in NOTES}}
+
+
+def assessment(d):
+    a = d.get("assessment")
+    if a is None:
+        return {"state": "not_assessed"}
+    if isinstance(a, dict):
+        if a.get("state") in (
+            "pending",
+            "insufficient_input",
+            "unavailable",
+            "excluded",
+        ):
+            return {"state": a["state"]}
+        if a.get("state") == "complete":
+            try:
+                return {"state": "complete", **validate_assessment(a.get("finding"))}
+            except ValueError:
+                pass
+    return {"state": "unavailable"}
 
 
 def call_summary(call):
@@ -193,14 +256,21 @@ def project(d, ts, uid):
     if not isinstance(user["text"], str):
         raise TypeError("Invalid speech")
     calls = [call_summary(c) for c in d["calls"]]
+    result = assessment(d)
     index = {
         "case": uid,
         "started": datetime.fromtimestamp(ts, UTC).isoformat(timespec="seconds"),
         "outcome": label(d["outcome"], OUTCOMES),
         "signals": classify(d, calls),
+        "assessment": {k: v for k, v in result.items() if k not in NOTES},
     }
+    if result.get("verdict") in OPPORTUNITIES:
+        index["signals"].append("assessment." + result["verdict"])
+    elif result["state"] == "unavailable":
+        index["signals"].append("assessment.unavailable")
     return {
         "index": index,
+        "notes": {k: result[k] for k in NOTES if k in result},
         "ts": ts,
         "session": d["session"],
         "seq": d["sequence"],
@@ -250,6 +320,33 @@ def context(rows, case):
     raise ValueError("Case expired or unavailable")
 
 
+def opportunities(rows):
+    """Group leads by type and capability. Count turns, never inferred incidents."""
+    groups = {}
+    for row in rows:
+        index = row["index"]
+        a = index["assessment"]
+        if a.get("verdict") not in OPPORTUNITIES or a["confidence"] == "low":
+            continue
+        group = groups.setdefault(
+            (a["verdict"], a["capability"]),
+            {
+                "verdict": a["verdict"],
+                "capability": a["capability"],
+                "turns": 0,
+                "high": 0,
+            },
+        )
+        group["turns"] += 1
+        if a["confidence"] == "high" or not group["high"]:
+            group["case"] = index["case"]
+        group["high"] += int(a["confidence"] == "high")
+    return sorted(
+        groups.values(),
+        key=lambda g: (-g["high"], -g["turns"], OPPORTUNITIES.index(g["verdict"])),
+    )
+
+
 def review(folder, *, hours=24, include_clean=False, case=None):
     if not 1 <= hours <= TTL // 3600:
         raise ValueError("Invalid time window")
@@ -290,6 +387,8 @@ def review(folder, *, hours=24, include_clean=False, case=None):
         "ignored": ignored,
         "pending": pending,
         "skipped": skipped,
+        "coverage": dict(Counter(r["index"]["assessment"]["state"] for r in rows)),
+        "opportunities": opportunities(rows),
         "signals": dict(Counter(s for row in flagged for s in row["index"]["signals"])),
         "cases": [row["index"] for row in (rows if include_clean else flagged)],
     }

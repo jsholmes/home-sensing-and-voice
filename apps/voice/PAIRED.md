@@ -66,6 +66,8 @@ For a satellite that starts a playback deadline upon receiving its reply referen
 
 The [private debugging guide](DIAGNOSTICS.md) covers optional text recovery after a socket change, asynchronous transcription, tool logs and deletion. Include `diagnostics.py` in the release alongside the other bridge modules even when logging is disabled.
 
+For [proactive turn assessment](REVIEW.md), also include `turn_assessment.py` and `review_turns.py`. It requires explicit configuration, a private text journal and the authenticated paired channel.
+
 ## Read the timings
 
 Enable `stage_timings` for a private trial. Each JSON line uses the bridge's monotonic clock relative to the end of received input. Negative values are expected. Compare with the [reference timing definitions](STREAMING.md#finding-the-slow-stage-on-the-stock-path).

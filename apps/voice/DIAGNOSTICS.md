@@ -19,7 +19,7 @@ Configure the [paired bridge](PAIRED.md) privately. Include `diagnostics.py` wit
 
 ## Inspect a turn privately
 
-Start with the [local case index and agent review instructions](REVIEW.md). With native tools and storage enabled, a spoken request to flag a mistake can mark the current turn for that review. The marker carries no free text and expires with the original record. A missing or late save can leave its status uncertain.
+Start with the [local case index and agent review instructions](REVIEW.md). Optional turn assessment checks addressed exchanges with a separate tool-free text model. It can find missed opportunities even when the speaker says nothing further. With native tools and storage enabled, a speaker can also mark a mistake. Both the finding and marker expire with the original record.
 
 ```sh
 python3.12 apps/voice/diagnostics.py /absolute/owner-only/path/outside-git --last 6
