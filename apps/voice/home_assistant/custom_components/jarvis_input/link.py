@@ -10,6 +10,39 @@ from urllib.parse import urlsplit
 from wyoming.event import Event, async_read_event, async_write_event
 
 
+def station_targets(policy: dict) -> dict[str, str]:
+    """Only an operator may mark a public stream for Sonos radio transport."""
+    stations = policy.get("stations", {})
+    radio = policy.get("sonos_radio_stations", [])
+    if (
+        not isinstance(stations, dict)
+        or not isinstance(radio, list)
+        or any(not isinstance(name, str) or name not in stations for name in radio)
+    ):
+        raise ValueError("invalid Sonos radio list")
+    targets = {}
+    for name, uri in stations.items():
+        if not isinstance(uri, str) or not uri:
+            raise ValueError("invalid station")
+        parts = urlsplit(uri)
+        if (
+            parts.scheme != "https"
+            or not parts.hostname
+            or parts.username is not None
+            or parts.password is not None
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError("invalid station")
+        # Match SoCo's force_radio conversion without retrying a failed play.
+        targets[name] = (
+            parts._replace(scheme="x-rincon-mp3radio").geturl()
+            if name in radio
+            else uri
+        )
+    return targets
+
+
 def load_policy(folder: Path, pair: dict):
     if not folder.exists():
         return None
@@ -33,17 +66,7 @@ def load_policy(folder: Path, pair: dict):
             or not label
         ):
             raise ValueError("invalid player")
-    for uri in policy.get("stations", {}).values():
-        parts = urlsplit(uri)
-        if (
-            parts.scheme != "https"
-            or not parts.hostname
-            or parts.username
-            or parts.password
-            or parts.query
-            or parts.fragment
-        ):
-            raise ValueError("invalid station")
+    policy["stations"] = station_targets(policy)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
     ctx.load_verify_locations(cafile=str(folder / "bridge.pem"))

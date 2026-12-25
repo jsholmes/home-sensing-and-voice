@@ -145,6 +145,11 @@ class PairedInput(stt.SpeechToTextEntity):
                     connected = False
                     async for frame in audio:
                         if not connected:
+                            # A delayed music start may coincide with local VAD.
+                            if depth and previous.suppress_listening:
+                                return stt.SpeechResult(
+                                    "", stt.SpeechResultState.SUCCESS
+                                )
                             await channel.open(cfg, self.tls)
                             await channel.write(
                                 Transcribe(language="en", context=ctx).event()

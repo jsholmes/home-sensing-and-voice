@@ -100,6 +100,10 @@ def light_status(rows, room, here):
     }
 
 
+class UnsupportedMedia(Exception):
+    """The renderer explicitly refused the media format."""
+
+
 class Household:
     """Fresh per verified turn. No generic service, entity, volume or URL parameter."""
 
@@ -122,7 +126,23 @@ class Household:
         self.fallback = fallback
         self.allow_playback = allow_playback
         self.sent = False
-        self.suppress_listening = False
+        self._play_target = None
+        self._playing_or_pending = False
+
+    @property
+    def suppress_listening(self):
+        """Check late starts both when arming and before accepting more speech."""
+        if self._play_target is None:
+            return False
+        if self._playing_or_pending:
+            return True
+        entry = self.players().get(self._play_target)
+        player = entry[1] if entry else None
+        return (
+            player is None
+            or player.state not in {"idle", "paused", "off", "standby", "stopped"}
+            or player.attributes.get("group_members") != [self._play_target]
+        )
 
     async def call(self, name, args):
         if not isinstance(args, dict) or any(
@@ -228,8 +248,18 @@ class Household:
                 return {"status": "empty"}
             service = TRANSPORT[action]
         self.sent = True
-        self.suppress_listening = action not in {"pause", "stop"}
-        observed = await self.act(eid, service, data)
+        if action not in {"pause", "stop"}:
+            self._play_target = eid
+        self._playing_or_pending = True
+        observed = False
+        try:
+            observed = await self.act(eid, service, data)
+        except UnsupportedMedia:
+            return {"status": "failed", "room": zone, "reason": "unsupported_format"}
+        finally:
+            # Do not latch a failed or timed-out write as successful playback.
+            # Keep the one-write guard even on a definitive refusal.
+            self._playing_or_pending = observed is True
         result = {
             "status": "ok" if observed is True else "sent",
             "action": action,

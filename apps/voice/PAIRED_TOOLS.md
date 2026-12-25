@@ -43,11 +43,20 @@ For the client certificate, use the same recipe on the adapter host with `voice-
   "playback": false,
   "players": {"media_player.fixture_a": "Fixture A"},
   "stations": {"Fixture radio": "https://example.org/audio"},
+  "sonos_radio_stations": ["Fixture radio"],
   "fallback": "Fixture radio"
 }
 ```
 
 4. Use matching source revisions on both sides. Verify the paired gate against the installed Core before replacing any files. This version depends on the Assist run registry, device audio capture, per-run debug events, native continuation flag and the installed Lutron and Sonos state formats. Test the configuration before an authorized reload. Start only the selected bridge. Check the previous default, local fallback, exposed entities, automations and the single satellite afterward.
+
+## Station playback and follow-ups
+
+Some Sonos players reject an extensionless stream with UPnP error 714. For public radio stations only, list their exact configured names under `sonos_radio_stations`. The adapter validates the original HTTPS addresses and uses the [SoCo radio URI format](https://soco.readthedocs.io/en/latest/api/soco.core.html#soco.core.SoCo.play_uri) for these names. Sonos handles the stream connection. Do not rely on the radio transport to guarantee HTTPS. Keep credentials, private endpoints and tokenized URLs out of the list. All other links keep their original format. Remove the list to undo the conversion.
+
+Playback is requested once. When starting a stream the adapter checks for playback for up to 3.5 seconds including dispatch. It returns as soon as the requested change is observed. Error 714 reports an unsupported format. Other service errors can leave playback unconfirmed. A quiet, standalone target allows the usual follow-up after a rejection or an unconfirmed start. Active playback, buffering, a pending request or an unknown player blocks that capture. The adapter checks again at the start of the next turn and when speech is detected so a late music start can still prevent upload.
+
+Run `make test` and use `check_assist_core.py` in a temporary copy on the target Core build. It simulates rejection, a follow-up, delayed playback and a successful start without contacting any speaker. For an authorized physical check, use an idle standalone player with a known volume and empty source. Confirm the resulting state and restoration. Restore the previous component and private policy together to roll back, check the configuration and restart Core when idle.
 
 ## Optional voice and continuing conversation
 

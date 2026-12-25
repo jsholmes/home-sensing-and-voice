@@ -1,5 +1,6 @@
 """Pure policy fixtures. No HA import, speakers, sensor values or credentials."""
 
+import asyncio
 import sys
 import unittest
 from pathlib import Path
@@ -120,6 +121,7 @@ class PolicyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_pause_resume_fallback_and_volume(self):
         self.speakers = snapshot(state="paused")
+        self.action.return_value = True
         result = await self.api.call("music", {"action": "play"})
         self.action.assert_awaited_once_with("media_player.example", "media_play", {})
         self.assertEqual(result["action"], "resume")
@@ -151,6 +153,49 @@ class PolicyTests(unittest.IsolatedAsyncioTestCase):
                 "media_content_type": "music",
             },
         )
+
+    async def test_rejected_playback_allows_followup_without_retry(self):
+        self.speakers = snapshot(state="paused")
+        self.action.side_effect = RuntimeError("synthetic rejection")
+        with self.assertRaises(RuntimeError):
+            await self.api.call("music", {"action": "resume"})
+        self.assertFalse(self.api.suppress_listening)
+        result = await self.api.call("music", {"action": "resume"})
+        self.assertEqual(result["status"], "already_sent")
+        self.action.assert_awaited_once()
+
+    async def test_quiet_after_dispatch_can_follow_up_until_music_starts(self):
+        self.speakers = snapshot(state="paused")
+        self.action.return_value = False
+        result = await self.api.call("music", {"action": "play"})
+        self.assertEqual(result["status"], "sent")
+        self.assertFalse(self.api.suppress_listening)
+        for state in ("buffering", "playing", "unavailable", "unknown"):
+            self.speakers = snapshot(state=state)
+            self.assertTrue(self.api.suppress_listening, state)
+        self.speakers = {}
+        self.assertTrue(self.api.suppress_listening)
+        self.action.assert_awaited_once()
+
+    async def test_playback_cancellation_does_not_latch_a_quiet_speaker(self):
+        self.action.side_effect = asyncio.CancelledError
+        self.speakers = snapshot(state="paused")
+        with self.assertRaises(asyncio.CancelledError):
+            await self.api.call("music", {"action": "play"})
+        self.assertFalse(self.api.suppress_listening)
+        self.speakers = snapshot(state="playing")
+        self.assertTrue(self.api.suppress_listening)
+
+    async def test_listening_blocked_while_request_pending_and_after_success(self):
+        self.speakers = snapshot(state="paused")
+
+        async def dispatch(*_):
+            self.assertTrue(self.api.suppress_listening)
+            return True
+
+        self.action.side_effect = dispatch
+        await self.api.call("music", {"action": "resume"})
+        self.assertTrue(self.api.suppress_listening)
 
     async def test_no_raw_stream_and_no_queue_clear(self):
         for payload in (

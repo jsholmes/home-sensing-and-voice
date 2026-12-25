@@ -23,7 +23,7 @@ from music_catalog import select
 sys.path.insert(
     0, str(Path(__file__).parent / "home_assistant/custom_components/jarvis_input")
 )
-from link import Channel, load_policy
+from link import Channel, load_policy, station_targets
 
 
 def cert(folder, role):
@@ -69,6 +69,34 @@ def call(name="light_status", tag="one", args=None):
 
 
 class Validation(unittest.IsolatedAsyncioTestCase):
+    def test_station_radio_transport_requires_explicit_opt_in(self):
+        stream = "https://radio.example.org:8080/channel"
+        sources = {"Jazz": stream, "Other": "https://example.org/clip.mp3"}
+        policy = {"stations": sources}
+        self.assertEqual(station_targets(policy), sources)
+        targets = station_targets({**policy, "sonos_radio_stations": ["Jazz"]})
+        self.assertEqual(
+            targets["Jazz"], "x-rincon-mp3radio://radio.example.org:8080/channel"
+        )
+        self.assertEqual(targets["Other"], sources["Other"])
+        self.assertEqual(sources["Jazz"], stream)
+        for invalid in ("Jazz", [""], ["Unknown"], [None], True):
+            with self.assertRaises(ValueError):
+                station_targets({**policy, "sonos_radio_stations": invalid})
+
+    def test_radio_transport_never_takes_unvalidated_addresses(self):
+        for url in (
+            "x-rincon-mp3radio://example.org/injected",
+            "http://example.org/plain",
+            "https://example.org/audio?private=1",
+            "https://example.org/audio#fragment",
+            "https://listener@example.org/audio",
+            "https:///missing",
+            None,
+        ):
+            with self.assertRaises(ValueError):
+                station_targets({"stations": {"A": url}, "sonos_radio_stations": ["A"]})
+
     def test_source_match(self):
         item = "track/" + "a" * 22
         base = "https://open.spotify.com/"

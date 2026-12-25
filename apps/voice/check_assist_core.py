@@ -29,6 +29,7 @@ from homeassistant.components.todo import intent as todo_intent
 from homeassistant.components.todo import llm as todo_tools
 from homeassistant.config_entries import ConfigEntries
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     area_registry,
     device_registry,
@@ -48,6 +49,8 @@ from jarvis_input import (  # noqa: E402
     home_actions,
     home_assist,
     home_runtime,
+    link,
+    site_tools,
     stt,
 )
 
@@ -325,7 +328,7 @@ async def verify_continuation(hass):
         def close(self):
             pass
 
-    async def capture(voice=True):
+    async def capture(voice=True, late_start=None):
         count = 0
         debug.events.clear()
 
@@ -335,6 +338,8 @@ async def verify_continuation(hass):
                 frame = bytes(640)
                 count += 1
                 if voice and count == 3:
+                    if late_start:
+                        late_start()
                     debug.events.append(ns(type="stt-vad-start"))
                 runtime.device_audio_queues["fixture"].queue.put_nowait(frame)
                 yield frame
@@ -346,7 +351,7 @@ async def verify_continuation(hass):
         jobs.clear()
         assert result.result == stt.stt.SpeechResultState.SUCCESS
         assert not runtime.device_audio_queues
-        assert result.text == (ref if voice else "")
+        assert result.text == (ref if voice and not late_start else "")
         assert entity.pending is None
         return count
 
@@ -362,10 +367,82 @@ async def verify_continuation(hass):
         # Four seconds of 16 kHz mono, 16 bit audio. No outbound turn.
         assert await capture(False) == 200
         assert len(sent) == 5
-        await capture()
-        assert sent[-1] == 0 and not arms[-2]()
-        entity.current.suppress_listening = True
-        assert not arms[-1]() and entity.pending is None
+        eid = "media_player.study"
+        policy.update(
+            playback=True,
+            players={eid: "Study"},
+            stations={"Mix": "https://radio.example.org/mix"},
+            fallback="Mix",
+            sonos_radio_stations=["Mix"],
+        )
+        policy["stations"] = link.station_targets(policy)
+        player = ns(
+            state="idle",
+            attributes={
+                "group_members": [eid],
+                "is_volume_muted": False,
+                "volume_level": 0.15,
+            },
+        )
+        rejected = HomeAssistantError(
+            translation_domain="sonos",
+            translation_key="upnp_call_failed",
+            translation_placeholders={"error_code": "714"},
+        )
+
+        def start_music():
+            player.state = "playing"
+            hass.states.async_set(eid, player.state, player.attributes)
+
+        async def play(*args, **kwargs):
+            # A radio stream may report paused for longer than a second.
+            player.state = "paused"
+            hass.states.async_set(eid, player.state, player.attributes)
+            asyncio.get_running_loop().call_later(2.4, start_music)
+
+        hass.states.async_set(eid, player.state, player.attributes)
+        with (
+            patch.object(
+                site_tools, "get_players", return_value={eid: ("Study", player)}
+            ),
+            patch.object(
+                type(hass.services), "async_call", AsyncMock(side_effect=rejected)
+            ) as service,
+        ):
+            await capture()
+            assert sent[-1] == 0 and not arms[-2]()
+            result = await entity.current.call("music", {"action": "play"})
+            assert result == {
+                "status": "failed",
+                "room": "Study",
+                "reason": "unsupported_format",
+            }
+            service.assert_awaited_once_with(
+                "media_player",
+                "play_media",
+                {
+                    "entity_id": eid,
+                    "media_content_type": "music",
+                    "media_content_id": "x-rincon-mp3radio://radio.example.org/mix",
+                },
+                blocking=True,
+            )
+            assert arms[-1]()
+            await capture()
+            assert sent[-1] == 1
+            result = await entity.current.call("music", {"action": "play"})
+            assert result["status"] == "failed" and arms[-1]()
+            count = len(sent)
+            await capture(late_start=start_music)
+            assert len(sent) == count
+            player.state = "idle"
+            hass.states.async_set(eid, player.state, player.attributes)
+            service.side_effect = play
+            await capture()
+            result = await entity.current.call("music", {"action": "play"})
+            assert result["status"] == "ok" and service.await_count == 3
+            assert not arms[-1]() and entity.pending is None
+            print("Sonos radio, rejected-play follow-up, late start and success passed")
     print(
         "Rolling STT, four seconds of local silence, new wake and music suppression passed"
     )
