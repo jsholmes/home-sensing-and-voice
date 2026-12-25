@@ -2,11 +2,12 @@
 
 import asyncio
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from .household import Household
+from .household import Household, UnsupportedMedia
 
 
 def get_lights(hass):
@@ -81,15 +82,33 @@ def tool_set(hass, policy, check):
     async def act(eid, service, data):
         check()
         before = hass.states.get(eid)
-        await hass.services.async_call(
-            "media_player", service, {"entity_id": eid, **data}, blocking=True
-        )
+        # A radio start can look paused for several seconds. Leave headroom
+        # for the reply inside the paired channel's four-second dispatch limit.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 3.5
+        try:
+            await hass.services.async_call(
+                "media_player", service, {"entity_id": eid, **data}, blocking=True
+            )
+        except HomeAssistantError as exc:
+            fields = exc.translation_placeholders or {}
+            if (
+                service == "play_media"
+                and exc.translation_domain == "sonos"
+                and str(fields.get("error_code")) == "714"
+            ):
+                raise UnsupportedMedia from exc
+            raise
         # Check the player state. Never retry a possibly successful service call.
-        for _ in range(10):
+        if service != "play_media":
+            deadline = min(deadline, loop.time() + 1.0)
+        while True:
             if observed(before, hass.states.get(eid), service):
                 return True
-            await asyncio.sleep(0.1)
-        return False
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return False
+            await asyncio.sleep(min(0.1, remaining))
 
     return Household(
         policy["room"],

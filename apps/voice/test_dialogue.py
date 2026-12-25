@@ -47,11 +47,13 @@ class Rolling(unittest.IsolatedAsyncioTestCase):
         self.bridge.cfg.update(rolling_followups=True, defer_playback=True)
         self.dispatch = AsyncMock(return_value={"status": "ok"})
 
-    async def request(self, depth, decision=None, arm=True, tool=False):
+    async def request(self, depth, decision=None, arm=True, tool=None):
         ch = paired.Channel()
         await ch.open(self.cfg, self.tls)
         self.addCleanup(ch.close)
         ctx = dict(test_live.CTX, depth=depth, can_listen=True, rolling_followups=True)
+        if tool == "play":
+            ctx["playback"] = True
         for item in (
             Transcribe(context=ctx),
             AudioStart(16000, 2, 1),
@@ -62,7 +64,7 @@ class Rolling(unittest.IsolatedAsyncioTestCase):
         receipt = Transcript.from_event(await ch.read())
         self.assertIs(receipt.context.get("rolling_followups"), True)
         self.assertFalse(receipt.context["listen_again"])
-        pending = Mock(return_value=arm)
+        pending = Mock(side_effect=arm) if callable(arm) else Mock(return_value=arm)
         worker = asyncio.create_task(ch.serve(receipt.text, self.dispatch, pending))
         async with self.client() as c:
             await c.write_event(Transcript(receipt.text, context=test_live.CTX).event())
@@ -78,7 +80,7 @@ class Rolling(unittest.IsolatedAsyncioTestCase):
                 peer.queue.put_nowait(verdict(decision))
             if not depth or decision == "KEEP":
                 if tool:
-                    peer.done([paired.call("music", args={"action": "status"})])
+                    peer.done([paired.call("music", args={"action": tool})])
                 peer.delta()
                 peer.done()
             reply = Handled.from_event(await c.read_event())
@@ -91,7 +93,9 @@ class Rolling(unittest.IsolatedAsyncioTestCase):
     async def test_rearm_after_third_answer_and_stop_on_side_talk(self):
         self.begin()
         for depth in [0, 1, 2, 2, 2]:
-            reply, pending = await self.request(depth, "KEEP", tool=depth == 1)
+            reply, pending = await self.request(
+                depth, "KEEP", tool="status" if depth == 1 else None
+            )
             self.assertTrue(reply.continue_conversation)
             pending.assert_called_once_with()
         self.assertEqual(len(self.peers), 1)
@@ -104,6 +108,36 @@ class Rolling(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.bridge.provider.socket)
         self.dispatch.assert_awaited_once()
         self.assertIn("ignored_followup", self.log.getvalue())
+
+    async def test_rejected_music_and_successful_followup_over_paired_link(self):
+        from household import Household, UnsupportedMedia
+
+        from test_household import snapshot
+
+        self.begin()
+        act = AsyncMock(side_effect=[UnsupportedMedia(), True])
+        for depth in (0, 1):
+            api = Household(
+                "Zone A",
+                list,
+                snapshot,
+                act,
+                stations={"Mix": "x-rincon-mp3radio://example.org/mix"},
+                fallback="Mix",
+                allow_playback=True,
+            )
+            self.dispatch = AsyncMock(side_effect=api.call)
+            reply, pending = await self.request(
+                depth,
+                "KEEP",
+                arm=lambda turn=api: not turn.suppress_listening,
+                tool="play",
+            )
+            self.dispatch.assert_awaited_once_with("music", {"action": "play"})
+            pending.assert_called_once_with()
+            self.assertIs(reply.continue_conversation, depth == 0)
+            self.assertEqual(act.await_count, depth + 1)
+        self.assertEqual(len(self.peers), 1)
 
     async def test_suppress_when_music_or_last_turn_of_budget(self):
         self.begin()
