@@ -448,7 +448,22 @@ def select(points, args, here, aliases):
     options = [p for p in points if p.kind in scopes.get(topic, {topic})]
     if not options:
         raise Refusal("unavailable")
-    items = in_room(options, room, here, aliases)
+    try:
+        items = in_room(options, room, here, aliases)
+    except Refusal as exc:
+        # A local weather station often belongs to the site, with no HA area.
+        # Preserve exact room matches and never redirect a named destination.
+        if (
+            topic != "weather"
+            or exc.data["status"] != "unknown_room"
+            or normalize(room) not in HERE | {"home", "outside", "outdoors"}
+        ):
+            raise
+        items = [p for p in options if not p.room and p.allowed]
+        if not items:
+            raise
+        if len(items) > 1 and not name:
+            raise Refusal("ambiguous", choices=sorted(p.name for p in items)[:14])
     if name:
         items = by_name(items, name)
     return items
@@ -564,7 +579,7 @@ def inspect_house(points, args, here, aliases):
         )
         for p in items[start : start + size]
     ]
-    if items and not broad:
+    if items and not broad and (topic != "weather" or items[0].room):
         summary["room"] = items[0].room
     if start + size < len(items):
         summary["more_page"] = page + 1

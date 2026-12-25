@@ -80,6 +80,83 @@ class BoundaryTests(unittest.TestCase):
     def make(self, *steps):
         return plan(self.points, list(steps), "Fixture A", {})
 
+    def test_local_weather_uses_unassigned_station(self):
+        station = as_point(
+            eid="weather.fixture",
+            platform="fixture",
+            room="",
+            name="Station",
+            friendly="Station",
+            device_class=None,
+            state="rainy",
+            attributes={"temperature": 14, "temperature_unit": "°C", "secret": "x"},
+            house=True,
+        )
+        for room in ("here", "Home", "outside", "this room", "the house"):
+            with self.subTest(room=room):
+                result = inspect_house(
+                    [station], {"topic": "weather", "room": room}, "Fixture A", {}
+                )
+                self.assertEqual(result["status"], "ok")
+                self.assertNotIn("room", result)
+                self.assertEqual(
+                    result["devices"],
+                    [
+                        {
+                            "name": "Station",
+                            "state": "rainy",
+                            "temperature": 14,
+                            "temperature_unit": "°C",
+                        }
+                    ],
+                )
+
+    def test_site_weather_fallback_respects_scope(self):
+        def read(points, **kw):
+            return inspect_house(
+                points, {"topic": "weather", "room": "here", **kw}, "Fixture A", {}
+            )
+
+        def station(name, room="", state="windy", **attrs):
+            return device("weather", name, room, kind="weather", state=state, **attrs)
+
+        site, other = station("Main"), station("Remote", "Fixture B")
+        self.assertEqual(read([site, other])["total"], 1)
+        nearby = station("Nearby", "Fixture A")
+        self.assertEqual(read([site, nearby])["devices"][0]["name"], "Nearby")
+        for points, request, reason in (
+            ([site], {"room": "Elsewhere"}, "unknown_room"),
+            ([site], {"room": "Fixture A"}, "unknown_room"),
+            ([other], {}, "unknown_room"),
+            ([site], {"room": None}, "invalid"),
+            ([site], {"name": "Missing"}, "not_found"),
+            ([site, station("Second")], {}, "ambiguous"),
+            ([station("Archive", history_only=True)], {}, "not_configured"),
+            ([device("light", "Bulb", "")], {"topic": "light"}, "unknown_room"),
+        ):
+            with (
+                self.subTest(reason=reason, request=request),
+                self.assertRaisesRegex(Refusal, reason),
+            ):
+                read(points, **request)
+        named = read([site, station("Second")], name="Second")
+        self.assertEqual(named["devices"][0]["name"], "Second")
+        private = Point(
+            "weather.hidden",
+            "weather",
+            "",
+            "Hidden",
+            "sunny",
+            {},
+            "fixture",
+            False,
+            allowed=False,
+        )
+        with self.assertRaisesRegex(Refusal, "unknown_room"):
+            read([private])
+        offline = read([station("Old", state="unavailable", temperature=22)])
+        self.assertNotIn("temperature", offline["devices"][0])
+
     def test_isolated_targets(self):
         steps = self.make(
             dict(kind="light", action="set", value=42),
