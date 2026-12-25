@@ -76,6 +76,11 @@ class AssessmentTests(unittest.IsolatedAsyncioTestCase):
             await self.assessor.assess(r, None, self.caps)
             await self.assessor.assess(r, None, self.caps)
         fetch.assert_called_once()
+        request = r.data["review_request"]
+        self.assertEqual(request["current"], fetch.call_args.args[1]["current"])
+        self.assertNotIn("previous", request)
+        self.assertIsNone(request["previous_id"])
+        self.assertGreaterEqual(request["end_ms"], request["start_ms"])
         await self.journal.close()
         report = review(self.folder)
         self.assertEqual(report["coverage"], {"complete": 1})

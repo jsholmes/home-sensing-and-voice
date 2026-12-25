@@ -24,14 +24,14 @@ from wyoming.tts import (
 )
 
 if __package__:
-    from .diagnostics import Dialog, Journal, complete_input
+    from .diagnostics import Dialog, Journal, complete_input, timestamp
     from .live_session import ASR, RealtimeSession, context_rooms, generate, upload
     from .live_tools import Tools, server_context
     from .music_catalog import Catalog
     from .realtime import CUE, MODEL, Bridge, info
     from .voice_level import SpeechLevel, checked_gain
 else:
-    from diagnostics import Dialog, Journal, complete_input
+    from diagnostics import Dialog, Journal, complete_input, timestamp
     from live_session import ASR, RealtimeSession, context_rooms, generate, upload
     from live_tools import Tools, server_context
     from music_catalog import Catalog
@@ -75,6 +75,7 @@ class Turn:
         self.playable = asyncio.Event()
         self.trace = None
         self.backup = bytearray()
+        self.capture = None
 
     async def offer(self, audio: bytes):
         # Called serially with tool use on the same socket. Never arm while
@@ -103,6 +104,7 @@ class Turn:
             json.dumps(
                 dict(
                     type="bridge_timing",
+                    logged_at=timestamp(),
                     sequence=self.sequence,
                     result=result,
                     path="stream" if self.early else "paired_buffer",
@@ -123,8 +125,22 @@ class LiveBridge(Bridge):
             for i in ("device", "satellite", "ha")
         ):
             raise ValueError("Need one device, satellite and HA host")
+        record_audio = cfg.get("record_audio") is True
+        if (record_audio or cfg.get("transcript_archive")) and (
+            not cfg.get("paired_tls") or not cfg.get("transcript_dir")
+        ):
+            raise ValueError(
+                "Recording or permanent history requires paired TLS and a private journal"
+            )
         self.journal = (
-            Journal(cfg["transcript_dir"]) if cfg.get("transcript_dir") else None
+            Journal(
+                cfg["transcript_dir"],
+                hours=cfg.get("trace_hours", 24),
+                archive=cfg.get("transcript_archive"),
+                record_audio=record_audio,
+            )
+            if cfg.get("transcript_dir")
+            else None
         )
         recover = cfg.get("recover_context") is True
         idle = cfg.get("idle_seconds", 600)
@@ -200,6 +216,16 @@ class LiveBridge(Bridge):
             if "submitted" not in turn.times and not turn.trace.user_ready.is_set():
                 turn.trace.input("", "not_submitted")
             turn.trace.finish(result, turn.failure, turn.times, turn.reused)
+        if turn.capture is not None:
+            mic, reply = turn.capture
+            turn.capture = None
+            if turn.trace and turn.paired.is_set() and not turn.ignored:
+                job = asyncio.create_task(self.journal.audio(turn.trace, mic, reply))
+                self.jobs.add(job)
+                job.add_done_callback(self.jobs.discard)
+            else:
+                mic.clear()
+                reply.clear()
         turn.report(result)
 
     def expire_after(self, turn: Turn, reason: str) -> None:
@@ -307,6 +333,13 @@ class LiveBridge(Bridge):
         try:
             if secure:
                 ctx = transcribe.context
+                if (
+                    self.tls
+                    and self.journal
+                    and self.journal.record_audio
+                    and not turn.failure
+                ):
+                    turn.capture = (bytearray(), bytearray())
                 if depth:
                     turn.mark("followup")
                 turn.rolling = (
@@ -378,6 +411,8 @@ class LiveBridge(Bridge):
                         raise ValueError("bad audio")
                     if chunk.audio:
                         turn.mark("first_input")
+                        if turn.capture is not None:
+                            turn.capture[0].extend(chunk.audio)
                         if (
                             self.journal
                             and self.cfg.get("retry_transcription") is True
@@ -545,6 +580,8 @@ class LiveBridge(Bridge):
                     await async_write_event(
                         AudioChunk(24000, 2, 1, audio[i : i + 8192]).event(), writer
                     )
+                    if turn.capture is not None:
+                        turn.capture[1].extend(audio[i : i + 8192])
                     turn.mark("first_write")
                     sent = True
                 if final:
@@ -553,6 +590,8 @@ class LiveBridge(Bridge):
                 result = "interrupted"
             elif turn.failure or not sent:
                 await async_write_event(AudioChunk(24000, 2, 1, CUE).event(), writer)
+                if turn.capture is not None:
+                    turn.capture[1].extend(CUE)
                 result = "partial_with_cue" if sent else "cue_written"
             else:
                 result = "answer_written"

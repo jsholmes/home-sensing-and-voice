@@ -236,6 +236,16 @@ class Assessor:
             if prior and 0 <= record.wall - prior.wall <= 120:
                 previous = prior.data
             data = packet(d, previous, capabilities)
+            # Keep the visible evidence for this request. Link an earlier turn
+            # without duplicating its contents beyond its own retention window.
+            d["review_request"] = {
+                "model": MODEL,
+                "start_ms": record.ms(),
+                "available": data["available"],
+                "current": data["current"],
+                "previous_id": previous["id"] if "previous" in data else None,
+            }
+            record.save()
             async with asyncio.timeout(26), self.limit:
                 result = await asyncio.to_thread(infer, self.key, data)
             outcome = {"state": "complete", "finding": result}
@@ -252,5 +262,7 @@ class Assessor:
             # Never put provider details, text or exception messages in ordinary logs.
             outcome = {"state": "unavailable"}
         if not record.journal.closed and time.time() - record.wall < TTL:
+            if "review_request" in d:
+                d["review_request"]["end_ms"] = record.ms()
             d["assessment"] = outcome
             record.save()

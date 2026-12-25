@@ -347,14 +347,14 @@ def opportunities(rows):
     )
 
 
-def review(folder, *, hours=24, include_clean=False, case=None):
-    if not 1 <= hours <= TTL // 3600:
+def review(folder, *, hours=24, include_clean=False, case=None, retention=TTL // 3600):
+    if type(retention) is not int or not 1 <= hours <= retention <= 48:
         raise ValueError("Invalid time window")
     root = private_root(folder)
     rows = []
     now = time.time()
     ignored = pending = skipped = 0
-    for path in sorted(files(root)):
+    for path in sorted(files(root, hours=retention)):
         ts = int(FILENAME.fullmatch(path.name)[1]) / 1_000_000
         if not now - 3600 * hours < ts <= now:
             continue
@@ -401,10 +401,12 @@ def main():
         "--folder", type=Path, help="Existing absolute private transcript directory"
     )
     source.add_argument(
-        "--config", type=Path, help="Owner-only pilot JSON, reads only transcript_dir"
+        "--config",
+        type=Path,
+        help="Owner-only pilot JSON with journal location and retention",
     )
     parser.add_argument(
-        "--hours", type=int, default=24, help="Trailing whole hours, 1 to 24"
+        "--hours", type=int, help="Trailing whole hours, up to the configured retention"
     )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -418,11 +420,15 @@ def main():
     )
     args = parser.parse_args()
     try:
-        folder = (
-            private_json(args.config)["transcript_dir"] if args.config else args.folder
-        )
+        cfg = private_json(args.config) if args.config else {}
+        folder = cfg["transcript_dir"] if args.config else args.folder
+        retention = cfg.get("trace_hours", 24)
         result = review(
-            folder, hours=args.hours, include_clean=args.include_clean, case=args.case
+            folder,
+            hours=retention if args.hours is None else args.hours,
+            retention=retention,
+            include_clean=args.include_clean,
+            case=args.case,
         )
     except (OSError, ValueError, KeyError, TypeError, RecursionError):
         parser.error(

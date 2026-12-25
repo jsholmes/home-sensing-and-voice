@@ -347,7 +347,7 @@ async def upload(
 REVIEW = home_tools.tool(
     "flag_feedback",
     "Only when asked to flag a bad answer or learn from a mistake. Mark this "
-    "exchange in the existing 24-hour private journal for manual review. Call "
+    "exchange in the existing private journal for manual review. Call "
     "alone. Say 'Flagged for review' only on flagged. Never promise a fix.",
     home_tools.obj({}),
 )

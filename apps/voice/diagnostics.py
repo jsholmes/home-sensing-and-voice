@@ -1,4 +1,4 @@
-"""Opt-in private text records. Never serialize audio, auth or the session itself."""
+"""Private turn records. PCM, if enabled, is separate from text and tool traces."""
 
 import argparse
 import asyncio
@@ -8,6 +8,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import stat
 import tempfile
 import time
@@ -19,6 +20,7 @@ from pathlib import Path
 
 TTL = 24 * 3600
 FILENAME = re.compile(r"turn-(\d{16})-[a-f0-9]{16}\.json")
+WAV_NAME = re.compile(r"turn-(\d{16})-[a-f0-9]{16}-(?:in|out)\.wav")
 PRIVATE_KEY = re.compile(
     r"(?i)(^|[_-])(api[_-]?key|key|authorization|cookie|credentials?|secret|password|passcode|token|pin|private[_-]?key)([_-]|$)"
 )
@@ -120,11 +122,16 @@ async def complete_input(record, key, pcm):
         pcm.clear()
 
 
-def files(folder, *, sweep=False):
-    cutoff = int((time.time() - TTL) * 1_000_000)
+def files(folder, *, sweep=False, hours=24):
+    if type(hours) is not int or not 1 <= hours <= 48:
+        raise ValueError("Invalid trace retention")
+    cutoff = int((time.time() - hours * 3600) * 1_000_000)
     for path in folder.iterdir():
         match = FILENAME.fullmatch(path.name)
         if not match:
+            audio = WAV_NAME.fullmatch(path.name)
+            if sweep and audio and int(audio[1]) <= cutoff and not path.is_dir():
+                path.unlink(missing_ok=True)
             if (
                 sweep
                 and re.fullmatch(r"\.pending-[a-z0-9_]{8}", path.name)
@@ -133,7 +140,7 @@ def files(folder, *, sweep=False):
                 path.unlink(missing_ok=True)
             continue
         if int(match[1]) <= cutoff:
-            if sweep:
+            if sweep and not path.is_dir():
                 path.unlink(missing_ok=True)
             continue
         if not path.is_symlink() and path.is_file():
@@ -143,14 +150,59 @@ def files(folder, *, sweep=False):
 class Journal:
     """One atomic file per turn, including late ASR results. Bounded, coalesced I/O."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, *, hours=24, archive=None, record_audio=False):
         self.root = private_root(folder, create=True)
+        self.hours = hours
+        self.record_audio = record_audio is True
+        self.archive = None
         self.pending = {}
         self.receipts = {}
         self.worker = None
         self.timer = None
         self.closed = False
-        list(files(self.root, sweep=True))
+        recent = list(files(self.root, sweep=True, hours=hours))
+        if archive:
+            if __package__:
+                from .turn_storage import Archive
+                from .review_turns import private_json
+            else:
+                from turn_storage import Archive
+                from review_turns import private_json
+            if Path(archive) == self.root:
+                raise ValueError("Use separate storage for transcripts")
+            self.archive = Archive(archive)
+            for path in recent:
+                try:
+                    self.archive.save(path.name, private_json(path))
+                except (
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    AttributeError,
+                    KeyError,
+                    RecursionError,
+                ) as exc:
+                    print("private import skipped", type(exc).__name__, flush=True)
+
+    async def audio(self, trace, mic, reply):
+        try:
+            if not self.record_audio:
+                return
+            if __package__:
+                from .turn_storage import accepted, write_audio
+            else:
+                from turn_storage import accepted, write_audio
+            if accepted(trace.data) and trace.name.endswith(
+                "-" + trace.data["id"] + ".json"
+            ):
+                await asyncio.to_thread(
+                    write_audio, self.root, trace.name, mic, reply, self.hours
+                )
+        except (OSError, ValueError, TypeError, wave.Error) as exc:
+            trace.event("recording_failed", error=type(exc).__name__)
+        finally:
+            mic.clear()
+            reply.clear()
 
     def start(self):
         if not self.timer and not self.closed:
@@ -200,7 +252,13 @@ class Journal:
                 )
                 await asyncio.to_thread(self.write, key, raw)
                 saved = True
-            except (OSError, ValueError, TypeError, RecursionError) as exc:
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                RecursionError,
+                sqlite3.Error,
+            ) as exc:
                 print("private trace unavailable", type(exc).__name__, flush=True)
             finally:
                 if receipt is not None and not receipt.done():
@@ -209,10 +267,18 @@ class Journal:
     def write(self, name, text):
         folder = private_root(self.root)
         if name is None:
-            list(files(folder, sweep=True))
+            list(files(folder, sweep=True, hours=self.hours))
             return
-        if not FILENAME.fullmatch(name):
+        match = FILENAME.fullmatch(name)
+        if not match or int(match[1]) <= (time.time() - self.hours * 3600) * 1e6:
             raise ValueError("invalid trace path")
+        data = json.loads(text)
+        if data.get("followup_decision", "KEEP") != "KEEP" or data.get("outcome") in {
+            "ignored_followup",
+            "denied",
+        }:
+            data.update(user={"text": "", "state": "withheld"}, assistant=[], calls=[])
+            text = json.dumps(data, ensure_ascii=False, indent=2)
         fd, tmp = tempfile.mkstemp(dir=folder, prefix=".pending-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -220,6 +286,8 @@ class Journal:
             os.replace(tmp, folder / name)
         finally:
             Path(tmp).unlink(missing_ok=True)
+        if self.archive:
+            self.archive.save(name, data)
 
     async def close(self):
         self.closed = True
@@ -478,11 +546,12 @@ def main():
         description="Read the private local voice transcript."
     )
     parser.add_argument("folder")
+    parser.add_argument("--hours", type=int, choices=range(1, 49), default=24)
     parser.add_argument("--last", type=int, default=8)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     root = private_root(args.folder)
-    for path in sorted(files(root))[-max(1, args.last) :]:
+    for path in sorted(files(root, hours=args.hours))[-max(1, args.last) :]:
         try:
             d = json.loads(path.read_text())
         except FileNotFoundError:
