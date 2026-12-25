@@ -173,3 +173,72 @@ class ConsoleChecks(unittest.TestCase):
         )
         enabled[0] = False
         self.assertEqual(request("/api/index", **auth)[0], 403)
+
+    def test_private_proxy_rechecks_both_identity_and_device_on_every_request(self):
+        from tailnet_console import Gateway
+
+        host = "example.sample.ts.net"
+        owner = "owner@example.invalid"
+        gateway = Gateway({"host": host, "owner": owner})
+        server = make_server(self.desk, 0, verify=lambda *_: False)
+        server.gateway = gateway
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        auth = {
+            "X-Jarvis-Console": "1",
+            "Host": host + ":9443",
+            "Tailscale-User-Login": owner,
+            "X-Forwarded-Proto": "https",
+            "X-Forwarded-For": "100.64.2.3",
+        }
+        conn = http.client.HTTPConnection(*server.server_address, timeout=3)
+        self.addCleanup(conn.close)
+
+        def request(path, headers):
+            conn.request("GET", path, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read()
+            self.assertNotIn(owner.encode(), raw)
+            return resp.status
+
+        route = gateway.prefix + "/api/index"
+        with patch.object(
+            gateway, "trusted", side_effect=lambda ip: ip == "100.64.2.3"
+        ):
+            for changed in [
+                {"Tailscale-User-Login": "other@example.invalid"},
+                {"Tailscale-User-Login": ""},
+                {"X-Forwarded-For": "100.64.2.4"},
+                {"X-Forwarded-For": "100.64.2.3, 100.64.2.4"},
+                {"Host": host + ":10000"},
+                {"X-Forwarded-Proto": "http"},
+                {"Origin": "https://other.invalid"},
+            ]:
+                self.assertEqual(request(route, auth), 200)
+                self.assertEqual(request(route, {**auth, **changed}), 403)
+            self.assertEqual(request("/api/index", auth), 403)
+            self.assertEqual(request("/wrong/api/index", auth), 403)
+        self.assertEqual(request(route, auth), 403)
+
+    def test_only_untagged_devices_owned_by_the_pinned_user(self):
+        from tailnet_console import Gateway
+
+        g = Gateway({"host": "example.sample.ts.net", "owner": "owner@example.invalid"})
+        s = {
+            "Self": {
+                "UserID": 1,
+                "DNSName": "example.sample.ts.net.",
+                "TailscaleIPs": ["100.64.2.3"],
+            },
+            "User": {"1": {"LoginName": "owner@example.invalid"}},
+            "BackendState": "Running",
+            "Peer": {
+                "a": {"UserID": 1, "TailscaleIPs": ["100.64.2.4"]},
+                "b": {"UserID": 2, "TailscaleIPs": ["100.64.2.5"]},
+                "c": {"UserID": 1, "TailscaleIPs": ["100.64.2.6"], "Tags": ["other"]},
+            },
+        }
+        self.assertEqual(g.addresses(s), {"100.64.2.3", "100.64.2.4"})
+        s["User"]["1"]["LoginName"] = "other@example.invalid"
+        self.assertEqual(g.addresses(s), set())

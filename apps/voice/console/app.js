@@ -472,7 +472,7 @@ function renderTurn(t) {
   <div class="primary">
    <section class="exchange">
     <div class="section-title"><h2>${esc(hms(d.started))}</h2><span class="date-span">${esc(fmt(d.started, { weekday: "short", month: "short", day: "numeric", year: "numeric" }))}</span>
-      ${btn("copy-link", "link", "Copy link to turn on this Mac")}</div>
+      ${btn("copy-link", "link", "Copy private turn link")}</div>
     ${speech("Speaker", d.user.text, "in", t.audio.in, d.user.state !== "complete" ? pretty(d.user.state) : "")}
     ${callsHtml(d.calls)}
     ${speech("Jarvis", reply, "out", t.audio.out, d.assistant.some((a) => a.state === "partial") ? "Partial" : d.outcome && d.outcome !== "answer_written" ? label(d.outcome) : "")}
@@ -871,7 +871,7 @@ function system() {
  <p>Online means the local bridge is listening. Speaker delivery and model availability require a live turn.</p></section>
  <section><h3>${icon("lock", 16)} Storage & access</h3>
  ${facts([
-   ["Access", "Local Mac account"],
+   ["This connection", view.access === "tailnet" ? "Private Tailscale" : "Local Mac account"],
    ["History", s.permanent ? "Indefinite" : "Journal only"],
    ["Saved transcripts", view.archive_count],
    ["Recordings", s.record_audio ? s.hours + " hours" : "Off"],
@@ -1072,7 +1072,7 @@ document.addEventListener("click", async (e) => {
     case "copy-link":
       try {
         await navigator.clipboard.writeText(location.origin + "/#turn/" + state.selection);
-        tell("Local turn link copied.");
+        tell(state.index.access === "tailnet" ? "Private link copied." : "Link copied for this Mac.");
       } catch {
         tell("Copy the turn link from the address bar.");
         history.replaceState(null, "", "#turn/" + state.selection);

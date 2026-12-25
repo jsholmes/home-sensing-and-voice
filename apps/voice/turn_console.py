@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import sqlite3
 import subprocess
 import time
@@ -102,6 +103,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self, raw, mime, status=200):
         self.send_response(status)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
@@ -109,17 +112,23 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(raw)
 
     def allowed(self):
-        host = f"{LOCAL}:{self.server.server_port}"
-        if self.headers.get_all("Host") != [host]:
-            return False
-        if self.headers.get("Origin", "http://" + host) != "http://" + host:
-            return False
-        if any(
-            k.lower().startswith(
-                ("tailscale-", "x-forwarded-", "forwarded", "x-real-ip")
-            )
-            for k in self.headers
-        ):
+        gateway = getattr(self.server, "gateway", None)
+        if gateway:
+            if not gateway.accept(self.headers, self.path):
+                return False
+            self.path = self.path[len(gateway.prefix) :]
+            origin = "https://" + gateway.host
+        else:
+            host = f"{LOCAL}:{self.server.server_port}"
+            if self.headers.get_all("Host") != [host] or any(
+                k.lower().startswith(
+                    ("tailscale-", "x-forwarded-", "forwarded", "x-real-ip")
+                )
+                for k in self.headers
+            ):
+                return False
+            origin = "http://" + host
+        if self.headers.get_all("Origin", [origin]) != [origin]:
             return False
         if self.headers.get("Sec-Fetch-Site") not in (
             None,
@@ -133,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             "X-Jarvis-Console"
         ) != ["1"]:
             return False
+        if gateway:
+            return True
         if not getattr(self, "owner", False):
             self.owner = self.server.verify(
                 self.client_address, self.server.server_address
@@ -164,6 +175,9 @@ class Handler(BaseHTTPRequestHandler):
         desk = self.server.desk
         if self.path == "/api/index":
             result = desk.index()
+            result["access"] = (
+                "tailnet" if getattr(self.server, "gateway", None) else "local"
+            )
             result["online"] = bridge_online(desk)
             result["asof"] = time.time()
         elif self.path == "/api/logs":
@@ -199,8 +213,29 @@ def main():
     parser.add_argument("--port", type=int, default=18734)
     args = parser.parse_args()
     cfg = private_json(args.config)
+
+    def stop(*_):
+        raise SystemExit
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
+    signal.signal(signal.SIGINT, stop)
     with make_server(Console(cfg), args.port) as server:
         print(f"Local console on http://{LOCAL}:{server.server_port}/", flush=True)
+        if "tailnet" in cfg:
+            if __package__:
+                from .tailnet_console import FAILURES, forward
+            else:
+                from tailnet_console import FAILURES, forward
+            try:
+                with (
+                    make_server(server.desk, 0) as upstream,
+                    forward(upstream, cfg["tailnet"]),
+                ):
+                    server.serve_forever()
+                    return
+            except FAILURES:
+                print("Private route unavailable. Serving locally only.", flush=True)
         server.serve_forever()
 
 

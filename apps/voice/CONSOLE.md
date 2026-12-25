@@ -4,7 +4,7 @@ The console runs on the bridge Mac. It reads the [paired journal](DIAGNOSTICS.md
 
 ## Private setup
 
-1. Use Python 3.12 on macOS and the console owner's account. Install the source under a private release directory, outside synchronized and shared folders. Include `turn_console.py`, `console_data.py`, `console/`, `diagnostics.py`, `review_turns.py` and `turn_storage.py` from the same revision. The runtime uses the standard library and macOS `/usr/sbin/lsof`.
+1. Use Python 3.12 on macOS and the console owner's account. Install the source under a private release directory, outside synchronized and shared folders. Include `turn_console.py`, `console_data.py`, `tailnet_console.py`, `console/`, `diagnostics.py`, `review_turns.py` and `turn_storage.py` from the same revision. The runtime uses the standard library and macOS `/usr/sbin/lsof`.
 2. Configure any approved [split retention](DIAGNOSTICS.md#optional-split-retention) on the paired bridge first. The console cannot turn on recording. Give the console a separate mode 0600 JSON file with display settings and locations. Exclude device identifiers, provider keys, TLS files, login details and household policy. Set these values from the active deployment. Omit `transcript_archive` if disabled. Set `started_at` to the true ISO recording start if known.
 3. Set `release` to the absolute private bridge release directory, named `release-` followed by 8 to 40 lowercase hexadecimal characters. It and its parent must be owner-only. The console reads `bridge.log` in matching sibling releases. The status check looks for an owned listener at the configured bridge endpoint writing to the active log. Use literal addresses as displayed by `lsof -nP`. This checks only the local bridge.
 4. Start the console from the chosen release. Keep this process running while using the site.
@@ -32,7 +32,15 @@ umask 077
 python3.12 -B turn_console.py --config "$PRIVATE_CONSOLE_CONFIG" --port 18734
 ```
 
-Open `http://127.0.0.1:18734/` on the same Mac. The address, host, origin, API header, peer socket owner and forwarded headers are checked. A browser helper running as a different user or a missing socket owner lookup will be denied. Do not forward the port, expose it through a proxy or enable public sharing. The trust boundary includes every process running under this account. Protect the login session, browser profile and disk. Use a private window when helpful. Responses disable caching. A saved WAV, screenshots, browser history, system backups and copies outside the service are separate.
+Open `http://127.0.0.1:18734/` on the same Mac. The address, host, origin, API header, peer socket owner and forwarded headers are checked. A browser helper running as a different user or a missing socket owner lookup will be denied. Keep the direct Mac port off reverse proxies and public sharing. The trust boundary includes every process running under this account. Protect the login session, browser profile and disk. Use a private window when helpful. Responses disable caching. A saved WAV, screenshots, browser history, system backups and copies outside the service are separate.
+
+## Optional private devices
+
+With separate operator approval, add a `tailnet` object in the owner-only console configuration. Set `host` to the Mac’s exact MagicDNS name under `.ts.net` and `owner` to its exact Tailscale login. Keep these values private. Use an existing, signed-in, personal and untagged Mac with HTTPS enabled. The console does not enable HTTPS, edit access policies, request a certificate manually, clear Serve configuration or start Funnel.
+
+The optional route uses [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve#identity-headers) on a separate HTTPS port 9443. The console starts Serve in the foreground for its own lifetime, on a fresh loopback backend with an internal routing prefix. The browser visits the HTTPS hostname and port with no secret in its URL. Each request must carry a matching host, HTTPS context, one Serve identity and an address assigned to an untagged device owned by that user. Route checks and membership refresh on demand with a 45-second cache. The Mac owner check is separate and rejects proxy headers. Treat trusted local processes, including programs with access to the local Tailscale client and routing configuration, as part of the trust boundary.
+
+Check the chosen port is available and compare Serve status before and after commissioning. Do not copy proxy details into tickets or logs. Verify the owner can connect, unrelated users cannot, the new port has no Funnel setting, and pre-existing routes are unchanged. If Serve is unavailable at startup, the Mac view remains usable. Restore connectivity and relaunch the console. Stop the console normally and confirm its transient route disappears before decommissioning.
 
 ## Inspect an exchange
 
