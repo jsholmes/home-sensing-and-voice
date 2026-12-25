@@ -36,6 +36,8 @@ The defaults keep no audio or long-term text. Obtain explicit consent and let ot
 
 ## Inspect a turn privately
 
+The [local conversation console](CONSOLE.md) can show the request, recordings when available, timing, tool results and the review together.
+
 Start with the [local case index and agent review instructions](REVIEW.md). Optional turn assessment checks addressed exchanges with a separate tool-free text model. It can find missed opportunities even when the speaker says nothing further. With native tools and storage enabled, a speaker can also mark a mistake. Both the finding and marker expire with the original record.
 
 ```sh

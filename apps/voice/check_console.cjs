@@ -1,0 +1,136 @@
+// Requires local Playwright and the same OS user for the Python server and browser.
+const { strict: assert } = require("node:assert");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+const path = require("node:path");
+const { chromium } = require("playwright");
+
+async function run() {
+  const fixture = spawn(process.env.PYTHON || "python3.12", ["-B", "console_fixture.py"], {
+    cwd: __dirname,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  let browser;
+  try {
+    const base = await Promise.race([
+      once(fixture.stdout, "data").then(([s]) => String(s).trim()),
+      once(fixture, "exit").then(() => {
+        throw Error("Fixture exited");
+      }),
+    ]);
+    assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: process.env.CONSOLE_CHROMIUM || undefined,
+    });
+    for (const width of [1440, 390, 1152, 768, 320]) {
+      const page = await browser.newPage({ viewport: { width, height: width > 1000 ? 950 : 844 } });
+      page.setDefaultTimeout(9000);
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(msg.text());
+      });
+      page.on("dialog", async (d) => {
+        errors.push(d.message());
+        await d.dismiss();
+      });
+      page.on("request", (r) => {
+        if (!r.url().startsWith(base + "/") && !r.url().startsWith("blob:" + base))
+          errors.push("external request");
+      });
+      const checkSize = async () =>
+        assert.equal(
+          await page.evaluate(() =>
+            Array.from(
+              document.querySelectorAll(
+                "body,main,#detail,#history,.primary,.inspector,.exchange,.section-page,.scroller",
+              ),
+            )
+              .filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+              .map((el) => el.id || el.className || el.tagName)
+              .join(","),
+          ),
+          "",
+        );
+      const shot = async (name) => {
+        if (process.env.CONSOLE_SHOTS)
+          await page.screenshot({ path: path.join(process.env.CONSOLE_SHOTS, name + "-" + width + ".png") });
+      };
+      await page.goto(base);
+      try {
+        await page.waitForSelector(".row");
+        if (width <= 730) {
+          await shot("history");
+          await page.locator(".row").first().click();
+        }
+        await page.waitForSelector(".out .play");
+        await checkSize();
+        await shot("turn");
+        await page.click(".player.in .play");
+        await page.waitForSelector('.player.in [aria-label^="Pause"]');
+        await page.click(".player.out .play");
+        await page.waitForSelector('.player.out [aria-label^="Pause"]');
+        await page.waitForSelector('.player.in [aria-label^="Play"]');
+        await page.locator(".out input").focus();
+        await page.keyboard.press("End");
+        await page.locator(".call summary").first().click();
+        assert.equal(await page.locator(".call-stage").count(), 2);
+        await checkSize();
+        await page.click('[data-action="raw"]');
+        assert.match(await page.locator("#inspect").innerText(), /unconfirmed/);
+        await page.keyboard.press("Escape");
+        await page.click('[data-action="evidence"]');
+        await page.keyboard.press("Escape");
+        await page.locator(".events>summary").click();
+        assert.ok((await page.locator(".events time").count()) > 10);
+        await page.locator('nav a[href="#reviews"]').click();
+        await page.click('[data-review="flagged"]');
+        assert.equal(await page.locator(".review-card").count(), 2);
+        await checkSize();
+        await shot("reviews");
+        await page.locator(".review-card").last().click();
+        await page.waitForSelector(".person");
+        await page.locator('nav a[href="#logs"]').click();
+        await page.waitForSelector(".log");
+        await page.click('[data-kind="warning"]');
+        assert.equal(await page.locator(".log").count(), 1);
+        await page.click('[data-kind="all"]');
+        await page.fill("#logquery", "first_write");
+        await page.locator(".log summary").first().click();
+        await checkSize();
+        await shot("logs");
+        await page.locator('nav a[href="#system"]').click();
+        await page.waitForSelector(".flow");
+        await checkSize();
+        await shot("system");
+        await page.locator('nav a[href="#conversations"]').click();
+        await page.fill("#query", "svg");
+        await page.waitForSelector(".row");
+        await page.locator(".row").first().click();
+        await page.waitForSelector(".prompt:has-text('onload=alert')");
+        assert.equal(await page.locator(".prompt svg").count(), 0);
+        if (width <= 730) await page.click(".mobile-back");
+        await page.fill("#query", "telescope");
+        await page.waitForSelector(".row:has-text('telescope')");
+        await page.locator(".row").first().click();
+        await page.waitForSelector(".retention:has-text('transcript remains')");
+        await checkSize();
+        assert.deepEqual(errors, []);
+        console.log("Console verified at", width);
+      } catch (e) {
+        console.error(errors.join("\n").slice(0, 900));
+        await shot("error");
+        throw e;
+      }
+      await page.close();
+    }
+  } finally {
+    fixture.stdin.end();
+    await browser?.close();
+  }
+}
+run().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
