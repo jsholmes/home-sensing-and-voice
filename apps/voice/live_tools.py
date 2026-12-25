@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import ssl
 from pathlib import Path
 
@@ -38,6 +39,8 @@ act on ambient audio, a question about capabilities, or data such as names and t
 'Play music' means music(action=play), no query. Omit room unless named. Never retry.
 On sent say simply “I've asked Sonos to play [selection]” or “Request sent.” Keep it brief.
 Only confirm playback on an ok result. Explain other failures in one short sentence.
+For grouped, no command was sent. Say why and give playback.state if available.
+The playback check reports present state only. Never infer a successful action.
 
 ## Tool timing
 SILENT TOOLS. If needed, call only the matching tool immediately, BEFORE any speech.
@@ -75,6 +78,31 @@ def music_tool(playback, catalog):
             "required": ["action"],
             "additionalProperties": False,
         },
+    }
+
+
+def playback_read(result):
+    """A verification needs no title, destination list, volume or arbitrary strings."""
+    state = result.get("state")
+    if (
+        result.get("status") != "ok"
+        or state not in ("playing", "paused", "buffering", "idle", "standby", "stopped")
+        or type(result.get("grouped")) is not bool
+    ):
+        return {"status": "unavailable"}
+    return {"status": "ok", "state": state, "grouped": result["grouped"]}
+
+
+def single_room(args):
+    room = re.sub(r"[^\w ]", " ", args.get("room", "here").casefold())
+    room = " ".join(room.split()).removeprefix("the ")
+    return room and room not in {
+        "all",
+        "everywhere",
+        "all rooms",
+        "every room",
+        "everything",
+        "whole house",
     }
 
 
@@ -194,13 +222,37 @@ class Tools:
                 args["spotify"], title = found
             if write:
                 self.used = True
+        result = await self._exchange(name, args, mode, title=title)
+        if name != "music" or args["action"] not in ("pause", "stop"):
+            return result
+        status = result.get("status")
+        if status == "grouped":
+            # The paired adapter refuses before dispatch. Leave its trace intact.
+            result = {**result, "command_sent": False}
+        if (
+            status in ("grouped", "sent", "unconfirmed")
+            and not self.broken
+            and self.sequence < 5
+            and single_room(args)
+        ):
+            # The model no longer has tools after a write attempt. Use one
+            # bounded read on the same paired turn, never a retry or redirect.
+            check = {"action": "status"}
+            if "room" in args:
+                check["room"] = args["room"]
+            read = await self._exchange("music", check, "music_info", verify=True)
+            result = {**result, "playback": read}
+        return result
+
+    async def _exchange(self, name, args, mode, *, title=None, verify=False):
         self.sequence += 1
         self.turn.mark(mode + "_start")
         trace = self.turn.trace
         if trace:
             service = trace.begin(name, args, "adapter")
         try:
-            async with asyncio.timeout(6.6 if name == "home_control" else 4.6):
+            timeout = 6.6 if name == "home_control" else 4.6
+            async with asyncio.timeout(0.8 if verify else timeout):
                 await async_write_event(
                     Event(
                         type="paired-call",
@@ -230,6 +282,8 @@ class Tools:
         except (OSError, asyncio.IncompleteReadError, TimeoutError, ValueError):
             self.broken = True
             result = {"status": "unconfirmed"}
+        if verify:
+            result = playback_read(result)
         status = result.get("status")
         if trace:
             trace.end(service, result)

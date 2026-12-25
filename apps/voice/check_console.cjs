@@ -86,11 +86,16 @@ async function run() {
         assert.ok((await page.locator(".events time").count()) > 10);
         await page.locator('nav a[href="#reviews"]').click();
         await page.click('[data-review="flagged"]');
-        assert.equal(await page.locator(".review-card").count(), 2);
+        assert.equal(await page.locator(".review-card").count(), 1);
+        await page.click('[data-review="deployed"]');
+        assert.equal(await page.locator(".review-card").count(), 1);
+        assert.match(await page.locator(".review-card").innerText(), /12 tests passed/);
         await checkSize();
         await shot("reviews");
         await page.locator(".review-card").last().click();
         await page.waitForSelector(".person");
+        assert.match(await page.locator(".repair-note").innerText(), /Awaiting a voice check/);
+        await checkSize();
         await page.locator('nav a[href="#logs"]').click();
         await page.waitForSelector(".log");
         await page.click('[data-kind="warning"]');

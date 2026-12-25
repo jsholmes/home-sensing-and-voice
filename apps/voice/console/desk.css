@@ -1093,6 +1093,44 @@ section.timing {
   max-width: 285px;
   min-width: 210px;
 }
+.repair-note {
+  display: grid;
+  gap: 7px;
+  margin: 20px 0 12px;
+  padding: 13px 15px;
+  color: var(--teal);
+  background: #eff9f6;
+  border-radius: 10px;
+}
+.repair-note.reopened {
+  color: var(--amber);
+  background: #fff5ea;
+}
+.repair-note div {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 620;
+  align-items: center;
+}
+.assessment .repair-note p {
+  margin: 0;
+}
+.repair-note small {
+  color: #4d6277;
+  font-size: 12px;
+}
+.shipped {
+  color: var(--teal);
+  font-weight: 560;
+}
+@media (max-width: 480px) {
+  .review-toolbar .segments {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
 .review-group {
   margin: 34px 0 26px;
 }

@@ -15,11 +15,11 @@ from datetime import datetime
 
 if __package__:
     from .diagnostics import FILENAME, files, private_root, scrub
-    from .review_turns import OPPORTUNITIES, private_json, project
+    from .review_turns import OPPORTUNITIES, private_json, project, receipt
     from .turn_storage import Archive, accepted, text_only
 else:
     from diagnostics import FILENAME, files, private_root, scrub
-    from review_turns import OPPORTUNITIES, private_json, project
+    from review_turns import OPPORTUNITIES, private_json, project, receipt
     from turn_storage import Archive, accepted, text_only
 
 KEY = r"[a-f0-9]{16}"
@@ -119,6 +119,10 @@ def summary(path, d):
         audio=tracks(path, d),
         revision=path.stat().st_mtime_ns,
     )
+    if row["flagged"]:
+        repair, revision = receipt(path, d)
+        if repair:
+            row.update(repair=repair, revision=max(row["revision"], revision))
     return row
 
 

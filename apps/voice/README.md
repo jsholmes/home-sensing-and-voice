@@ -5,6 +5,7 @@ For the opt-in phone-to-room intercom, see [Intercom](INTERCOM.md). It also work
 For the cloud voice experiment, follow [paired streaming](PAIRED.md), [authenticated tools](PAIRED_TOOLS.md) and the optional [Home Assistant control and observation guide](NATIVE_ASSIST.md). Keep a local fallback available.
 
 For missed requests, inspect the [private local console](CONSOLE.md) and use the [review and regression workflow](REVIEW.md).
+For a coding pass, start with [turning a finding into a tested release](REPAIRS.md).
 
 This helper prepares the server side of a stock Voice Preview Edition trial on Home Assistant OS. It targets Supervisor-managed installations with the official Whisper and Piper apps. It does not require ESPHome Device Builder, custom firmware, USB passthrough or a separate Docker host. It has been tested against simulated responses, not a live installation.
 

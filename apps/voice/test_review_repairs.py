@@ -1,0 +1,333 @@
+"""Two feedback regressions. No providers, recordings, devices or real actions."""
+
+import json
+import sys
+import time
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, Mock, patch
+
+from wyoming.event import Event
+
+import live_tools
+import test_native_house  # registers the pure fixture package
+import turn_assessment as quality
+from diagnostics import Record
+from live import Turn
+from live_session import tool_outputs
+from test_household import Household, snapshot
+from test_paired_tools import call
+
+
+def trace(n=1):
+    r = Record(None, n, "sample", time.monotonic(), "fake", "fake", n > 1)
+    r.input("A synthetic question", "complete")
+    r.output("reply", "A synthetic response", True)
+    return r
+
+
+class PlaybackTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.turn = Turn(1, True, False)
+        self.turn.trace = trace()
+        self.tools = live_tools.Tools(None, None, self.turn, True, None, native=True)
+        self.sent = []
+        self.handler = AsyncMock()
+
+        async def write(ev, _):
+            self.sent.append(ev.data)
+
+        async def read(_):
+            req = self.sent[-1]
+            result = await self.handler(req["name"], req["args"])
+            return Event(
+                type="paired-result",
+                data={"seq": req["seq"], "turn": req["turn"], "result": result},
+            )
+
+        self.enterContext(patch.object(live_tools, "async_write_event", write))
+        self.enterContext(patch.object(live_tools, "async_read_event", read))
+
+    async def test_group_refusal_reads_same_room_without_touching_speakers(self):
+        group = ["media_player.example", "media_player.other"]
+        players = Mock(
+            side_effect=[
+                snapshot(state="paused", group=group),
+                snapshot(state="playing", group=group, media_title="PRIVATE"),
+            ]
+        )
+        effect = AsyncMock()
+        house = Household("Zone A", list, players, effect, allow_playback=True)
+        self.handler = house.call
+        request = {"action": "pause", "room": "Zone A"}
+        answers = [
+            v
+            async for v in tool_outputs(
+                {},
+                [call("music", args=request)],
+                self.tools,
+                (),
+                set(),
+                self.turn.trace,
+            )
+        ]
+        self.assertEqual(len(answers), 1)
+        self.assertEqual(
+            [m["args"] for m in self.sent],
+            [request, {"action": "status", "room": "Zone A"}],
+        )
+        self.assertEqual([m["seq"] for m in self.sent], [1, 2])
+        self.assertEqual(players.call_count, 2)
+        effect.assert_not_awaited()
+        self.assertTrue(self.tools.used)
+        calls = self.turn.trace.data["calls"]
+        self.assertEqual(
+            [item["layer"] for item in calls], ["model", "adapter", "adapter"]
+        )
+        self.assertEqual(calls[1]["result"], {"status": "grouped"})
+        result = calls[0]["result"]
+        self.assertEqual(result["status"], "grouped")
+        self.assertIs(result["command_sent"], False)
+        self.assertEqual(
+            result["playback"], {"status": "ok", "state": "playing", "grouped": True}
+        )
+        self.assertNotIn("PRIVATE", json.dumps(calls))
+        self.assertNotIn("PRIVATE", str(answers))
+        evidence = quality.evidence(self.turn.trace.data)["calls"]
+        self.assertEqual([v["action"] for v in evidence], ["pause", "pause", "status"])
+        self.assertEqual(evidence[-1]["playback_state"], "playing")
+        self.assertNotIn("Zone A", str(evidence))
+        self.assertEqual(
+            await self.tools.invoke("music", request), {"status": "blocked"}
+        )
+        self.assertEqual(len(self.sent), 2)
+
+    async def test_sent_or_uncertain_read_does_not_overclaim(self):
+        for status in ("sent", "unconfirmed"):
+            self.sent.clear()
+            tools = live_tools.Tools(None, None, self.turn, True, None)
+            self.handler.side_effect = [
+                {"status": status, "room": "Do not redirect"},
+                {
+                    "status": "ok",
+                    "state": "paused",
+                    "grouped": False,
+                    "artist": "PRIVATE",
+                },
+            ]
+            result = await tools.invoke("music", {"action": "stop"})
+            self.assertEqual(result["status"], status)
+            self.assertNotIn("command_sent", result)
+            self.assertEqual(result["playback"]["state"], "paused")
+            self.assertEqual(self.sent[-1]["args"], {"action": "status"})
+            self.assertNotIn("PRIVATE", str(result))
+
+    async def test_unknown_or_broken_read_is_not_success(self):
+        for bad in (
+            {"status": "unknown_room"},
+            {"status": "ok", "state": "bogus"},
+            OSError(),
+        ):
+            self.sent.clear()
+            tools = live_tools.Tools(None, None, self.turn, True, None)
+            self.handler.side_effect = [{"status": "grouped"}, bad]
+            result = await tools.invoke("music", {"action": "pause", "room": "here"})
+            self.assertEqual(
+                result,
+                {
+                    "status": "grouped",
+                    "command_sent": False,
+                    "playback": {"status": "unavailable"},
+                },
+            )
+            self.assertEqual(len(self.sent), 2)
+            self.assertTrue(tools.used)
+
+    async def test_no_retry_on_broken_channel_and_no_extra_read_for_other_actions(self):
+        for action, result in [
+            ("pause", OSError()),
+            ("pause", {"status": "ok"}),
+            ("play", {"status": "sent"}),
+            ("pause", {"status": "unknown_room"}),
+            ("status", {"status": "grouped"}),
+        ]:
+            self.sent.clear()
+            tools = live_tools.Tools(None, None, self.turn, True, None)
+            self.handler.side_effect = [result]
+            await tools.invoke("music", {"action": action})
+            self.assertEqual(len(self.sent), 1)
+
+    async def test_budget_and_broad_room_never_expand(self):
+        for room, seq in (("here", 4), ("the ALL rooms!", 0), ("everywhere", 0)):
+            self.sent.clear()
+            tools = live_tools.Tools(None, None, self.turn, True, None)
+            tools.sequence = seq
+            self.handler.return_value = {"status": "grouped"}
+            result = await tools.invoke("music", {"action": "pause", "room": room})
+            self.assertEqual(len(self.sent), 1)
+            self.assertIs(result["command_sent"], False)
+            self.assertNotIn("playback", result)
+
+
+class SourceTests(unittest.TestCase):
+    def setUp(self):
+        self.config = NS(domain="met", data={"track_home": True, "secret": "PRIVATE"})
+        self.hass = NS(
+            config=NS(latitude=12.345, longitude=-33.123),
+            config_entries=NS(async_get_entry=Mock(return_value=self.config)),
+        )
+        self.policy = {
+            "weather_area": {
+                "label": "Example district",
+                "latitude": 12.34,
+                "longitude": -33.12,
+            }
+        }
+        self.entry = NS(platform="met", config_entry_id="PRIVATE")
+
+    def source(self):
+        from fixture_house.home_graph import weather_source
+
+        return weather_source(self.hass, self.entry, self.policy)
+
+    def test_real_snapshot_uses_registered_integration_never_entity_claims(self):
+        from fixture_house.home_graph import snapshot as collect
+
+        entry = NS(
+            **vars(self.entry),
+            entity_id="weather.fixture",
+            id="PRIVATE",
+            area_id=None,
+            disabled_by=None,
+            device_id=None,
+            aliases=(),
+            name="Site",
+            original_name="Site",
+            device_class=None,
+            original_device_class=None,
+        )
+        registry = NS(entities={"fixture": entry})
+        state = NS(state="cloudy", attributes={"temperature": 4, "provider": "PRIVATE"})
+        self.hass.states = {entry.entity_id: state}
+        reg = NS(async_get=lambda _: registry)
+        modules = {
+            "homeassistant.components": NS(scene=None),
+            "homeassistant.components.homeassistant": NS(
+                async_should_expose=lambda *_: True
+            ),
+            "homeassistant.helpers": NS(
+                area_registry=reg, device_registry=reg, entity_registry=reg
+            ),
+        }
+        with patch.dict(sys.modules, modules):
+            points = collect(self.hass, self.policy)
+        result = test_native_house.inspect_house(
+            points, {"topic": "weather"}, "Fixture A", {}
+        )
+        self.assertEqual(result["devices"][0].get("provider"), "Met.no")
+        self.assertEqual(result["devices"][0].get("area_label"), "Example district")
+        self.assertNotIn("PRIVATE", str(result))
+
+    def test_forecast_origin_only_no_coordinates(self):
+        point = test_native_house.as_point(
+            eid="weather.fixture",
+            platform="met",
+            room="",
+            name="Site",
+            friendly="Site",
+            device_class=None,
+            state="cloudy",
+            attributes={
+                "temperature": 8,
+                "location_scope": "PRIVATE",
+                "provider": "PRIVATE",
+                "latitude": 12.345,
+                "longitude": -33.123,
+            },
+            house=True,
+        )
+        point.attrs.update(self.source())
+        response = test_native_house.inspect_house(
+            [point], {"topic": "weather"}, "Example", {}
+        )
+        self.assertEqual(
+            response["devices"],
+            [
+                {
+                    "name": "Site",
+                    "state": "cloudy",
+                    "temperature": 8,
+                    "provider": "Met.no",
+                    "source_type": "forecast",
+                    "location_scope": "home",
+                    "area_label": "Example district",
+                }
+            ],
+        )
+        r = trace()
+        r.end(r.begin("home_status", {"topic": "weather"}, "adapter"), response)
+        summary = quality.evidence(r.data)
+        self.assertIs(summary["calls"][0]["home_forecast"], True)
+        self.assertEqual(summary["calls"][0]["provider"], "Met.no")
+        self.assertNotIn("Example district", str(summary))
+        self.assertNotIn("area_in_reply", summary["calls"][0])
+        r.data["assistant"][0]["text"] = "A forecast for the Example District."
+        matched = quality.evidence(r.data)["calls"][0]
+        self.assertIs(matched["area_in_reply"], True)
+        self.assertNotIn("Example", str(matched))
+        r.data["assistant"][0]["text"] = "A forecast for Another Example Districtville."
+        self.assertNotIn("area_in_reply", quality.evidence(r.data)["calls"][0])
+
+    def test_no_attribution_from_label_or_other_configuration(self):
+        for entry in (None, NS(domain="other", data={"track_home": True})):
+            self.hass.config_entries.async_get_entry.return_value = entry
+            self.assertEqual(self.source(), {})
+        self.hass.config_entries.async_get_entry.return_value = self.config
+        self.config.data = {"track_home": False}
+        self.assertEqual(
+            self.source(), {"provider": "Met.no", "source_type": "forecast"}
+        )
+        self.entry.platform = "other"
+        self.assertEqual(self.source(), {})
+
+    def test_area_requires_verified_proximity_and_safe_label(self):
+        for override in (
+            {"latitude": 2},
+            {"label": "123 Private Road"},
+            {"label": "Go\naway"},
+            {"latitude": True},
+            {"longitude": float("nan")},
+        ):
+            self.policy["weather_area"].update(override)
+            self.assertNotIn("area_label", self.source())
+            self.setUp()
+        self.hass.config.longitude = -34
+        self.assertNotIn("area_label", self.source())
+
+
+class ContextTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_temporal_weather_flag_across_intervening_turn(self):
+        first, second, third = [trace(i) for i in (1, 2, 3)]
+        first.end(
+            first.begin("home_status", {"topic": "weather"}, "adapter"),
+            {"status": "ok", "devices": [{"temperature": 11, "name": "PRIVATE"}]},
+        )
+        first.data["user"]["text"] = "PRIVATE"
+        for r in (first, second, third):
+            r.finish("answer_written", None, {}, False)
+        from turn_assessment import recent_weather
+
+        self.assertTrue(recent_weather(third, [first, second]))
+        for target, key, value in (
+            (first, "session", "other"),
+            (first, "outcome", "denied"),
+            (second, "followup_decision", "DROP"),
+            (third, "followup", False),
+            (second, "sequence", 42),
+        ):
+            old = target.data.get(key, "KEEP")
+            target.data[key] = value
+            self.assertFalse(recent_weather(third, [first, second]))
+            target.data[key] = old
+        first.wall -= 121
+        self.assertFalse(recent_weather(third, [first, second]))

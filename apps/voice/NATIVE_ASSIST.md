@@ -1,5 +1,9 @@
 # Household tools for the paired satellite
 
+For Met.no, the registry entry and its configuration establish the forecast provider. Only an entry tracking the configured home can receive a local area label. The optional adapter policy field `weather_area` accepts a short operator-approved town label and the latitude and longitude of a **public town centre** as decimal degrees. Omit this field unless the coarse label may accompany a forecast in voice context. The label is withheld beyond 10 km, for other providers or when the configuration is incomplete. Coordinates stay in Home Assistant. Treat the forecast as an estimate. See [Home Assistant's Met.no integration](https://www.home-assistant.io/integrations/met/).
+
+For a refused grouped pause or stop, or an uncertain result on those operations, the bridge can use one remaining paired call for a read-only playback check. It uses the original target, discards titles and never repeats the write. The check is limited to 800 ms. A grouped refusal sends no transport command to the speakers. A later status proves only what Home Assistant reported at that time.
+
 This extension to [paired tools](PAIRED_TOOLS.md) gives the realtime model a small vocabulary. The adapter in Home Assistant owns discovery, targeting, actuation and verification. The model gets the requested answer and sends back ordinary words such as room names. Credentials, HA entity IDs, unfiltered attributes, the full Assist prompt and service catalogs stay at the site.
 
 ## Try it
