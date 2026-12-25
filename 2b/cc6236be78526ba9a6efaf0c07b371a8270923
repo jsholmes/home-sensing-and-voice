@@ -1,0 +1,47 @@
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_49acb91b25346d 13
+  s_6cf5b9998f878d::t_d73ec40ba41292 11-12,14
+apps/voice/DIAGNOSTICS.md
+  s_6cf5b9998f878d::t_21bea6d041629a 22-23
+apps/voice/test_review_turns.py
+  s_6cf5b9998f878d::t_98d721656321ce 7,14,29-32,37-43,46-61,63-67,69-75,80-101,105-107,110-134,137-149,151-166,169-183,185-193,195-207,210-211,213-217,223-231,233,235-236
+  s_6cf5b9998f878d::t_fa7bac52122d16 1-6,8-13,15-28,33-36,44-45,62,68,76-79,102-104,108-109,135-136,150,167-168,184,194,208-209,212,218-222,232,234,237-238
+  s_6cf5b9998f878d::t_af1bea31d34587 239-251
+apps/voice/README.md
+  s_6cf5b9998f878d::t_21bea6d041629a 7-8
+apps/voice/test_native_house.py
+  s_6cf5b9998f878d::t_db41f63e888d64 98,102-112,116-118,129,137-140,144-146
+  s_6cf5b9998f878d::t_40363362e90d16 83-97,99-101,113-115,119-128,130-136,141-143,147-149,154
+  s_6cf5b9998f878d::t_dad36b54777b05 150-153,155-159
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_49acb91b25346d 354-358,530
+  s_6cf5b9998f878d::t_d73ec40ba41292 347-353,359-368,394,398-413,528-529
+apps/voice/REVIEW.md
+  s_6cf5b9998f878d::t_b32e7081c83bd4 1-36
+apps/voice/home_assistant/custom_components/jarvis_input/home_model.py
+  s_6cf5b9998f878d::t_49acb91b25346d 582
+  s_6cf5b9998f878d::t_d7c17f23a59333 451-466
+apps/voice/review_turns.py
+  s_6cf5b9998f878d::t_46abb40fef0c22 22-73,78,80,108-116,131-142,152-154,156-162,168-170,172-174,181-190,193,195-224,232,234-240,243-248,262,269-271,274-282,287-295,299-320,322-332
+  s_6cf5b9998f878d::t_5e36f13ecf06b8 1-21,74-77,79,81-107,143-149,155,163-167,171,175-180,191-192,225-231,233,241-242,249-261,263-268,272-273,283-286,296-298,321,333-336
+  s_6cf5b9998f878d::t_d73ec40ba41292 150-151
+  s_6cf5b9998f878d::t_98d721656321ce 117-130,194
+apps/voice/diagnostics.py
+  s_6cf5b9998f878d::t_d73ec40ba41292 149,172-186,191-192,202,205-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2bcc6236be78526ba9a6efaf0c07b371a8270923",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
