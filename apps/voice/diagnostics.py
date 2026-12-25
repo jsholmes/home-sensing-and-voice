@@ -21,6 +21,7 @@ from pathlib import Path
 TTL = 24 * 3600
 FILENAME = re.compile(r"turn-(\d{16})-[a-f0-9]{16}\.json")
 WAV_NAME = re.compile(r"turn-(\d{16})-[a-f0-9]{16}-(?:in|out)\.wav")
+REPAIR_NAME = re.compile(r"turn-(\d{16})-[a-f0-9]{16}\.repair\.json")
 PRIVATE_KEY = re.compile(
     r"(?i)(^|[_-])(api[_-]?key|key|authorization|cookie|credentials?|secret|password|passcode|token|pin|private[_-]?key)([_-]|$)"
 )
@@ -129,8 +130,8 @@ def files(folder, *, sweep=False, hours=24):
     for path in folder.iterdir():
         match = FILENAME.fullmatch(path.name)
         if not match:
-            audio = WAV_NAME.fullmatch(path.name)
-            if sweep and audio and int(audio[1]) <= cutoff and not path.is_dir():
+            sidecar = WAV_NAME.fullmatch(path.name) or REPAIR_NAME.fullmatch(path.name)
+            if sweep and sidecar and int(sidecar[1]) <= cutoff and not path.is_dir():
                 path.unlink(missing_ok=True)
             if (
                 sweep
@@ -163,11 +164,11 @@ class Journal:
         recent = list(files(self.root, sweep=True, hours=hours))
         if archive:
             if __package__:
-                from .turn_storage import Archive
                 from .review_turns import private_json
+                from .turn_storage import Archive
             else:
-                from turn_storage import Archive
                 from review_turns import private_json
+                from turn_storage import Archive
             if Path(archive) == self.root:
                 raise ValueError("Use separate storage for transcripts")
             self.archive = Archive(archive)

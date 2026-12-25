@@ -473,7 +473,7 @@ class LiveBridge(Bridge):
             if self.assessor and turn.tools and not turn.failure:
                 capabilities = self.assessor.capabilities(turn.tools)
                 if turn.trace.data["followup"] and len(self.dialog.recent) > 1:
-                    prior = self.dialog.recent[-2]
+                    prior = tuple(self.dialog.recent)[:-1]
             if (turn.backup or capabilities) and not turn.failure:
                 job = asyncio.create_task(
                     self.finish_text(

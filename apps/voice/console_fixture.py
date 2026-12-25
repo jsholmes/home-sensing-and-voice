@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from diagnostics import Journal, Record
+from record_repair import record
 from turn_console import Console, make_server
 from turn_storage import write_audio
 
@@ -155,6 +156,16 @@ def fixture(root):
             journal.archive.save(row.name, row.data)
         else:
             journal.write(row.name, json.dumps(row.data))
+        if i == 4:
+            record(
+                journal.root,
+                row.data["id"],
+                48,
+                release="a" * 40,
+                passed=12,
+                state="deployed",
+                note="Playback status now uses the requested room. A failed check leaves the state unknown.",
+            )
         log.append(
             json.dumps(
                 {

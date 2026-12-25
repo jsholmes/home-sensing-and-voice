@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+import re
+
 from .home_model import OFFLINE, Point, clean, normalize, number
 
 
@@ -222,6 +225,39 @@ def as_point(
     )
 
 
+def weather_source(hass, entry, policy):
+    """Attribute the registered provider. Never export config entries or coordinates."""
+    if entry.platform != "met" or not entry.config_entry_id:
+        return {}
+    config = hass.config_entries.async_get_entry(entry.config_entry_id)
+    if not config or config.domain != "met":
+        return {}
+    source = {"provider": "Met.no", "source_type": "forecast"}
+    if config.data.get("track_home") is not True:
+        return source
+    source["location_scope"] = "home"
+    area = policy.get("weather_area")
+    if not isinstance(area, dict):
+        return source
+    # Optional operator-supplied town label and public centre. Withhold the
+    # label if the installation moves or the configured point is uncertain.
+    name = area.get("label")
+    lat, lon = area.get("latitude"), area.get("longitude")
+    home_lat, home_lon = hass.config.latitude, hass.config.longitude
+    if (
+        isinstance(name, str)
+        and re.fullmatch(r"[A-Za-z][A-Za-z ,'-]{1,47}", name)
+        and all(number(v) and abs(v) <= 90 for v in (lat, home_lat))
+        and all(number(v) and abs(v) <= 180 for v in (lon, home_lon))
+    ):
+        a = math.sin(math.radians(lat - home_lat) / 2) ** 2
+        b = math.sin(math.radians(lon - home_lon) / 2) ** 2
+        h = a + math.cos(math.radians(lat)) * math.cos(math.radians(home_lat)) * b
+        if h <= math.sin(10 / (2 * 6371)) ** 2:  # within 10 km
+            source["area_label"] = name.strip()
+    return source
+
+
 def snapshot(hass, policy, only=None):
     """Build a transient view on the HA event loop. No network request or cached states."""
     from homeassistant.components import scene
@@ -317,6 +353,8 @@ def snapshot(hass, policy, only=None):
             keypad=keypad,
         )
         if point:
+            if point.kind == "weather":
+                point.attrs.update(weather_source(hass, entry, policy))
             if point.kind == "speaker" and policy.get("playback") is not True:
                 point.attrs["local_only"] = True
             if point.kind == "light" and policy.get("lights") is not True:

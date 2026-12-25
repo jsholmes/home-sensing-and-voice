@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -125,6 +126,52 @@ def private_json(path: Path):
         if len(data) > MAX_BYTES:
             raise ValueError("Oversized file")
         return json.loads(data)
+
+
+def digest(d):
+    return hashlib.sha256(
+        json.dumps(d, sort_keys=True, allow_nan=False).encode()
+    ).hexdigest()
+
+
+def validate_receipt(value, d):
+    """An operator's disposition binds to one exact, completed review."""
+    if (
+        not isinstance(value, dict)
+        or set(value) != {"case", "digest", "release", "state", "passed", "note", "at"}
+        or value["case"] != d["id"]
+        or assessment(d).get("verdict") not in OPPORTUNITIES
+        or d.get("outcome") in ("ignored_followup", "denied", "pending")
+        or d.get("followup_decision", "KEEP") != "KEEP"
+        or d["user"]["state"] != "complete"
+        or not d["user"]["text"].strip()
+        or value["digest"] != digest(d)
+        or not isinstance(value["release"], str)
+        or not re.fullmatch("[a-f0-9]{40}", value["release"])
+        or value["state"] not in ("deployed", "verified", "reopened")
+        or type(value["passed"]) is not int
+        or not 1 <= value["passed"] <= 1_000_000
+        or not isinstance(value["note"], str)
+        or not 1 <= len(value["note"].strip()) <= 320
+        or len(value["note"]) > 320
+        or not isinstance(value["at"], str)
+        or len(value["at"]) > 40
+        or datetime.fromisoformat(value["at"]).tzinfo is None
+    ):
+        raise ValueError("Invalid repair receipt")
+    return {**value, "note": scrub(" ".join(value["note"].split()))}
+
+
+def receipt(path, d):
+    # Damaged, stale or mismatched notes cannot hide an open finding.
+    try:
+        note = path.with_suffix(".repair.json")
+        meta = validate_receipt(private_json(note), d)
+        return {
+            k: v for k, v in meta.items() if k not in ("case", "digest")
+        }, note.lstat().st_mtime_ns
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, AttributeError):
+        return None, 0
 
 
 def label(value, permitted):
@@ -326,6 +373,8 @@ def opportunities(rows):
     for row in rows:
         index = row["index"]
         a = index["assessment"]
+        if index.get("repair", {}).get("state") in ("deployed", "verified"):
+            continue
         if a.get("verdict") not in OPPORTUNITIES or a["confidence"] == "low":
             continue
         group = groups.setdefault(
@@ -368,7 +417,15 @@ def review(folder, *, hours=24, include_clean=False, case=None, retention=TTL //
             ):
                 pending += 1
                 continue
-            rows.append(project(d, ts, path.stem.split("-")[-1]))
+            row = project(d, ts, path.stem.split("-")[-1])
+            if row["index"]["assessment"].get("verdict") in OPPORTUNITIES:
+                repair, _ = receipt(path, d)
+                if repair:
+                    row["index"]["repair"] = {
+                        k: v for k, v in repair.items() if k != "note"
+                    }
+                    row["repair_note"] = repair["note"]
+            rows.append(row)
         except (
             OSError,
             ValueError,
@@ -389,6 +446,11 @@ def review(folder, *, hours=24, include_clean=False, case=None, retention=TTL //
         "skipped": skipped,
         "coverage": dict(Counter(r["index"]["assessment"]["state"] for r in rows)),
         "opportunities": opportunities(rows),
+        "repairs": dict(
+            Counter(
+                r["index"]["repair"]["state"] for r in rows if "repair" in r["index"]
+            )
+        ),
         "signals": dict(Counter(s for row in flagged for s in row["index"]["signals"])),
         "cases": [row["index"] for row in (rows if include_clean else flagged)],
     }
@@ -415,6 +477,11 @@ def main():
         help="Also index turns without obvious signals",
     )
     mode.add_argument(
+        "--backlog",
+        action="store_true",
+        help="Only outstanding groups and review coverage, without free text",
+    )
+    mode.add_argument(
         "--case",
         help="Reveal bounded private text for one case and directly related context",
     )
@@ -434,6 +501,18 @@ def main():
         parser.error(
             "Cannot read this private journal, time window or case. Check access and retention."
         )
+    if args.backlog:
+        result = {
+            k: result[k]
+            for k in (
+                "reviewed",
+                "pending",
+                "skipped",
+                "coverage",
+                "repairs",
+                "opportunities",
+            )
+        }
     print(json.dumps(result, ensure_ascii=True, allow_nan=False, indent=2))
 
 

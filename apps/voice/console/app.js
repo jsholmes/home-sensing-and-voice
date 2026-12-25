@@ -132,6 +132,25 @@ const toolTitle = (name) =>
     flag_feedback: "Feedback",
   })[name] || pretty(name);
 const relevant = (turn) => turn.review?.verdict || turn.review?.state || "not_assessed";
+const shipped = (r) => ["deployed", "verified"].includes(r.repair?.state);
+const needsFix = (r) => r.flagged && !shipped(r);
+function repairLabel(r) {
+  return { deployed: "Deployed", verified: "Voice verified", reopened: "Reopened" }[r.repair?.state];
+}
+function repairSummary(r) {
+  const fix = r.repair;
+  if (!fix) return r.flagged ? '<p class="caution">This suggestion still needs investigation.</p>' : "";
+  const status = {
+    deployed: "Awaiting a voice check",
+    verified: "Confirmed in use",
+    reopened: "Needs another look",
+  }[fix.state];
+  return `<section class="repair-note ${shipped(r) ? "" : "reopened"}">
+    <div>${icon(shipped(r) ? "check" : "spark", 16)} ${esc(repairLabel(r))} · ${esc(status)}</div>
+    <p>${esc(fix.note)}</p>
+    <small>${esc(fix.release.slice(0, 8))} · ${esc(fix.passed)} tests passed · ${esc(dateTitle(fix.at))} ${esc(hms(fix.at))}</small>
+  </section>`;
+}
 function badge(turn) {
   const code = relevant(turn);
   const theme = turn.flagged ? "amber" : code === "fulfilled" ? "green" : "gray";
@@ -155,7 +174,7 @@ function notice(text = "") {
   p.textContent = text;
 }
 function navigation() {
-  const n = state.index?.turns.filter((r) => r.flagged).length || 0;
+  const n = state.index?.turns.filter(needsFix).length || 0;
   const before = document.activeElement?.closest("nav a")?.hash;
   $("#views").innerHTML = [
     ["conversations", "wave", "Conversations"],
@@ -228,7 +247,7 @@ function rail() {
     content += `<button class="row ${r.id === state.selection ? "selected" : ""}" data-turn="${esc(r.id)}" ${r.id === state.selection ? 'aria-current="true"' : ""}>
       <span class="rowmeta"><time>${esc(hms(r.started))}</time><span class="rowtags">
       ${Object.keys(r.audio || {}).length ? icon("wave", 15) : ""}
-      ${r.flagged ? `<span class="opportunity">${icon("spark", 14)} Review</span>` : esc(topicText)}</span></span>
+      ${shipped(r) ? `<span class="shipped">${esc(repairLabel(r))}</span>` : r.flagged ? `<span class="opportunity">${icon("spark", 14)} Review</span>` : esc(topicText)}</span></span>
       <span class="preview ${!r.speech.trim() ? "missing" : ""}">${esc(title)}</span>
     </button>`;
   }
@@ -397,7 +416,7 @@ function assessmentHtml(r, d) {
    <p>${esc(a.evidence || why[code])}</p>
    ${a.expected ? `<h4>Suggested behavior</h4><p>${esc(a.expected)}</p>` : ""}
    ${a.test ? `<h4>Proposed test</h4><p>${esc(a.test)}</p>` : ""}
-   ${r.flagged ? '<p class="caution">Suggestion only. The reviewer makes no changes.</p>' : ""}
+   ${repairSummary(r)}
    ${r.flagged && next ? `<button class="link" data-turn="${esc(next.id)}">Check the next turn ${icon("right", 14)}</button>` : ""}
    ${previous && state.index.turns.some((t) => t.id === previous) ? `<button class="link" data-turn="${esc(previous)}">Previous turn used ${icon("right", 14)}</button>` : ""}
    ${d.review_request ? `<button class="link" data-action="evidence">Review input ${time !== null ? " · " + short(time) : ""} ${icon("code", 15)}</button>` : ""}
@@ -659,23 +678,30 @@ function filters(name, items, current) {
 function reviews() {
   const { turns, ignored, coverage } = state.index,
     done = coverage.complete || 0;
-  const flags = turns.filter((t) => t.flagged).length;
+  const flags = turns.filter(needsFix).length;
+  const repairs = turns.filter(shipped).length;
   const missing = turns.filter((t) => t.review.state !== "complete");
   const rows = turns.filter((t) =>
     state.reviewFilter === "flagged"
-      ? t.flagged
-      : state.reviewFilter === "gaps"
-        ? t.review.state !== "complete"
-        : t.review.state === "complete",
+      ? needsFix(t)
+      : state.reviewFilter === "deployed"
+        ? shipped(t)
+        : state.reviewFilter === "gaps"
+          ? t.review.state !== "complete"
+          : t.review.state === "complete",
   );
   const sets = {};
   for (const r of rows) {
     const name =
       state.reviewFilter === "gaps"
         ? label(relevant(r))
-        : r.flagged
-          ? "Suggested improvements"
-          : "Other assessments";
+        : shipped(r)
+          ? r.repair.state === "verified"
+            ? "Verified in use"
+            : "Awaiting a voice check"
+          : r.flagged
+            ? "Suggested improvements"
+            : "Other assessments";
     (sets[name] ??= []).push(r);
   }
   const coverageLabel = [
@@ -688,12 +714,13 @@ function reviews() {
     .map(([key, val]) => `${coverage[key]} ${val}`)
     .join(" · ");
   $("#page").innerHTML = `<div class="section-page">
- ${pageHeader("Last " + sys().hours + " hours", "Agent reviews", `${done} of ${number(turns.length, "accepted turn")} reviewed. The agent compares the request, tools and answer. Its suggestions require a separate fix and test.`)}
- <div class="toolbar">${filters(
+ ${pageHeader("Last " + sys().hours + " hours", "Agent reviews", `${done} of ${number(turns.length, "accepted turn")} reviewed. The reviewer checks the request, tool results and reply. A separate coding pass records tested releases.`)}
+ <div class="toolbar review-toolbar">${filters(
    "review",
    [
      ["all", "Reviewed " + done],
-     ["flagged", "Suggestions " + flags],
+     ["flagged", "Open " + flags],
+     ["deployed", "Deployed " + repairs],
      ["gaps", "Unreviewed " + missing.length],
    ],
    state.reviewFilter,
@@ -710,12 +737,12 @@ function reviews() {
   ${items
     .map(
       (t) => `<button class="review-card" data-turn="${t.id}">
-    <div class="review-topic">${badge(t)}
+    <div class="review-topic">${t.repair ? `<span class="badge ${shipped(t) ? "green" : "amber"}">${icon(shipped(t) ? "check" : "spark", 14)}${esc(repairLabel(t))}</span>` : badge(t)}
       <time>${esc(dateTitle(t.started))} · ${esc(hms(t.started))}</time>
     </div>
     <div class="review-words"><strong>${esc(t.speech || "No input transcript")}</strong>
-      <p>${esc(t.review.evidence || t.reply || "No reply transcript")}</p>
-      ${t.review.capability ? `<small>${esc(pretty(t.review.capability))} · ${esc(pretty(t.review.confidence))} confidence</small>` : ""}</div>
+      <p>${esc(t.repair?.note || t.review.evidence || t.reply || "No reply transcript")}</p>
+      ${t.repair ? `<small>${esc(pretty(t.review.capability))} · ${esc(t.repair.release.slice(0, 8))} · ${esc(t.repair.passed)} tests passed</small>` : t.review.capability ? `<small>${esc(pretty(t.review.capability))} · ${esc(pretty(t.review.confidence))} confidence</small>` : ""}</div>
       ${icon("next")}
   </button>`,
     )
@@ -838,12 +865,12 @@ function system() {
       s.assessment_model || "Off",
       "OpenAI · Review",
       s.assessment_model
-        ? "After the reply, a separate text request checks the transcript, offered tools, status summaries and selected counts. It can see one earlier pair for an immediate follow-up within two minutes. It gets no audio or house controls."
+        ? "After the reply, a separate text request checks the transcript, offered tools, status summaries and selected counts. It can see the previous exchange and a marker for an earlier weather lookup within two minutes. It gets no audio or house controls."
         : "This bridge has no review model configured.",
     ],
   ];
   $("#page").innerHTML = `<div class="section-page system">
- ${pageHeader("System", "How Jarvis works", "Each review starts with an eligible exchange. The reviewer can propose a change and a test. It cannot edit code, change the house or deploy a fix.")}
+ ${pageHeader("System", "How Jarvis works", "The reviewer suggests changes after accepted turns. A separate, manually started coding pass investigates the evidence, tests changes and records deployments. A voice check confirms the result.")}
  <div class="system-grid"><div class="flow">
  ${steps
    .map(

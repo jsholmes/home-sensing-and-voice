@@ -201,7 +201,11 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             receipt = Transcript.from_event(await ch.read())
             self.assertEqual(receipt.context["listen_again"], depth < 2)
             fake = AsyncMock(
-                side_effect=[{"status": "ok", "on": ["Fixture B"]}, {"status": "sent"}]
+                side_effect=[
+                    {"status": "ok", "on": ["Fixture B"]},
+                    {"status": "sent"},
+                    {"status": "ok", "state": "paused", "grouped": False},
+                ]
             )
             worker = asyncio.create_task(ch.serve(receipt.text, fake))
             async with self.client() as c:
@@ -225,7 +229,22 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             p.done()
             self.assertEqual(await self.read(reply.text), test_live.PCM)
             await asyncio.wait_for(worker, 2)
-            self.assertEqual(fake.await_count, 2)
+            self.assertEqual(
+                [c.args for c in fake.await_args_list],
+                [
+                    ("music", {"action": "status"}),
+                    ("music", {"action": "pause"}),
+                    ("music", {"action": "status"}),
+                ],
+            )
+            results = [
+                json.loads(e["item"]["output"])
+                for e in p.sent
+                if e["type"] == "conversation.item.create"
+                and e["item"].get("type") == "function_call_output"
+            ]
+            self.assertEqual(results[-1]["status"], "sent")
+            self.assertEqual(results[-1]["playback"]["state"], "paused")
             self.assertEqual(p.sent[-1]["response"]["tool_choice"], "none")
             p.answer.clear()
             self.assertNotIn("Fixture B", self.log.getvalue())

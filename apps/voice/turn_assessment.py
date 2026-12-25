@@ -38,6 +38,15 @@ Decide independently, even when the speaker never complained and the reply sound
 Infer a useful specific capability from an actual unmet request. Do not invent wishes.
 
 Judge the current turn. Use the previous pair only for continuity or to interpret a correction.
+Only one previous pair is visible. earlier_weather_lookup means a successful weather read
+occurred earlier in this same conversation. It does not prove a source or a location.
+home_forecast indicates an estimate for the configured home, not a local measurement.
+area_in_reply confirms the returned weather area label occurs in the spoken reply.
+The label itself, weather values and other device details are omitted from tool summaries.
+Do not infer an invented value solely from its omission in a successful read.
+Do not assert a lookup never happened merely because the visible context is short.
+For grouped, playback control was refused before dispatch. A status read with playback_state
+is verification of current state, not of an effect. Respect the group boundary.
 A delivered answer is not proof of success. Inspect all tool outcomes. Separate these cases:
 - unsupported_claim: a claim of success or a factual explanation lacks required evidence or
   contradicts the results. A sent or unconfirmed command does not establish a physical effect.
@@ -72,6 +81,7 @@ def clip(text):
 
 def evidence(d):
     """Never serialize the record, arguments, raw service results or earlier findings."""
+    reply = clip(" ".join(p["text"] for p in d["assistant"]))
     calls = []
     for c in d["calls"][:12]:
         item = call_summary(c)
@@ -85,10 +95,49 @@ def evidence(d):
                 n = result.get(field)
                 if type(n) is int and 0 <= n <= 10000:
                     item[field] = n
+            devices = result.get("devices")
+            if (
+                item.get("topic") == "weather"
+                and isinstance(devices, list)
+                and len(devices) == 1
+                and isinstance(devices[0], dict)
+                and devices[0].get("source_type") == "forecast"
+                and devices[0].get("location_scope") == "home"
+            ):
+                item["home_forecast"] = True
+                if devices[0].get("provider") == "Met.no":
+                    item["provider"] = "Met.no"
+                area = devices[0].get("area_label")
+                if isinstance(area, str) and 1 <= len(area) <= 48:
+                    words = re.findall(r"\w+", area.casefold())
+                    spoken = re.findall(r"\w+", reply.casefold())
+                    if words and any(
+                        spoken[i : i + len(words)] == words for i in range(len(spoken))
+                    ):
+                        item["area_in_reply"] = True
+        if item["name"] == "music" and isinstance(c.get("arguments"), dict):
+            action = c["arguments"].get("action")
+            if action in ("pause", "stop", "status"):
+                item["action"] = action
+                if (
+                    action == "status"
+                    and item["status"] == "ok"
+                    and isinstance(result, dict)
+                ):
+                    state = result.get("state")
+                    if state in (
+                        "playing",
+                        "paused",
+                        "idle",
+                        "stopped",
+                        "standby",
+                        "buffering",
+                    ):
+                        item["playback_state"] = state
         calls.append(item)
     return {
         "request": clip(d["user"]["text"]),
-        "reply": clip(" ".join(p["text"] for p in d["assistant"])),
+        "reply": reply,
         "outcome": label(d["outcome"], OUTCOMES),
         "calls": calls,
     }
@@ -101,6 +150,34 @@ def eligible(d):
         and d["user"]["state"] == "complete"
         and bool(d["user"]["text"].strip())
     )
+
+
+def recent_weather(record, history):
+    """One bit beyond the adjacent pair. No extra speech, values or device data."""
+    newer = record.data
+    for index, old in enumerate(reversed(history[-5:])):
+        data = old.data
+        if (
+            not newer["followup"]
+            or newer["session"] != data["session"]
+            or newer["sequence"] != data["sequence"] + 1
+            or not 0 <= record.wall - old.wall <= 120
+            or not eligible(data)
+        ):
+            break
+        if index and any(
+            c.get("layer") == "adapter"
+            and c.get("name") == "home_status"
+            and c.get("state") == "returned"
+            and isinstance(c.get("arguments"), dict)
+            and c["arguments"].get("topic") == "weather"
+            and isinstance(c.get("result"), dict)
+            and c["result"].get("status") == "ok"
+            for c in data["calls"]
+        ):
+            return True
+        newer = data
+    return False
 
 
 def packet(d, previous, capabilities):
@@ -232,10 +309,14 @@ class Assessor:
         d["assessment"] = {"state": "pending"}
         record.save()
         try:
+            history = prior if isinstance(prior, tuple) else ((prior,) if prior else ())
+            prior = history[-1] if history else None
             previous = None
             if prior and 0 <= record.wall - prior.wall <= 120:
                 previous = prior.data
             data = packet(d, previous, capabilities)
+            if "previous" in data and recent_weather(record, history):
+                data["current"]["earlier_weather_lookup"] = True
             # Keep the visible evidence for this request. Link an earlier turn
             # without duplicating its contents beyond its own retention window.
             d["review_request"] = {

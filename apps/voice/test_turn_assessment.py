@@ -93,6 +93,23 @@ class AssessmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(detail["notes"]["test"], FINDING["test"])
         self.assertNotIn("review_requested", r.data)
 
+    async def test_gap_after_a_weather_read_adds_only_one_bit(self):
+        a = self.row(1, user="Distant input", reply="Distant answer")
+        b = self.row(2, user="Follow-up", reply="Yes")
+        c = self.row(3, user="Source?", reply="The forecast")
+        a.end(
+            a.begin("home_status", {"topic": "weather"}, "adapter"),
+            {"status": "ok", "devices": [{"name": "PRIVATE"}]},
+        )
+        with patch.object(quality, "infer", return_value=FINDING) as fetch:
+            await self.assessor.assess(c, (a, b), self.caps)
+        data = fetch.call_args.args[1]
+        self.assertTrue(data["current"]["earlier_weather_lookup"])
+        self.assertEqual(c.data["review_request"]["current"], data["current"])
+        self.assertEqual(c.data["review_request"]["previous_id"], b.data["id"])
+        self.assertNotIn("PRIVATE", str(data))
+        self.assertNotIn("Distant", str(data))
+
     async def test_all_responses_scored_without_manufacturing_work(self):
         outcomes = [
             "fulfilled",

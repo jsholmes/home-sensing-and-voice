@@ -427,6 +427,10 @@ def project(p, here=None):
         result.update(
             {k: v for k, v in p.attrs.items() if k in READ_FIELDS and v is not None}
         )
+        if p.kind == "weather":
+            for key in ("provider", "source_type", "location_scope", "area_label"):
+                if key in p.attrs:
+                    result[key] = p.attrs[key]
     return result
 
 
