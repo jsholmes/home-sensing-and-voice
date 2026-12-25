@@ -19,6 +19,8 @@ Configure the [paired bridge](PAIRED.md) privately. Include `diagnostics.py` wit
 
 ## Inspect a turn privately
 
+Start with the [local case index and agent review instructions](REVIEW.md). With native tools and storage enabled, a spoken request to flag a mistake can mark the current turn for that review. The marker carries no free text and expires with the original record. A missing or late save can leave its status uncertain.
+
 ```sh
 python3.12 apps/voice/diagnostics.py /absolute/owner-only/path/outside-git --last 6
 python3.12 apps/voice/diagnostics.py /absolute/owner-only/path/outside-git --last 1 --json

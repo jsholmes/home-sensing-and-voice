@@ -146,6 +146,7 @@ class Journal:
     def __init__(self, folder):
         self.root = private_root(folder, create=True)
         self.pending = {}
+        self.receipts = {}
         self.worker = None
         self.timer = None
         self.closed = False
@@ -168,10 +169,27 @@ class Journal:
         if self.worker is None or self.worker.done():
             self.worker = asyncio.create_task(self.flush())
 
+    async def mark_review(self, name, data):
+        """Acknowledge only an atomic save that included this turn's flag."""
+        if self.closed or name in self.receipts:
+            return False
+        receipt = asyncio.get_running_loop().create_future()
+        self.receipts[name] = receipt
+        data["review_requested"] = True
+        self.schedule(name, data)
+        try:
+            return await asyncio.wait_for(receipt, 0.75)
+        except TimeoutError:
+            return False
+        finally:
+            self.receipts.pop(name, None)
+
     async def flush(self):
         while self.pending:
             key = next(iter(self.pending))
             record = self.pending.pop(key)
+            receipt = self.receipts.get(key)
+            saved = False
             try:
                 raw = (
                     None
@@ -181,8 +199,12 @@ class Journal:
                     )
                 )
                 await asyncio.to_thread(self.write, key, raw)
+                saved = True
             except (OSError, ValueError, TypeError, RecursionError) as exc:
                 print("private trace unavailable", type(exc).__name__, flush=True)
+            finally:
+                if receipt is not None and not receipt.done():
+                    receipt.set_result(saved)
 
     def write(self, name, text):
         folder = private_root(self.root)

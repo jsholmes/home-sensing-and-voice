@@ -344,6 +344,28 @@ async def upload(
     mark("uploaded")
 
 
+REVIEW = home_tools.tool(
+    "flag_feedback",
+    "Only when asked to flag a bad answer or learn from a mistake. Mark this "
+    "exchange in the existing 24-hour private journal for manual review. Call "
+    "alone. Say 'Flagged for review' only on flagged. Never promise a fix.",
+    home_tools.obj({}),
+)
+REVIEW_RULES = """
+If asked to flag a mistake or learn from a failed request, ALWAYS call
+flag_feedback alone, including "make sure you learn how to do that".
+On flagged say only "Flagged for review." Otherwise say you couldn't confirm it.
+Skip lectures about learning. Never mark ordinary questions or ambient speech."""
+
+
+def can_flag(tools, trace):
+    return (
+        getattr(tools, "native", False) is True
+        and getattr(trace, "journal", None) is not None
+        and not trace.journal.closed
+    )
+
+
 async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
     """Validate the whole batch before allowing a single effect."""
     if len(calls) > 4:
@@ -369,10 +391,26 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
             except ValueError:
                 pass
         parsed.append((call, args))
+    feedback = any(call.get("name") == "flag_feedback" for call, _ in parsed)
     for call, args in parsed:
         name = call.get("name")
         entry = trace.begin(name, args, "model", call["call_id"]) if trace else None
-        if name == "lookup_fact" and not approved:
+        if feedback:
+            # Stay local. A review request must never dispatch a batch to HA.
+            if not can_flag(tools, trace):
+                data = {"status": "unavailable"}
+            elif len(parsed) != 1:
+                data = {"status": "one_command_at_a_time"}
+            elif args != {}:
+                data = {"status": "invalid"}
+            elif tools.used:
+                data = {"status": "blocked"}
+            else:
+                saved = await trace.journal.mark_review(trace.name, trace.data)
+                data = {"status": "flagged" if saved else "unconfirmed"}
+            if tools:
+                tools.used = True
+        elif name == "lookup_fact" and not approved:
             fact = json.loads(function_outputs(rooms, [call])[0]["output"])
             data = {
                 k: fact[k]
@@ -487,6 +525,9 @@ async def generate(
             READ_ONLY, home_tools.RULES if native else RULES
         )
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
+        if can_flag(tools, trace):
+            request["tools"].append(REVIEW)
+            request["instructions"] += REVIEW_RULES
         request["tool_choice"] = "auto"
     elif approved:
         request["tool_choice"] = "none"
