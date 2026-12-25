@@ -1,0 +1,60 @@
+apps/voice/home_assistant/custom_components/jarvis_input/link.py
+  s_6cf5b9998f878d::t_c6efb389e8e4e6 17-20,25,39-41
+  s_6cf5b9998f878d::t_235934405e66ab 13-16,21-24,26-38,42-45,69
+apps/voice/home_assistant/custom_components/jarvis_input/site_tools.py
+  s_6cf5b9998f878d::t_235934405e66ab 5,10,89-101
+  s_6cf5b9998f878d::t_06ddc379ae011e 85-88,103-105,108-111
+apps/voice/check_assist_core.py
+  s_6cf5b9998f878d::t_463f4f7293a704 32,52-53,331,341-342,354,370-391,393-397,402-404,411-414,420,428-445
+  s_6cf5b9998f878d::t_06ddc379ae011e 392,398-401,405-410,415-419,421-427
+apps/voice/test_dialogue.py
+  s_6cf5b9998f878d::t_0221f85a7c4166 114,121-124,126-127,131-134
+  s_6cf5b9998f878d::t_bed3444f9c17b1 50,55-56,67,83,96-98,112-113,115-120,125,128-130,135-140
+  s_8c986f64bb78df::t_c597d14de4fe45 141
+apps/voice/PAIRED_TOOLS.md
+  s_6cf5b9998f878d::t_4620ccef47c356 46,53-59
+  s_fdb7e0ab7dd987::t_7335511730aaa7 60
+apps/voice/home_assistant/custom_components/jarvis_input/household.py
+  s_6cf5b9998f878d::t_235934405e66ab 103-106,129-145,251-262
+apps/voice/test_paired_tools.py
+  s_6cf5b9998f878d::t_0739b4bbc972a1 26,72-97
+  s_6cf5b9998f878d::t_752ec05616f89c 98-99
+apps/voice/home_assistant/custom_components/jarvis_input/stt.py
+  s_6cf5b9998f878d::t_235934405e66ab 148-150
+  s_6cf5b9998f878d::t_2c47ee3a6d4608 151-152
+apps/voice/test_household.py
+  s_6cf5b9998f878d::t_0739b4bbc972a1 3,124,187-197
+  s_6cf5b9998f878d::t_aa28b40f4c6ec7 157-186,198-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3e00f75a944c128988bc820e4752e262e4a1898",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_8c986f64bb78df": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "02cd92da-1378-4a91-bbf7-562a014a8d05",
+        "model": "unknown"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_fdb7e0ab7dd987": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "62482064-25bb-4e9f-9c73-2829419b6d80",
+        "model": "unknown"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
