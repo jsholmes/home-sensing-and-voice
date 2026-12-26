@@ -41,6 +41,7 @@ def fixture(root):
     cfg = {
         "transcript_dir": str(journal.root),
         "transcript_archive": str(journal.archive.folder),
+        "feedback_dir": str(root / "comments"),
         "trace_hours": 48,
         "record_audio": True,
         "release": str(release),
@@ -144,6 +145,8 @@ def fixture(root):
                 "start_ms": 3940,
                 "end_ms": 4860,
             }
+        if not speech:
+            row.data["assessment"] = {"state": "insufficient_input"}
         if i == 0:
             write_audio(
                 journal.root,

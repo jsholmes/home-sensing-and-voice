@@ -53,12 +53,12 @@ def text_only(data):
     return scrub(row)
 
 
-class Archive:
-    """Only spoken text, caption completeness and the minimum grouping keys."""
+class PrivateDatabase:
+    """Open only a fixed, owner-only file in a protected directory."""
 
     def __init__(self, folder, *, readonly=False):
         self.folder = private_root(folder, create=not readonly)
-        self.path = self.folder / "transcripts.sqlite3"
+        self.path = self.folder / self.filename
         self.readonly = readonly
         if not readonly:
             try:
@@ -72,12 +72,7 @@ class Archive:
             else:
                 os.close(fd)
             with closing(self.connect()) as db, db:
-                db.execute(
-                    "CREATE TABLE IF NOT EXISTS transcripts (id TEXT PRIMARY KEY, stamp INTEGER NOT NULL, body TEXT NOT NULL)"
-                )
-                db.execute(
-                    "CREATE INDEX IF NOT EXISTS time_index ON transcripts(stamp DESC, id DESC)"
-                )
+                self.initialize(db)
         else:
             self.check()
 
@@ -98,6 +93,21 @@ class Archive:
         db = sqlite3.connect(f"{self.path.as_uri()}?mode={mode}", uri=True, timeout=2)
         db.execute("PRAGMA trusted_schema=OFF")
         return db
+
+
+class Archive(PrivateDatabase):
+    """Only spoken text, caption completeness and the minimum grouping keys."""
+
+    filename = "transcripts.sqlite3"
+
+    @staticmethod
+    def initialize(db):
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS transcripts (id TEXT PRIMARY KEY, stamp INTEGER NOT NULL, body TEXT NOT NULL)"
+        )
+        db.execute(
+            "CREATE INDEX IF NOT EXISTS time_index ON transcripts(stamp DESC, id DESC)"
+        )
 
     def save(self, name, record):
         if not accepted(record):

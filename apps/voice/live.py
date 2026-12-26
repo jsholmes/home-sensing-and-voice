@@ -183,6 +183,15 @@ class LiveBridge(Bridge):
         self.voice_gain_db = checked_gain(cfg.get("voice_gain_db", 0))
         self.approved = context_rooms(cfg)
         self.tls = server_context(cfg["paired_tls"]) if cfg.get("paired_tls") else None
+        self.speech_gate = None
+        if cfg.get("followup_vad_model"):
+            if not self.tls or cfg.get("rolling_followups") is not True:
+                raise ValueError("Speech detection requires paired rolling follow-ups")
+            if __package__:
+                from .followup_speech import load_detector
+            else:
+                from followup_speech import load_detector
+            self.speech_gate = load_detector(cfg["followup_vad_model"])
         self.paired_readings = cfg.get("paired_room_readings") is True
         if self.paired_readings and (not self.tls or not self.approved):
             raise ValueError("Room readings require paired TLS and approved rooms")
@@ -349,6 +358,7 @@ class LiveBridge(Bridge):
                 raise ValueError("invalid continuation")
         turn = self.begin(early)
         try:
+            gate = None
             if secure:
                 ctx = transcribe.context
                 if self.paired_readings:
@@ -371,6 +381,8 @@ class LiveBridge(Bridge):
                     and ctx.get("rolling_followups") is True
                     and ctx.get("can_listen") is True
                 )
+                if depth and turn.rolling and self.speech_gate and not turn.failure:
+                    gate = self.speech_gate()
                 turn.listen_again = (
                     ctx.get("can_listen") is True
                     and self.cfg.get("followups") is True
@@ -406,7 +418,26 @@ class LiveBridge(Bridge):
                             raise ValueError("too short")
                         turn.mark("input_end")
                         turn.ended = True
-                        turn.incoming.put_nowait(None)
+                        if gate and not gate.finish():
+                            # No request, trace, ASR retry, recording or quota charge.
+                            # Still complete the authenticated Wyoming exchange.
+                            turn.mark("no_speech")
+                            turn.ignored = True
+                            turn.listen_again = False
+                            turn.backup.clear()
+                            turn.capture = None
+                            while not turn.incoming.empty():
+                                turn.incoming.get_nowait()
+                        else:
+                            turn.incoming.put_nowait(None)
+                            if gate:
+                                turn.mark(
+                                    "speech_check_failed"
+                                    if gate.failed
+                                    else "speech_detected"
+                                )
+                                self.start(turn)
+                        gate = None
                         self.expire_after(turn, "input_unclaimed")
                         context = (
                             {"listen_again": turn.listen_again} if secure else None
@@ -444,6 +475,15 @@ class LiveBridge(Bridge):
                         frame = converter.convert(chunk).audio
                         if frame:
                             turn.incoming.put_nowait(frame)
+                            if gate:
+                                if not gate.feed(chunk.audio):
+                                    continue
+                                turn.mark(
+                                    "speech_check_failed"
+                                    if gate.failed
+                                    else "speech_detected"
+                                )
+                                gate = None
                             if early:
                                 self.start(turn)
                 raise EOFError
@@ -480,6 +520,9 @@ class LiveBridge(Bridge):
                 self.finish(turn, "denied")
             raise ValueError("unpaired")
         turn.mark("paired")
+        if turn.ignored:
+            await self.end_followup(turn, writer)
+            return
         if self.dialog:
             turn.trace = self.dialog.add(
                 turn.sequence,
@@ -540,10 +583,7 @@ class LiveBridge(Bridge):
             if self.current is not turn:
                 raise EOFError
         if turn.ignored:
-            self.finish(turn, "ignored_followup")
-            await async_write_event(
-                Handled(text="", continue_conversation=False).event(), writer
-            )
+            await self.end_followup(turn, writer)
             return
         self.expire_after(turn, "reply_unclaimed")
         await async_write_event(
@@ -554,6 +594,12 @@ class LiveBridge(Bridge):
             writer,
         )
         turn.mark("reply_ready")
+
+    async def end_followup(self, turn, writer):
+        self.finish(turn, "ignored_followup")
+        await async_write_event(
+            Handled(text="", continue_conversation=False).event(), writer
+        )
 
     async def play(self, token: str, streaming: bool, reader, writer) -> None:
         turn = self.current

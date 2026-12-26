@@ -121,6 +121,65 @@ async function run() {
         await page.locator(".row").first().click();
         await page.waitForSelector(".retention:has-text('transcript remains')");
         await checkSize();
+        // Each draft stays on its turn and never goes into browser storage.
+        await page.click('[data-action="comment"]');
+        await page.fill("#comment-text", "Archive draft");
+        if (width <= 730) await page.click(".mobile-back");
+        await page.fill("#query", "");
+        await page.locator(".row:has-text('No input transcript')").first().click();
+        await page.waitForSelector(".assessment:has-text('Incomplete transcript')");
+        await page.click('[data-action="comment"]');
+        assert.equal(await page.inputValue("#comment-text"), "");
+        const note = "Ignore silence <img src=x onerror=alert(1)> " + width;
+        await page.fill("#comment-text", note);
+        await page.click("#refresh");
+        await page.waitForSelector("#refresh:not(.spin)");
+        assert.equal(await page.inputValue("#comment-text"), note);
+        assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+        if (width === 1440) {
+          // Drop the response after the server accepted it. A retry must
+          // not create a duplicate or lose the in-memory draft.
+          await page.evaluate(() => {
+            const original = window.fetch;
+            window.fetch = async (...args) => {
+              const response = await original(...args);
+              if (args[1]?.method === "POST") {
+                window.fetch = original;
+                throw new TypeError("Connection lost");
+              }
+              return response;
+            };
+          });
+          await page.locator("#comment-text").press("Meta+Enter");
+          await page.waitForSelector(".comment-error");
+          assert.equal(await page.inputValue("#comment-text"), note);
+          await page.locator("#comment-text").press("Meta+Enter");
+        } else {
+          await page.click(".queue");
+        }
+        await page.waitForSelector(".owner-comment");
+        assert.equal(await page.locator(".owner-comment").count(), 1);
+        assert.equal(await page.locator(".owner-comment p").last().textContent(), note);
+        assert.equal(await page.locator(".comments img").count(), 0);
+        await checkSize();
+        await shot("comments");
+        await page.reload();
+        await page.waitForSelector(".owner-comment");
+        await page.click('nav a[href="#reviews"]');
+        await page.waitForSelector(".comment-card");
+        assert.ok((await page.locator(".comment-card").first().innerText()).includes(note));
+        await checkSize();
+        await shot("queue");
+        await page.locator(".comment-card").first().click();
+        await page.locator('[data-comment="resolve"]').first().click();
+        await page.waitForSelector(".comment-status.resolved");
+        await page.locator('[data-comment="reopen"]').first().click();
+        await page.waitForSelector(".comment-status:not(.resolved)");
+        page.removeAllListeners("dialog");
+        page.once("dialog", (d) => d.accept());
+        await page.locator('[data-comment="delete"]').first().click();
+        await page.waitForSelector(".owner-comment", { state: "detached" });
+        assert.equal(await page.inputValue("#comment-text"), "");
         assert.deepEqual(errors, []);
         console.log("Console verified at", width);
       } catch (e) {

@@ -1,4 +1,4 @@
-"""Read-only projections for the paired bridge console. Treat all speech as data."""
+"""Read-only journal views with optional, separately stored owner comments."""
 
 from __future__ import annotations
 
@@ -15,10 +15,12 @@ from datetime import datetime
 
 if __package__:
     from .diagnostics import FILENAME, files, private_root, scrub
+    from .feedback import Feedback
     from .review_turns import OPPORTUNITIES, private_json, project, receipt
     from .turn_storage import Archive, accepted, text_only
 else:
     from diagnostics import FILENAME, files, private_root, scrub
+    from feedback import Feedback
     from review_turns import OPPORTUNITIES, private_json, project, receipt
     from turn_storage import Archive, accepted, text_only
 
@@ -193,6 +195,9 @@ class Console:
 
     def __init__(self, cfg):
         self.root = private_root(cfg["transcript_dir"])
+        self.feedback = (
+            Feedback(cfg["feedback_dir"]) if cfg.get("feedback_dir") else None
+        )
         self.hours = cfg.get("trace_hours", 24)
         if type(self.hours) is not int or not 1 <= self.hours <= 48:
             raise ValueError("Invalid retention")
@@ -259,6 +264,9 @@ class Console:
             "archive_count": self.archive.count() if self.archive else 0,
             "system": self.system,
             "coverage": dict(Counter(r["review"]["state"] for r in turns)),
+            **(
+                {"feedback": self.feedback.index(preview=True)} if self.feedback else {}
+            ),
         }
 
     def history(self, offset, search):
@@ -295,7 +303,7 @@ class Console:
         except BAD_DATA:
             raise LookupError from None
 
-    def detail(self, key):
+    def _detail(self, key):
         path, data = self.find(key)
         if path:
             expires = int(FILENAME.fullmatch(path.name)[1]) / 1e6 + 3600 * self.hours
@@ -306,8 +314,32 @@ class Console:
                 "expires": expires,
             }
         if self.archive and (past := self.archive.get(key)):
+            if past["id"] != key:
+                raise LookupError
             return {"record": past, "archived": True, "audio": {}}
+        if self.feedback and (stub := self.feedback.stub(key)):
+            return {"record": stub, "archived": True, "missing": True, "audio": {}}
         raise LookupError
+
+    def detail(self, key):
+        result = self._detail(key)
+        if self.feedback and (
+            result["archived"] or result["record"].get("outcome") != "pending"
+        ):
+            result["feedback"] = self.feedback.comments(key)
+        return result
+
+    def comment(self, key, change):
+        if not self.feedback:
+            raise LookupError
+        result = self._detail(key)
+        if result["record"].get("outcome") == "pending":
+            raise LookupError
+        self.feedback.change(result["record"], change)
+        return {
+            "feedback": self.feedback.comments(key),
+            "index": self.feedback.index(preview=True),
+        }
 
     def audio(self, key, side):
         path, d = self.find(key)
