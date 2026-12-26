@@ -20,6 +20,7 @@ from .gate import PairError, paired_frames
 from .home_runtime import House, HouseholdTurn
 from .household import speech_gate
 from .link import Channel, load_policy
+from .room_readings import snapshot
 from .site_tools import tool_set
 
 _LOGGER = logging.getLogger(__name__)
@@ -151,6 +152,11 @@ class PairedInput(stt.SpeechToTextEntity):
                                     "", stt.SpeechResultState.SUCCESS
                                 )
                             await channel.open(cfg, self.tls)
+                            if self.tls and self.policy.get("room_readings"):
+                                ctx["room_readings"] = await snapshot(
+                                    self.hass.async_add_executor_job,
+                                    self.policy["room_readings"],
+                                )
                             await channel.write(
                                 Transcribe(language="en", context=ctx).event()
                             )

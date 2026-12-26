@@ -60,6 +60,14 @@ By default a room question can invoke one read-only tool round. An explicitly ap
 
 The bridge limits input to 20 seconds, permits one capture at a time, expires unclaimed references after eight seconds per handoff and admits up to 30 provider turns per rolling hour per process. A restart resets that limit. These controls do not enforce a dollar budget.
 
+### Read local snapshots on the paired input
+
+To avoid a remote shell or periodic reader on the bridge, opt in at both ends. Install the matching adapter including `room_readings.py`. In its private policy, set `"room_readings": {"folder":"samples","files":{"Fixture A":"example"}}`. This reads `/media/samples/example.json` inside Home Assistant. Only give the adapter a trusted local folder of small, regularly updated files. Each file contains the Unix time in seconds in `t`, Fahrenheit number in `v` and boolean `connected`. Use a short slug for the folder and each filename stem. Missing or unsafe files are skipped. No discovery is performed.
+
+Set `"paired_room_readings": true` and `"context_rooms": ["Fixture A"]` in the bridge configuration along with the paired TLS directory. Remove the old `reader`. Both sides must approve each exact label. The input reads on the first admitted audio frame over the authenticated channel. The bridge rechecks freshness and keeps this snapshot for one turn. It does not substitute the last value if a file becomes unavailable.
+
+For a host move, keep the old service available while checking discovery and TLS from Home Assistant. Use a stable local name or reserved address, limit the listener to Home Assistant and keep both paired entries and the private policy consistent. Preserve the satellite, pipeline, service identifiers and default selection. Test with a synthetic request before switching. Use an independent service account and owner-only directories for secrets and journals. Carry the original expiry timestamps forward. Check discovery, TLS, the console and a spoken follow-up after switching. To revert, restore the prior adapter, policy, host settings and bridge configuration together. Reconcile any newer journal entries before switching writers.
+
 ## Slow tools and interruption recovery
 
 For a satellite that starts a playback deadline upon receiving its reply reference, enable `"defer_playback": true` in the private bridge config. The conversation socket waits for the first PCM frame or failure cue. Input and later output still stream. The eight-second handoff timer starts when the reference is offered. The first frame has a separate 22-second limit within the 26-second paired tool window. A disconnected conversation client or a new verified input cancels pending work. Playback during an actual interruption depends on the device and its buffers.
