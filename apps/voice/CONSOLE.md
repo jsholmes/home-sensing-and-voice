@@ -1,6 +1,6 @@
 # Local conversation console
 
-The console runs on the bridge Mac. It reads the [paired journal](DIAGNOSTICS.md), optional transcript database and filtered bridge logs. It has no audio input, intercom, device command, replay-to-house, model request or deployment endpoint. A review is a model-generated assessment of visible evidence. It can be wrong. Open the next turn and check the actual tool result before deciding to change anything.
+The console runs on the bridge host. It reads the [paired journal](DIAGNOSTICS.md), optional transcript database and filtered bridge logs. It has no audio input, intercom, device command, replay-to-house, model request or deployment endpoint. A review is a model-generated assessment of visible evidence. It can be wrong. Open the next turn and check the actual tool result before deciding to change anything.
 
 ## Private setup
 
@@ -44,7 +44,19 @@ With separate operator approval, add a `tailnet` object in the owner-only consol
 
 The optional route uses [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve#identity-headers) on a separate HTTPS port 9443. The console starts Serve in the foreground for its own lifetime, on a fresh loopback backend with an internal routing prefix. The browser visits the HTTPS hostname and port with no secret in its URL. Each request must carry a matching host, HTTPS context, one Serve identity and an address assigned to an untagged device owned by that user. Route checks and membership refresh on demand with a 45-second cache. The local socket owner check is separate and rejects proxy headers. Treat trusted local processes, including programs with access to the local Tailscale client and routing configuration, as part of the trust boundary.
 
-Check the chosen port is available and compare Serve status before and after commissioning. Do not copy proxy details into tickets or logs. Verify the owner can connect, unrelated users cannot, the new port has no Funnel setting, and pre-existing routes are unchanged. If Serve is unavailable at startup, the Mac view remains usable. Restore connectivity and relaunch the console. Stop the console normally and confirm its transient route disappears before decommissioning.
+Check the chosen port is available and compare Serve status before and after commissioning. Do not copy proxy details into tickets or logs. Verify the owner can connect, unrelated users cannot, the new port has no Funnel setting, and pre-existing routes are unchanged. If Serve is unavailable at startup, the local view remains usable. Restore connectivity and relaunch the console. Stop the console normally and confirm its transient route disappears before decommissioning.
+
+### Linux with a separate Serve service
+
+Use this option for a root-owned Tailscale daemon and an unprivileged console. The direct loopback console can run in parallel using a separate configuration without the `tailnet` field. Keep the HTTPS configuration private and include the pinned owner and host as above. Use a distinct owner-only runtime directory that is cleaned when the service stops. A private socket is created there. Never replace a socket belonging to a running instance.
+
+Run under the bridge account with the following command.
+
+```sh
+python3 -B socket_console.py --config "$OWNER_VIEW" --socket "$RUNTIME/view.sock"
+```
+
+In a separate supervised process run `tailscale serve --https=9443 "unix:$RUNTIME/view.sock"` with the necessary system privileges. This is a foreground route. The console checks the Linux peer UID, the exact foreground proxy target, HTTPS, the owner and the requesting device. A missing route, an identity mismatch or a public route fails closed. The bridge account needs only read access to Tailscale status. Check access from an approved device and rejection of a direct unprivileged socket client. To roll back, stop the forwarding process first, then the private view. Leave unrelated routes untouched.
 
 ## Inspect an exchange
 
