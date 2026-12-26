@@ -851,8 +851,8 @@ function system() {
     [
       "system",
       s.bridge,
-      "On the Mac",
-      "The bridge manages the voice session, routes tools and writes the private journal. When this Mac sleeps, this bridge and console go offline.",
+      "Voice server",
+      "The bridge manages the voice session, routes tools and writes the private journal. It runs on the host shown here.",
     ],
     [
       "cloud",
@@ -898,7 +898,7 @@ function system() {
  <p>Online means the local bridge is listening. Speaker delivery and model availability require a live turn.</p></section>
  <section><h3>${icon("lock", 16)} Storage & access</h3>
  ${facts([
-   ["This connection", view.access === "tailnet" ? "Private Tailscale" : "Local Mac account"],
+   ["This connection", view.access === "tailnet" ? "Private Tailscale" : "Local account"],
    ["History", s.permanent ? "Indefinite" : "Journal only"],
    ["Saved transcripts", view.archive_count],
    ["Recordings", s.record_audio ? s.hours + " hours" : "Off"],
@@ -1031,7 +1031,7 @@ async function refresh(manual = false) {
     notice("Console unavailable. The last view may be out of date. Refresh to reconnect.");
     $("#connection").className = "";
     $("#connection span").textContent = "Disconnected";
-    if (!state.index) empty("Open Jarvis Console on the host Mac to connect.");
+    if (!state.index) empty("Check that the private console is running and this device can reach it.");
   } finally {
     refreshing = false;
     $("#refresh").classList.remove("spin");
@@ -1099,7 +1099,7 @@ document.addEventListener("click", async (e) => {
     case "copy-link":
       try {
         await navigator.clipboard.writeText(location.origin + "/#turn/" + state.selection);
-        tell(state.index.access === "tailnet" ? "Private link copied." : "Link copied for this Mac.");
+        tell(state.index.access === "tailnet" ? "Private link copied." : "Link copied for this computer.");
       } catch {
         tell("Copy the turn link from the address bar.");
         history.replaceState(null, "", "#turn/" + state.selection);
