@@ -20,6 +20,8 @@ With [private diagnostics](DIAGNOSTICS.md) and native household tools enabled, s
 
 ## Inspect the findings
 
+For a completed music control, `grouped` means the adapter refused the request before sending a command. A later status check can confirm continued playback. It cannot establish that a command changed the player. The review keeps the refusal code without the names of any speakers or group members.
+
 Use the local bridge account, the matching release and its Python 3.12 environment. Work in a private terminal. Keep transcripts and real configuration outside repositories and shared folders.
 
 ```sh
