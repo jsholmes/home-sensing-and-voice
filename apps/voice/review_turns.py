@@ -240,6 +240,18 @@ def call_summary(call):
         ),
     }
     args = call.get("arguments")
+    # This exact adapter refusal is meaningful to the reviewer. Keep status
+    # reads, other tools and untrusted group details out of the exception.
+    if (
+        name == "music"
+        and info["layer"] in ("model", "adapter")
+        and call["state"] == "returned"
+        and status == "grouped"
+        and isinstance(args, dict)
+        and args.get("action")
+        in ("pause", "stop", "play", "resume", "next", "previous")
+    ):
+        info["status"] = "grouped"
     if name in ("home_status", "home_history") and isinstance(args, dict):
         info["topic"] = label(args.get("topic"), TOPICS)
         if "room" not in args:

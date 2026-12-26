@@ -95,12 +95,28 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("PRIVATE", str(answers))
         evidence = quality.evidence(self.turn.trace.data)["calls"]
         self.assertEqual([v["action"] for v in evidence], ["pause", "pause", "status"])
+        self.assertEqual([v["status"] for v in evidence], ["grouped", "grouped", "ok"])
         self.assertEqual(evidence[-1]["playback_state"], "playing")
         self.assertNotIn("Zone A", str(evidence))
         self.assertEqual(
             await self.tools.invoke("music", request), {"status": "blocked"}
         )
         self.assertEqual(len(self.sent), 2)
+
+    def test_group_status_is_specific_to_completed_music_controls(self):
+        for name, action, state, result, expected in (
+            ("music", "stop", "returned", "grouped", "grouped"),
+            ("music", "pause", "interrupted", "grouped", "interrupted"),
+            ("music", "pause", "returned", "grouped PRIVATE", "other"),
+            ("music", "status", "returned", "grouped", "other"),
+            ("home_status", "stop", "returned", "grouped", "other"),
+        ):
+            row = trace()
+            c = row.begin(name, {"action": action}, "adapter")
+            row.end(c, {"status": result, "group": "PRIVATE"}, state=state)
+            evidence = quality.evidence(row.data)["calls"]
+            self.assertEqual(evidence[0]["status"], expected)
+            self.assertNotIn("PRIVATE", str(evidence))
 
     async def test_sent_or_uncertain_read_does_not_overclaim(self):
         for status in ("sent", "unconfirmed"):
