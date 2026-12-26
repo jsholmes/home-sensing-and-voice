@@ -125,6 +125,23 @@ def context_rooms(cfg: dict) -> tuple[str, ...]:
     return tuple(labels)
 
 
+def paired_snapshot(data: object, approved: tuple[str, ...]) -> dict:
+    """Only this authenticated turn's configured, connected and fresh samples."""
+    if not isinstance(data, dict):
+        return {}
+    result = {}
+    now = time.time()
+    for label in approved:
+        item = data.get(label)
+        if not isinstance(item, dict) or item.get("connected") is not True:
+            continue
+        args = {"kind": "temperature", "room": label}
+        fact = lookup_fact({label: item}, args, now=now)
+        if fact.status == "ok":
+            result[label] = {"t": item["t"], "v": fact.value, "connected": True}
+    return result
+
+
 def instructions_for(rooms: dict, approved: tuple[str, ...]) -> str:
     """Project at the paired turn boundary, never at session creation."""
     clock = f"The local clock for this turn reads {spoken_clock()}."

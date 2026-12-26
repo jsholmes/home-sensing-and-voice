@@ -25,14 +25,28 @@ from wyoming.tts import (
 
 if __package__:
     from .diagnostics import Dialog, Journal, complete_input, timestamp
-    from .live_session import ASR, RealtimeSession, context_rooms, generate, upload
+    from .live_session import (
+        ASR,
+        RealtimeSession,
+        context_rooms,
+        generate,
+        paired_snapshot,
+        upload,
+    )
     from .live_tools import Tools, server_context
     from .music_catalog import Catalog
     from .realtime import CUE, MODEL, Bridge, info
     from .voice_level import SpeechLevel, checked_gain
 else:
     from diagnostics import Dialog, Journal, complete_input, timestamp
-    from live_session import ASR, RealtimeSession, context_rooms, generate, upload
+    from live_session import (
+        ASR,
+        RealtimeSession,
+        context_rooms,
+        generate,
+        paired_snapshot,
+        upload,
+    )
     from live_tools import Tools, server_context
     from music_catalog import Catalog
     from realtime import CUE, MODEL, Bridge, info
@@ -56,6 +70,7 @@ class Turn:
         self.input_ref = "turn" + secrets.token_hex(16)
         self.reply_ref = "reply" + secrets.token_hex(16)
         self.paired = asyncio.Event()
+        self.readings: dict = {}
         self.claimed = False
         self.ended = False
         self.start = time.monotonic()
@@ -168,6 +183,9 @@ class LiveBridge(Bridge):
         self.voice_gain_db = checked_gain(cfg.get("voice_gain_db", 0))
         self.approved = context_rooms(cfg)
         self.tls = server_context(cfg["paired_tls"]) if cfg.get("paired_tls") else None
+        self.paired_readings = cfg.get("paired_room_readings") is True
+        if self.paired_readings and (not self.tls or not self.approved):
+            raise ValueError("Room readings require paired TLS and approved rooms")
         self.assessor = None
         if cfg.get("assessment_model"):
             if not self.journal or not self.tls:
@@ -287,7 +305,7 @@ class LiveBridge(Bridge):
                     background = await self.dialog.background(turn.trace)
                 answered = await generate(
                     ws,
-                    self.rooms,
+                    turn.readings if self.paired_readings else self.rooms,
                     turn.offer,
                     turn.mark,
                     approved=self.approved,
@@ -333,6 +351,10 @@ class LiveBridge(Bridge):
         try:
             if secure:
                 ctx = transcribe.context
+                if self.paired_readings:
+                    turn.readings = paired_snapshot(
+                        ctx.get("room_readings"), self.approved
+                    )
                 if (
                     self.tls
                     and self.journal
@@ -679,7 +701,10 @@ async def main():
     try:
         async with server:
             print("ready", flush=True)
-            await asyncio.gather(server.serve_forever(), bridge.refresh())
+            if bridge.paired_readings:
+                await server.serve_forever()
+            else:
+                await asyncio.gather(server.serve_forever(), bridge.refresh())
     finally:
         await bridge.close()
 

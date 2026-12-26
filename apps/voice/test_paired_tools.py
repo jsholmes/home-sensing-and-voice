@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -187,10 +188,17 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_secure_two_rounds_and_bound(self):
         cfg, tls = self.enable()
+        self.bridge.paired_readings = True
+        self.bridge.rooms = {
+            "Fixture A": {"t": int(time.time()), "v": 60, "connected": True}
+        }
         for depth in range(3):
             ch = Channel()
             await ch.open(cfg, tls)
             context = dict(test_live.CTX, can_listen=True, depth=depth, playback=True)
+            if depth < 2:
+                reading = {"t": int(time.time()), "v": 72, "connected": depth == 0}
+                context["room_readings"] = {"Fixture A": reading, "Fixture B": reading}
             for item in (
                 Transcribe(context=context),
                 AudioStart(16000, 2, 1),
@@ -222,6 +230,8 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
                 {s["name"] for s in request["tools"]}, {"light_status", "music"}
             )
             self.assertNotIn("Fixture B", str(request))
+            self.assertEqual('"Fixture A":72' in request["instructions"], depth == 0)
+            self.assertNotIn('"Fixture A":60', request["instructions"])
             self.assertNotIn("You are read-only", request["instructions"])
             p.done([call("music", args={"action": "status"})])
             p.done([call("music", "two", {"action": "pause"})])

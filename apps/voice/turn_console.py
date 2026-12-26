@@ -33,13 +33,14 @@ CSP = (
     "connect-src 'self'; media-src blob:; object-src 'none'"
 )
 LOCAL = "127.0.0.1"
+LSOF = "/usr/sbin/lsof" if Path("/usr/sbin/lsof").is_file() else "/usr/bin/lsof"
 
 
 def owned_sockets(*filters):
     """Inspect only matching sockets/files for the launch user. No process arguments."""
     try:
         p = subprocess.run(
-            ["/usr/sbin/lsof", "-nP", "-a", "-u", str(os.getuid()), *filters, "-Fpn"],
+            [LSOF, "-nP", "-a", "-u", str(os.getuid()), *filters, "-Fpn"],
             capture_output=True,
             text=True,
             timeout=2,

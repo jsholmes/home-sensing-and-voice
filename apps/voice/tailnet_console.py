@@ -16,7 +16,10 @@ from pathlib import Path
 
 # The macOS shell shim can exit before its Serve child. Own the CLI directly.
 APP = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
-CLI = APP if Path(APP).is_file() else "/usr/local/bin/tailscale"
+CLI = next(
+    (name for name in (APP, "/usr/local/bin/tailscale") if Path(name).is_file()),
+    "/usr/bin/tailscale",
+)
 PORT = 9443
 FAILURES = (
     OSError,
