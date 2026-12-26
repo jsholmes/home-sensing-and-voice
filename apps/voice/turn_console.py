@@ -1,4 +1,4 @@
-"""Serve the local read-only console to this OS user's loopback browser."""
+"""Serve the owner console. An optional endpoint writes review comments only."""
 
 from __future__ import annotations
 
@@ -78,6 +78,13 @@ class Server(ThreadingHTTPServer):
         print("Console connection failed", flush=True)
 
 
+def unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate key")
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Private"
     sys_version = ""
@@ -150,6 +157,54 @@ class Handler(BaseHTTPRequestHandler):
                 self.client_address, self.server.server_address
             )
         return self.owner
+
+    def do_POST(self):
+        # Consume exactly one bounded body. Never leave a rejected payload in a
+        # reused proxy connection. All GET identity checks apply to each POST.
+        self.close_connection = True
+        if not getattr(self.server.desk, "feedback", None):
+            self.send_error(405)
+            return
+        if (
+            not self.allowed()
+            or "Origin" not in self.headers
+            or self.headers.get_all("Sec-Fetch-Site") != ["same-origin"]
+            or self.headers.get_all("Content-Type") != ["application/json"]
+            or "Transfer-Encoding" in self.headers
+            or "Content-Encoding" in self.headers
+        ):
+            self.send_error(403)
+            return
+        match = re.fullmatch(f"/api/turn/({KEY})/comments", self.path)
+        if not match:
+            self.send_error(405)
+            return
+        lengths = self.headers.get_all("Content-Length", [])
+        if (
+            len(lengths) != 1
+            or not re.fullmatch("[1-9][0-9]{0,4}", lengths[0])
+            or int(lengths[0]) > 8192
+        ):
+            self.send_error(413)
+            return
+        try:
+            raw = self.rfile.read(int(lengths[0]))
+            if len(raw) != int(lengths[0]):
+                raise ValueError("Truncated body")
+            change = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
+            result = self.server.desk.comment(match[1], change)
+            self.body(
+                json.dumps(result, allow_nan=False).encode(),
+                "application/json; charset=utf-8",
+            )
+        except (ValueError, TypeError, RecursionError):
+            self.send_error(400)
+        except LookupError:
+            self.send_error(404)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+        except (*BAD_DATA, sqlite3.Error):
+            self.send_error(503)
 
     def do_GET(self):
         if (

@@ -16,6 +16,7 @@ const esc = (value) =>
   );
 const D = {
   wave: "M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4",
+  comment: "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4v-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M8 9h8m-8 4h5",
   review: "M3 4h18v13H9l-5 4v-4H3z M8 10l3 3 5-5",
   logs: "M3 4h18v16H3z M7 9l3 3-3 3m6 0h4",
   system: "M4 5h16v11H4z M9 20h6m-3-4v4 M7 11h3l2-3 2 5 1-2h2",
@@ -174,7 +175,10 @@ function notice(text = "") {
   p.textContent = text;
 }
 function navigation() {
-  const n = state.index?.turns.filter(needsFix).length || 0;
+  const n = new Set([
+    ...(state.index?.turns.filter(needsFix).map((t) => t.id) || []),
+    ...(state.index?.feedback || []).filter((r) => r.open).map((r) => r.case),
+  ]).size;
   const before = document.activeElement?.closest("nav a")?.hash;
   $("#views").innerHTML = [
     ["conversations", "wave", "Conversations"],
@@ -246,6 +250,7 @@ function rail() {
     const title = r.speech.trim() || (r.outcome === "pending" ? "Capturing request…" : "No input transcript");
     content += `<button class="row ${r.id === state.selection ? "selected" : ""}" data-turn="${esc(r.id)}" ${r.id === state.selection ? 'aria-current="true"' : ""}>
       <span class="rowmeta"><time>${esc(hms(r.started))}</time><span class="rowtags">
+      ${noteSummary(r.id)?.open ? icon("comment", 15) : ""}
       ${Object.keys(r.audio || {}).length ? icon("wave", 15) : ""}
       ${shipped(r) ? `<span class="shipped">${esc(repairLabel(r))}</span>` : r.flagged ? `<span class="opportunity">${icon("spark", 14)} Review</span>` : esc(topicText)}</span></span>
       <span class="preview ${!r.speech.trim() ? "missing" : ""}">${esc(title)}</span>
@@ -392,12 +397,138 @@ function eventsHtml(d) {
     })
     .join("");
 }
+// Drafts and retry IDs live only in this tab. Never send a draft during navigation.
+const drafts = new Map(),
+  writing = new Set(),
+  feedbackErrors = new Map();
+const noteSummary = (id) => state.index?.feedback?.find((item) => item.case === id);
+function commentsHtml(t) {
+  if (!t.feedback) return "";
+  const key = t.record.id,
+    draft = drafts.get(key),
+    busy = writing.has(key),
+    error = feedbackErrors.get(key);
+  const cards = t.feedback
+    .map(
+      (n) => `<article class="owner-comment">
+    <div class="comment-line"><span class="comment-status ${n.resolved ? "resolved" : ""}">${icon(n.resolved ? "check" : "clock", 14)}${n.resolved ? "Resolved" : "Queued for review"}</span>
+      <time title="${esc(day(n.at))}">${esc(dateTitle(n.at))} · ${esc(hm(n.at))}</time></div>
+    <p dir="auto">${esc(n.text)}</p>
+    <div class="comment-actions">
+      <button class="link" data-comment="${n.resolved ? "reopen" : "resolve"}" data-id="${esc(n.id)}" ${busy ? "disabled" : ""}>${n.resolved ? "Reopen" : "Resolve"}</button>
+      <button class="link remove" data-comment="delete" data-id="${esc(n.id)}" ${busy ? "disabled" : ""}>Delete</button>
+    </div>
+  </article>`,
+    )
+    .reverse()
+    .join("");
+  return `<section class="comments" aria-labelledby="comment-label" data-key="${esc(key)}">
+    <h3><label id="comment-label" for="comment-text">${icon("comment", 18)} Comment for the agent</label></h3>
+    <textarea id="comment-text" autocomplete="off" maxlength="2000" rows="3" spellcheck="false" dir="auto" aria-describedby="comment-help" placeholder="What should Jarvis do differently?" ${busy ? "readonly" : ""}>${esc(draft?.text || "")}</textarea>
+    <div class="comment-line">
+      <span id="comment-help">${icon("lock", 13)} Private</span>
+      <button class="queue" data-comment="add" ${busy || !draft?.text.trim() ? "disabled" : ""}>${busy ? "Saving…" : "Queue for review"} ${icon("right", 15)}</button>
+    </div>
+    <p class="comment-error" role="alert" ${!error ? "hidden" : ""}>${esc(error)}</p>
+    ${cards}
+  </section>`;
+}
+function changeDraft(input) {
+  const key = input.closest(".comments").dataset.key;
+  if (writing.has(key)) return;
+  if (input.value) drafts.set(key, { id: crypto.randomUUID().replaceAll("-", ""), text: input.value });
+  else drafts.delete(key);
+  input.closest(".comments").querySelector(".queue").disabled = !input.value.trim();
+  feedbackErrors.delete(key);
+  $(".comment-error").hidden = true;
+}
+async function submitComment(button) {
+  const key = button.closest(".comments").dataset.key;
+  if (writing.has(key) || state.current?.record.id !== key || state.selection !== key) return;
+  const action = button.dataset.comment,
+    draft = drafts.get(key);
+  if (action === "add" && !draft?.text.trim()) return;
+  if (action === "delete" && !window.confirm("Delete this comment from the turn and the review queue?"))
+    return;
+  const payload = action === "add" ? { action, ...draft } : { action, id: button.dataset.id };
+  writing.add(key);
+  feedbackErrors.delete(key);
+  $("#comment-text").readOnly = true;
+  $$(".comments button").forEach((b) => (b.disabled = true));
+  button.textContent = "Saving…";
+  try {
+    const r = await fetch("/api/turn/" + key + "/comments", {
+      method: "POST",
+      cache: "no-store",
+      redirect: "error",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json", "X-Jarvis-Console": "1" },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) throw new Error(String(r.status));
+    const data = await r.json();
+    if (action === "add") drafts.delete(key);
+    state.index.feedback = data.index;
+    if (state.current?.record.id === key) {
+      state.current.feedback = data.feedback;
+      state.current.noteRevision = JSON.stringify(noteSummary(key));
+    }
+    navigation();
+    rail();
+    if (state.tab === "reviews") reviews();
+    tell(
+      {
+        add: "Comment queued for review.",
+        resolve: "Comment resolved.",
+        reopen: "Comment queued again.",
+        delete: "Comment deleted.",
+      }[action],
+    );
+  } catch (err) {
+    feedbackErrors.set(
+      key,
+      err.message === "400"
+        ? "Check the comment. Use plain text up to 2,000 characters. Each turn holds 64 comments."
+        : "Couldn’t confirm the change. Check your connection and retry.",
+    );
+  } finally {
+    writing.delete(key);
+    if (state.current?.record.id === key && $(".comments")?.dataset.key === key) {
+      $(".comments").outerHTML = commentsHtml(state.current);
+      const focus =
+        action === "add" && !feedbackErrors.has(key) ? $(".owner-comment .link") : $("#comment-text");
+      focus?.focus({ preventScroll: true });
+    }
+  }
+}
+function commentQueue() {
+  const items = state.index.feedback || [];
+  if (!items.length) return "";
+  const card = (item) => {
+    const row = state.index.turns.find((t) => t.id === item.case);
+    return `<button class="review-card comment-card" data-turn="${esc(item.case)}">
+     <div class="review-topic"><span class="badge ${item.open ? "purple" : "gray"}">${icon(item.open ? "comment" : "check", 14)}${item.open ? number(item.open, "open comment") : "Resolved"}</span>
+       <time>${esc(dateTitle(item.started))} · ${esc(hms(item.started))}</time></div>
+     <div class="review-words"><strong>${esc(item.preview)}${item.preview?.length === 180 ? "…" : ""}</strong>
+       <p>${esc(row ? row.speech || row.reply || "No input transcript" : "Earlier conversation")}</p></div>
+     ${icon("next")}
+    </button>`;
+  };
+  const resolved = items.filter((i) => !i.open),
+    open = items.filter((i) => i.open);
+  return `<section class="review-group comment-group">
+    <h2>Your comments</h2>${open.map(card).join("")}
+    ${resolved.length ? `<details><summary>Resolved (${resolved.length})</summary>${resolved.map(card).join("")}</details>` : ""}
+    </section>`;
+}
+
 function assessmentHtml(r, d) {
   if (r.archived) return "";
   const a = r.review,
     code = relevant(r);
   const why = {
-    insufficient_input: "The input transcript was empty or incomplete. No review was sent.",
+    insufficient_input:
+      "The automatic reviewer skipped this turn because the input transcript was empty or incomplete.",
     pending: "The reviewer is still processing this exchange.",
     unavailable: "The review did not complete. There is no verdict for this turn.",
     not_assessed: "No review is on file for this turn.",
@@ -461,7 +592,9 @@ function renderTurn(t) {
     .trim();
   const both = t.audio.in && t.audio.out;
   const audioCopy = t.archived
-    ? "Only the transcript remains."
+    ? t.missing
+      ? "The trace expired without a saved transcript."
+      : "The transcript remains. Audio and diagnostics expired."
     : both
       ? ""
       : t.audio.in
@@ -495,10 +628,10 @@ function renderTurn(t) {
     ${speech("Speaker", d.user.text, "in", t.audio.in, d.user.state !== "complete" ? pretty(d.user.state) : "")}
     ${callsHtml(d.calls)}
     ${speech("Jarvis", reply, "out", t.audio.out, d.assistant.some((a) => a.state === "partial") ? "Partial" : d.outcome && d.outcome !== "answer_written" ? label(d.outcome) : "")}
-    <div class="retention">${icon("clock", 15)}<span>${esc(audioCopy)} ${esc(details)}</span></div>
+    <div class="retention">${icon("clock", 15)}<span>${esc(audioCopy)} ${esc(details)}</span>${t.feedback ? `<button class="link jump-comment" data-action="comment">${icon("comment", 16)} Comment</button>` : ""}</div>
    </section>
    ${t.archived ? "" : timing(d)}
-  </div><aside class="inspector">${assessmentHtml(r, d)}${turnFacts(t, r)}</aside>
+  </div><aside class="inspector">${assessmentHtml(r, d)}${commentsHtml(t)}${turnFacts(t, r)}</aside>
  </div>`;
   $$(".track i").forEach((el) => {
     el.style.setProperty("--start", el.dataset.start + "%");
@@ -619,7 +752,28 @@ function empty(text) {
 async function openTurn(id, focus = false, force = false) {
   if (state.tab !== "conversations" || !id) return;
   const row = state.index.turns.find((r) => r.id === id);
-  const revision = row ? [row.revision, JSON.stringify(row.audio)].join("/") : "archive";
+  const revision = JSON.stringify([row?.revision || "archive", row?.audio]);
+  if (
+    !force &&
+    state.current &&
+    state.selection === id &&
+    state.revision === revision &&
+    state.current.feedback &&
+    state.current.noteRevision !== JSON.stringify(noteSummary(id))
+  ) {
+    const current = state.current;
+    const t = await jsonAt("turn/" + id).catch(() => null);
+    if (current !== state.current) return;
+    if (t && !writing.has(id) && t.feedback) {
+      current.feedback = t.feedback;
+      current.noteRevision = JSON.stringify(noteSummary(id));
+      if (document.activeElement !== $("#comment-text") && $(".comments")) {
+        $(".comments").outerHTML = commentsHtml(current);
+      } else {
+        current.noteRevision = null;
+      }
+    }
+  }
   if (!force && state.current && state.selection === id && state.revision === revision) {
     if (focus) document.body.classList.add("reading");
     return;
@@ -639,8 +793,14 @@ async function openTurn(id, focus = false, force = false) {
   try {
     const t = await jsonAt("turn/" + id);
     if (seq !== state.version) return;
+    const editor = !fresh && document.activeElement === $("#comment-text") ? $("#comment-text") : null;
     state.current = t;
+    t.noteRevision = JSON.stringify(noteSummary(id));
     renderTurn(t);
+    if (editor && $("#comment-text")) {
+      $("#comment-text").focus({ preventScroll: true });
+      $("#comment-text").setSelectionRange(editor.selectionStart, editor.selectionEnd);
+    }
     if (!fresh)
       $$("#detail details").forEach((el, i) => {
         el.open = !!details[i];
@@ -714,7 +874,8 @@ function reviews() {
     .map(([key, val]) => `${coverage[key]} ${val}`)
     .join(" · ");
   $("#page").innerHTML = `<div class="section-page">
- ${pageHeader("Last " + sys().hours + " hours", "Agent reviews", `${done} of ${number(turns.length, "accepted turn")} reviewed. The reviewer checks the request, tool results and reply. A separate coding pass records tested releases.`)}
+ ${pageHeader("Quality checks", "Agent reviews", `${done} of ${number(turns.length, "accepted turn")} reviewed in the last ${sys().hours} hours. ${state.index.feedback ? "Your comments stay in the coding queue until you resolve or delete them." : "The reviewer checks the request, tool results and reply."}`)}
+ ${commentQueue()}
  <div class="toolbar review-toolbar">${filters(
    "review",
    [
@@ -901,10 +1062,12 @@ function system() {
    ["This connection", view.access === "tailnet" ? "Private Tailscale" : "Local account"],
    ["History", s.permanent ? "Indefinite" : "Journal only"],
    ["Saved transcripts", view.archive_count],
+   ["Your comments", view.feedback ? "Until deleted" : null],
    ["Recordings", s.record_audio ? s.hours + " hours" : "Off"],
    ["Requests and reviews", s.hours + " hours"],
    ["Audio since", s.started_at ? day(s.started_at) + " · " + hm(s.started_at) : null],
  ])}
+ ${view.feedback ? `<p>Your comments go into the private coding review queue. Resolve a comment to remove it from that queue. It stays on the turn until you delete it.</p>` : ""}
  <p>Audio includes nearby speech during accepted requests and the reply sent to Home Assistant. The microphone and reply tracks are separate.</p>
  <p>Expired traces disappear from this view. The bridge cleans up files once a minute while running and at startup. Downloaded copies are separate.</p>
  <p>${view.skipped} unreadable records. ${view.ignored} rejected follow-ups omitted. Timing logs have a separate lifetime.</p></section>
@@ -1005,6 +1168,7 @@ async function refresh(manual = false) {
       index.ignored,
       index.skipped,
       index.archive_count,
+      index.feedback,
     ]);
     const changed = stamp !== lastStamp;
     state.index = index;
@@ -1022,7 +1186,8 @@ async function refresh(manual = false) {
         older();
       }
       const id = state.selection || choose();
-      if (id && (changed || !state.current || manual)) openTurn(id, false, manual);
+      if (id && (changed || !state.current || manual || state.current.noteRevision === null))
+        openTurn(id, false, manual);
     }
     if (state.tab === "reviews" && (changed || manual)) reviews();
     if (state.tab === "system") system();
@@ -1047,6 +1212,10 @@ document.addEventListener("click", async (e) => {
   const hit = e.target.closest("button,a");
   if (!hit || hit.disabled) return;
   const d = hit.dataset;
+  if (d.comment) {
+    await submitComment(hit);
+    return;
+  }
   if (d.turn) {
     navigate(d.turn);
     return;
@@ -1096,6 +1265,10 @@ document.addEventListener("click", async (e) => {
       state.filter = $("#filter").value = "all";
       older();
       break;
+    case "comment":
+      $("#comment-text")?.focus({ preventScroll: true });
+      $("#comment-text")?.scrollIntoView({ block: "center" });
+      break;
     case "copy-link":
       try {
         await navigator.clipboard.writeText(location.origin + "/#turn/" + state.selection);
@@ -1120,7 +1293,15 @@ $("#query").oninput = (e) => {
   rail();
   searchTimer = setTimeout(older, 200);
 };
+document.addEventListener("input", (e) => {
+  if (e.target.id === "comment-text") changeDraft(e.target);
+});
 document.addEventListener("keydown", (e) => {
+  if (e.target.id === "comment-text" && (e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.isComposing) {
+    e.preventDefault();
+    e.target.closest(".comments").querySelector(".queue")?.click();
+    return;
+  }
   if ($("#inspect").open || e.metaKey || e.altKey || e.ctrlKey) return;
   if (e.target.matches("input,select,textarea")) {
     if (e.key === "Enter" && e.target.id === "query" && state.rows[0]) {

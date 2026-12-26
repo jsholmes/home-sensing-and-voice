@@ -77,6 +77,10 @@ To renew the local window after every eligible answer, set `"followups": true` a
 - Optional [private diagnostics](DIAGNOSTICS.md) may include overheard speech even when the outcome is `ignored_followup`. The classifier verdict stays out of assistant speech. Neither ignored nor undecided speech enters restored history. Measure the decision using `gate_start` and `gate_keep` or `gate_stop`.
 - Check four or more consecutive replies, then silence. Confirm a new wake is necessary. Try a harmless remark to another person and check that no answer or action followed. Validate playback suppression with a simulated player. In a separate Core environment run `check_assist_core.py` for the adapter and local silence tests.
 
+## Optional local speech check
+
+A room sound can trip the adapter's speech-start event. On a paired rolling follow-up the optional [speech check](FOLLOWUP_SPEECH.md) holds the original stream until there is speech evidence. Rejected windows finish without an upload, recording or clarification. Every accepted window still goes through the conversation relevance check. Wake requests take their existing path.
+
 ## Verify and recover
 
 Run `make setup`, `make test`, `make demo-voice` and `make replay-voice` at the root. The loopback TLS tests require the OpenSSL command. The suite uses disposable test certificates, mock players, synthetic PCM and a fake model. No household account or cloud call is required.

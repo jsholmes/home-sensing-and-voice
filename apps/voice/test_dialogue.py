@@ -109,6 +109,70 @@ class Rolling(unittest.IsolatedAsyncioTestCase):
         self.dispatch.assert_awaited_once()
         self.assertIn("ignored_followup", self.log.getvalue())
 
+    async def test_no_speech_requires_pair_but_never_calls_the_provider(self):
+        self.begin()
+        gate = Mock(failed=False)
+        gate.feed.return_value = gate.finish.return_value = False
+        self.bridge.speech_gate = Mock(return_value=gate)
+        # A wake is unaffected. Silence must leave its warm session intact.
+        await self.request(0)
+        self.bridge.speech_gate.assert_not_called()
+        peer = self.peers[0]
+        sent = list(peer.sent)
+        self.bridge.dialog = Mock()
+        self.bridge.journal = Mock(record_audio=True, close=AsyncMock())
+        self.bridge.cfg.update(retry_transcription=True)
+        ch = paired.Channel()
+        await ch.open(self.cfg, self.tls)
+        self.addCleanup(ch.close)
+        ctx = dict(test_live.CTX, depth=1, can_listen=True, rolling_followups=True)
+        for item in (
+            Transcribe(context=ctx),
+            AudioStart(16000, 2, 1),
+            AudioChunk(16000, 2, 1, bytes(6400)),
+            AudioStop(),
+        ):
+            await ch.write(item.event())
+        receipt = Transcript.from_event(await ch.read())
+        self.assertTrue(receipt.text)
+        self.assertFalse(receipt.context["listen_again"])
+        turn = self.bridge.current
+        self.assertIsNone(turn.worker)
+        self.assertFalse(turn.backup)
+        self.assertIsNone(turn.capture)
+        self.assertTrue(turn.incoming.empty())
+        async with self.client() as c:
+            await c.write_event(Transcript(receipt.text, context=test_live.CTX).event())
+            reply = Handled.from_event(await c.read_event())
+        self.assertFalse(reply.text)
+        self.assertFalse(reply.continue_conversation)
+        self.assertIsNone(self.bridge.current)
+        self.assertEqual(peer.sent, sent)
+        self.assertEqual(len(self.bridge.calls), 1)
+        self.bridge.dialog.add.assert_not_called()
+        self.bridge.journal.audio.assert_not_called()
+        self.dispatch.assert_not_awaited()
+        self.assertIn("no_speech", self.log.getvalue())
+        self.assertIn("ignored_followup", self.log.getvalue())
+        self.bridge.journal = self.bridge.dialog = None
+        gate.finish.return_value = True
+        reply, arm = await self.request(1, "KEEP")
+        arm.assert_called_once_with()
+        self.assertTrue(reply.text)
+        self.assertEqual(len(self.peers), 1)
+
+    async def test_followup_speech_still_needs_relevance(self):
+        self.begin()
+        gate = Mock(failed=False)
+        gate.feed.return_value = True
+        self.bridge.speech_gate = Mock(return_value=gate)
+        reply, arm = await self.request(2, "STOP")
+        self.assertFalse(reply.text)
+        arm.assert_not_called()
+        gate.feed.assert_called_once_with(test_live.PCM)
+        gate.finish.assert_not_called()
+        self.assertIn("speech_detected", self.log.getvalue())
+
     async def test_rejected_music_and_successful_followup_over_paired_link(self):
         from household import Household, UnsupportedMedia
 
