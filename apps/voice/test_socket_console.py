@@ -3,6 +3,7 @@
 import struct
 import tempfile
 import unittest
+from http.client import HTTPMessage
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -52,6 +53,28 @@ class SocketTests(unittest.TestCase):
             self.assertFalse(self.gate.trusted("100.64.2.3"))
         with patch.object(sc, "status", side_effect=OSError):
             self.assertFalse(self.gate.trusted("100.64.2.3"))
+
+    def test_unix_backend_requires_one_exact_forwarded_host(self):
+        h = HTTPMessage()
+        h["Host"] = "localhost"
+        h["Tailscale-User-Login"] = self.gate.owner
+        h["X-Forwarded-For"] = "100.64.2.3"
+        h["X-Forwarded-Proto"] = "https"
+        with patch.object(self.gate, "trusted", return_value=True):
+            self.assertFalse(self.gate.accept(h, "/"))
+            h["X-Forwarded-Host"] = self.gate.host
+            self.assertTrue(self.gate.accept(h, "/"))
+            h["X-Forwarded-Host"] = self.gate.host
+            self.assertFalse(self.gate.accept(h, "/"))
+            del h["X-Forwarded-Host"]
+            h["X-Forwarded-Host"] = "other.invalid:9443"
+            self.assertFalse(self.gate.accept(h, "/"))
+            h.replace_header("X-Forwarded-Host", self.gate.host)
+            h.replace_header("Host", "other.invalid")
+            self.assertFalse(self.gate.accept(h, "/"))
+            h.replace_header("Host", "localhost")
+            h["Host"] = "localhost"
+            self.assertFalse(self.gate.accept(h, "/"))
 
     def test_fail_closed_on_unexpected_socket_peer(self):
         client = Mock()

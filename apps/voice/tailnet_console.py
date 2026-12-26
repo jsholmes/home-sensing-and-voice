@@ -109,13 +109,16 @@ class Gateway:
         except FAILURES:
             return False
 
+    def matches_host(self, headers):
+        return headers.get_all("Host") == [self.host]
+
     def accept(self, headers, path):
         # Never trust request headers on the direct Mac port. Serve reuses
         # upstream sockets, even for different users. Validate each new request.
         logins = headers.get_all("Tailscale-User-Login", [])
         sources = headers.get_all("X-Forwarded-For", [])
         return (
-            headers.get_all("Host") == [self.host]
+            self.matches_host(headers)
             and headers.get_all("X-Forwarded-Proto") == ["https"]
             and len(logins) == 1
             and logins[0].isascii()

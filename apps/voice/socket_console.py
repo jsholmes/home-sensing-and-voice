@@ -29,6 +29,13 @@ class ServedGateway(Gateway):
         self.prefix = ""
         self.target = "unix:" + str(path)
 
+    def matches_host(self, headers):
+        # On a Unix backend Serve rewrites Host and supplies the external
+        # authority separately. Only the kernel-verified peer reaches here.
+        return headers.get_all("Host") == ["localhost"] and headers.get_all(
+            "X-Forwarded-Host"
+        ) == [self.host]
+
     def trusted(self, peer):
         # The supervisor owns the foreground route. Check it and membership
         # on each request, including on reused connections.
