@@ -197,3 +197,50 @@ class FeedbackTests(unittest.TestCase):
         )
         self.assertEqual(post(), 405)
         self.assertNotIn("feedback", server.desk.detail(self.key))
+
+    def test_private_route_rechecks_each_post_against_identity_and_device(self):
+        from tailnet_console import Gateway
+
+        host = "example.sample.ts.net"
+        owner = "owner@example.invalid"
+        gateway = Gateway({"host": host, "owner": owner})
+        server = make_server(self.desk, 0, verify=lambda *_: False)
+        server.gateway = gateway
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        headers = {
+            "Host": gateway.host,
+            "Origin": "https://" + gateway.host,
+            "Sec-Fetch-Site": "same-origin",
+            "Content-Type": "application/json",
+            "Tailscale-User-Login": owner,
+            "X-Forwarded-For": "100.64.2.3",
+            "X-Forwarded-Proto": "https",
+            "X-Jarvis-Console": "1",
+        }
+        path = gateway.prefix + "/api/turn/" + self.key + "/comments"
+
+        def submit(**changes):
+            c = http.client.HTTPConnection(*server.server_address, timeout=3)
+            try:
+                c.request(
+                    "POST", path, json.dumps(COMMENT), headers={**headers, **changes}
+                )
+                response = c.getresponse()
+                response.read()
+                return response.status
+            finally:
+                c.close()
+
+        with patch.object(
+            gateway, "trusted", side_effect=lambda peer: peer == "100.64.2.3"
+        ):
+            self.assertEqual(
+                submit(**{"Tailscale-User-Login": "other@example.invalid"}), 403
+            )
+            self.assertEqual(submit(**{"X-Forwarded-For": "100.64.2.4"}), 403)
+            self.assertEqual(submit(Origin="null"), 403)
+            self.assertFalse(self.desk.index()["feedback"])
+            self.assertEqual(submit(), 200)
+        self.assertEqual(len(self.desk.detail(self.key)["feedback"]), 1)

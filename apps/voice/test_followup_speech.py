@@ -75,6 +75,10 @@ class SpeechTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp).resolve() / "invalid.onnx"
             path.write_bytes(b"not a real model")
+            path.chmod(0o664)
+            with self.assertRaisesRegex(ValueError, "Invalid speech model"):
+                load_detector(path)
+            path.chmod(0o600)
             with self.assertRaisesRegex(ValueError, "Unexpected speech model"):
                 load_detector(path)
             link = path.with_suffix(".link")
