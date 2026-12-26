@@ -1,0 +1,22 @@
+apps/voice/test_feedback.py
+  s_6cf5b9998f878d::t_811e360a307046 200-234
+  s_6cf5b9998f878d::t_897a39d3355dc1 235-246
+apps/voice/test_followup_speech.py
+  s_6cf5b9998f878d::t_811e360a307046 78-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e2b56fc6e9933d42f8454030f5bb376a1b63f266",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
