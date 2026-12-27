@@ -1,0 +1,25 @@
+apps/sensing/zones.py
+  s_16bdc269a674ef::t_5249c060cb33ab 1,6-8,12-15,17-18,21-42,44-54,58-59,61-70
+  s_16bdc269a674ef::t_7d40e6895879ad 2-5,10-11,16,19,43,60
+  s_16bdc269a674ef::t_eb3ac226920622 9,20,55-57
+apps/sensing/test_zones.py
+  s_16bdc269a674ef::t_eb3ac226920622 2,9-14,20-32,37-42,50,57,59-62,66,73,77-79,82,86-88,91-93,95,98,103,105-109,117,123-133,137-139
+  s_16bdc269a674ef::t_7d40e6895879ad 1,3,5,49
+  s_16bdc269a674ef::t_5249c060cb33ab 4,6-8,15-19,33-36,43-48,51-56,58,63-65,67-72,74-76,80-81,83-85,89-90,94,96-97,99-102,104,110-116,118-122,134-136,140-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a0ecc867850387172951ac2e9194c3d4d128988e",
+  "prompts": {},
+  "sessions": {
+    "s_16bdc269a674ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d6-f700-7300-9f9b-8ec5aedb2050",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
