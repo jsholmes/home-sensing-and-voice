@@ -1,0 +1,33 @@
+# Configuration check only. No credentials, API, OTA or fallback access point.
+esphome:
+  name: demo-csi
+
+esp32:
+  variant: esp32c5
+  flash_size: 8MB
+  framework:
+    type: esp-idf
+
+wifi:
+  ssid: !secret trial_ssid
+  password: !secret trial_password
+  band_mode: 2.4GHz
+  power_save_mode: none
+
+espectre:
+
+binary_sensor:
+  - platform: espectre
+    motion:
+      name: "Demo motion"
+    calibrating:
+      name: "Demo calibrating"
+
+sensor:
+  - platform: espectre
+    diagnostics:
+      update_interval: 10s
+      csi_accepted_rate:
+        name: "Demo CSI accepted rate"
+      csi_missing_slot_rate:
+        name: "Demo CSI missing slot rate"

@@ -8,4 +8,6 @@ The stock satellite detects a wake locally. Home Assistant runs the Wyoming stag
 
 Only one turn runs at once. References expire in memory after 40 seconds. Plain Wyoming TCP trusts the network. A source IP and device ID cannot authenticate a human. The provider gets no action tools. Keep live access separate from development.
 
+The separate [zone display](apps/sensing/README.md#zone-evidence-pilot) checks source timestamps, camera health and event completeness. Its private example payload has no path into the diary, authorization or device control. The [doorway scorer](docs/commissioning.md) consumes synthetic transitions independently.
+
 [The synthetic sensing app](apps/sensing/README.md) serves expiring occupancy and diary views. The optional [voice client](apps/voice/diary.py) uses HTTP and the [v1 models](contracts/v1/sensing.py). Both start independently. [Design proposals](docs/architecture.md) cover future contracts. [Decision record](docs/decisions/0001-boundaries.md) explains the split. See [status](STATUS.md) for implementation gaps.

@@ -1,0 +1,42 @@
+{% set rooms = {"zone_a": "binary_sensor.demo_motion", "zone_b": "binary_sensor.demo_radar"} %}
+{% set cameras = ["approach"] %}
+{% set feed = "sensor.demo_camera_bridge" %}
+{% set t = as_timestamp(now()) %}
+{% set ns = namespace(rows=[]) %}
+{% for room, entity in rooms.items() %}
+  {% set v = states(entity) %}
+  {% set sample = state_attr(entity, 'sampled_at') %}
+  {% set valid = v in ['on','off'] and sample is number and sample is not boolean
+      and 0 < sample <= t and sample > t - 90 %}
+  {% set state = ('active' if v == 'on' else 'quiet') if valid else 'unknown' %}
+  {% set ns.rows = ns.rows + [dict(zone=room, source='sensor', state=state,
+      at=sample if valid else 0, expires_at=sample+90 if valid else 0)] %}
+{% endfor %}
+{% set payload = state_attr(feed, 'cameras') %}
+{% for camera in cameras %}
+  {% set row = payload.get(camera) if states(feed) == 'ok' and payload is mapping else none %}
+  {% set state = 'unknown' %}
+  {% set at = 0 %}
+  {% set expiry = 0 %}
+  {% if row is mapping %}
+    {% set acquired = row.get('acquired_at') %}
+    {% set stats = row.get('stats_at') %}
+    {% set stamp = row.get('at') %}
+    {% set status = row.get('state') %}
+    {% if acquired is number and acquired is not boolean and stats is integer
+          and stamp is number and stamp is not boolean
+          and 0 < stats <= acquired <= t and stats > t - 90 %}
+      {% if status == 'person_seen' and 0 < stamp <= acquired and stamp > t - 120 %}
+        {% set state = status %}
+        {% set at = stamp %}
+        {% set expiry = [stats+90, stamp+120] | min %}
+      {% elif status in ['no_recent_event', 'track_open_unconfirmed'] and stamp == 0 %}
+        {% set state = status %}
+        {% set expiry = stats+90 %}
+      {% endif %}
+    {% endif %}
+  {% endif %}
+  {% set ns.rows = ns.rows + [dict(zone=camera, source='camera', state=state,
+      at=at, expires_at=expiry)] %}
+{% endfor %}
+{{ ns.rows }}
