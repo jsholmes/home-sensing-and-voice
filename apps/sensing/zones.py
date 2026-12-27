@@ -1,37 +1,70 @@
-"""Anonymous, recent person evidence from Frigate. Only metadata leaves this adapter."""
+"""Reduce decoded Frigate responses to anonymous, time-limited person evidence."""
 
-import math
-from collections.abc import Iterable, Mapping
 from typing import TypeGuard
 
 
-def _number(value: object) -> TypeGuard[float]:
-    return type(value) in (int, float) and math.isfinite(value)
+def _positive_number(value: object) -> TypeGuard[float]:
+    # Bound before converting even very large JSON integers to float. The
+    # comparison also excludes infinities and NaN, and the type excludes bool.
+    return (type(value) is int or type(value) is float) and 0 < value <= 2**53 - 1
 
 
-def camera_evidence(
-    events: Iterable[Mapping[str, object]], fps: Mapping[str, float], now: float
-) -> dict[str, float]:
-    """Return newest observed person timestamp per processing camera, in epoch seconds.
+def camera_snapshot(
+    camera: str, stats: object, events: object, *, acquired_at: float, coverage_ok: bool
+) -> dict[str, str | float]:
+    """Validate one allowlisted camera's stats and complete person event list.
 
-    A long open track without a new observation must expire. Never use poll
-    time as detection time. Missing evidence says nothing about vacancy.
+    The caller checks coverage, including truncation, and queries without a
+    start-time cutoff. Only a closed event supplies an observation timestamp.
     """
-    seen: dict[str, float] = {}
+    unknown: dict[str, str | float] = {"state": "unknown", "at": 0}
+    if (
+        coverage_ok is not True
+        or not _positive_number(acquired_at)
+        or not isinstance(camera, str)
+        or not camera.strip()
+        or not isinstance(stats, dict)
+        or not isinstance(events, list)
+    ):
+        return unknown
+
+    cameras = stats.get("cameras")
+    feed = cameras.get(camera) if isinstance(cameras, dict) else None
+    if (
+        not isinstance(feed, dict)
+        or feed.get("detection_enabled") is not True
+        or not _positive_number(feed.get("camera_fps"))
+        or not _positive_number(feed.get("process_fps"))
+    ):
+        return unknown
+
+    latest_end = 0.0
+    open_track = False
     for event in events:
-        camera = event.get("camera")
-        if not isinstance(camera, str) or camera not in fps:
+        if (
+            not isinstance(event, dict)
+            or event.get("camera") != camera
+            or event.get("label") != "person"
+            or type(event.get("false_positive")) is not bool
+            or "end_time" not in event
+        ):
+            return unknown
+        start, end = event.get("start_time"), event["end_time"]
+        if not _positive_number(start) or start > acquired_at:
+            return unknown
+        if end is not None and (
+            not _positive_number(end) or not start <= end <= acquired_at
+        ):
+            return unknown
+        if event["false_positive"]:
             continue
-        rate = fps[camera]
-        if not _number(rate) or rate <= 0:
-            continue
-        if event.get("label") != "person" or event.get("false_positive"):
-            continue
-        start = event.get("start_time")
-        end = event.get("end_time")
-        stamp = start if end is None else end
-        if not _number(start) or not _number(stamp):
-            continue
-        if 0 < start <= stamp <= now and now - stamp < 120:
-            seen[camera] = max(stamp, seen.get(camera, 0.0))
-    return seen
+        if end is None:
+            open_track = True
+        else:
+            latest_end = max(latest_end, end)
+
+    if open_track:
+        return {"state": "track_open_unconfirmed", "at": 0}
+    if latest_end and acquired_at - latest_end < 120:
+        return {"state": "person_seen", "at": latest_end}
+    return {"state": "no_recent_event", "at": 0}

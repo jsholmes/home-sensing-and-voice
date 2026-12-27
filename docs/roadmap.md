@@ -19,6 +19,8 @@ The [Voice PE commissioning helper](../apps/voice/README.md) covers server prepa
 
 **Current offline entry points** include `make test`, `make demo` and `make evaluate` after `make setup`. The demo includes the [synthetic diary](../apps/sensing/README.md) and [event preview](../apps/voice/EVENTS.md). It requires no camera, GPU, cloud key or household network. Keep contracts, adapters, inference, voice, scenarios and deployment separate. Update the README and agent instructions. Provide a dependency lock, example configuration without secrets and rollback steps. Keep the public repository limited to source, generic documentation and synthetic fixtures. Keep deployment inventories, credentials, actual floor plans, recordings and personal data in private local storage outside Git.
 
+**Zone pilot.** [Rehearse the doorway trial](commissioning.md) with `make demo-zones`. Verify event coverage and source timestamps before private commissioning. Live adapters, timing calibration and held-out comparisons remain open.
+
 ## First integration review
 
 Run both demos separately, ask one diary question with both running, then stop each service in turn. Repeat a request with unintelligible words and a likely speaker. A speaker guess must never fill in missing commands. Include a quiet-mode test with an unavailable display. Suppress spoken fallback.

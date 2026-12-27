@@ -17,3 +17,5 @@ jobs:
       - run: make test
       - run: make demo-voice
       - run: make replay-voice
+      - run: make demo-sensing
+      - run: make demo-zones

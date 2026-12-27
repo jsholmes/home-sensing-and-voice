@@ -11,6 +11,8 @@ This is a reference build. Maintain a private inventory per site with quantity, 
 | Radar | One evaluation kit, its matching USB data cable, stable mount and nearby USB host | Use the ODS variant for broad vertical coverage. Defer raw ADC capture hardware |
 | Room map | Tape measure and simple floor plan | Try a one-time phone LiDAR scan before buying a dedicated sensor |
 
+Start with the [offline commissioning rehearsal](commissioning.md) for C5 motion, ODS radar and matched doorway trials.
+
 ## Camera choice
 
 Start with the E331 at a fixed angle. The [camera trial](camera-trial.md) compares four devices and up to five feeds, with selection criteria and a reproducible test plan. Create a local camera account, verify the main and substreams locally, and test reconnect, IR glare, downward tilt and WAN loss. Keep all cords and hardware at least three feet from the sleep space and out of reach ([CPSC](https://www.cpsc.gov/Newsroom/Video/Baby-Monitor-Cords-Have-Strangled-Children)).

@@ -26,67 +26,82 @@ The [fixture](replay.py) supplies synthetic labels, including a corroborated tra
 
 Voice uses a 200 ms total deadline, reads at most 8 KiB of response body, checks the time again after the request and never follows redirects. It requires both an independently authorized caller and private output before fetching. Those inputs are simulated here. No speech, real user authentication or live model tool is connected. The HTTP subset only serves fabricated data. Loopback alone cannot protect a real diary from local processes.
 
-This example does not perform health or safety monitoring. There is no sensor integration, stored history, correction API or device control. The [design](../../docs/architecture.md) covers future deployment requirements. Stop the demo or revert this change to roll back. The normal speech bridge never imports the diary.
+This example does not perform health or safety monitoring. The diary has no live inputs, stored history, correction API or device control. The [design](../../docs/architecture.md) covers future deployment requirements. Stop the demo or revert this change to roll back. The normal speech bridge never imports the diary.
 
-## Live zone evidence pilot
+## Zone evidence pilot
 
-The optional [zone adapter](zones.py) and [Home Assistant template](zones.jinja)
-are separate from the simulated diary. Keep the site map, entity names, credentials
-and observations outside this repository. Use shared spaces by agreement, show
-household members the map, and restrict access to authorized viewers. A private
-display is the intended consumer. No spoken announcements or control actions.
+Run `make demo-zones` for the synthetic doorway comparison and `make test` for
+the [Frigate poll](zone_bridge.py), [validator](zones.py) and [actual template](zones.jinja)
+with simulated peers. The [bench guide](../../docs/commissioning.md) covers the
+optional C5 and ODS paths. None of these feeds the diary or voice. There is no
+installed service, recorder, transport, device driver or authentication layer here.
 
-### Wire up the reader
+### Frigate to private display
 
-1. In a trusted local process, request recent Frigate events without thumbnails
-   and read camera statistics. Limit the result size. Treat a failed request as
-   unavailable. A truncated history can miss a detection. Do not expose the
-   internal Frigate API, live imagery, or model service.
-2. Import `camera_evidence` from `apps.sensing.zones`. Use an explicit camera
-   allowlist. In this synthetic example the bridge already has decoded responses.
+A trusted caller supplies `read_json(path, params)` for an authenticated, uncached
+local GET. Bound response bytes and total request time, disallow redirects and
+convert failed status, decoding and transport errors to `ValueError` or `OSError`.
+Keep raw responses out of logs. Use a fixed camera allowlist and a private
+display. Never expose Frigate's internal API or an unauthenticated bridge.
 
-   ```python
-   import time
-   from apps.sensing.zones import camera_evidence
+```python
+from apps.sensing.zone_bridge import poll_camera
 
-   feeds = stats["cameras"]
-   fps = {}
-   for camera in ["approach"]:
-       c = feeds.get(camera, {})
-       fps[camera] = min(c.get("camera_fps", 0), c.get("process_fps", 0))
-   result = {**fps, "people_seen": camera_evidence(events, fps, time.time())}
-   ```
+def display_attributes(read_json, verified):
+    return {"cameras": {
+        name: poll_camera(name, read_json, coverage_ok=name in verified)
+        for name in ("approach",)
+    }}
+```
 
-3. Poll the authenticated bridge every 30 seconds with a local HA sensor.
-   Use a numeric feed count as its state and include each camera FPS field and
-   `people_seen` as JSON attributes. On failure publish unavailable. Copy
-   `zones.jinja` into a private template sensor's `attributes.zones` block.
-   Edit the first three lines for unique zone names, camera keys and bridge ID.
-   Use a fixed sensor state such as `ready`. Validate config before reloading.
-4. Read the resulting list of `zone, source, state, at` records. Times are UTC
-   Unix seconds. Zero means no usable timestamp. A binary input reports active,
-   quiet or unknown. Its timestamp is the last state change, which can predate
-   the current activity. Sensor hold times vary. An active sensor cannot identify
-   a person and a quiet sensor cannot establish that a room is empty.
-5. A camera timestamp is the event end, or the start for an open event.
-   It expires after 120 seconds. An open track can therefore disappear from this
-   recent-events view. Recheck freshness at read time because HA templates with
-   now() can take another minute to refresh. Drop stale bridge observations after
-   90 seconds. Never use these observations for safety or access decisions.
+`verified` starts empty. Only include a camera while authorized access, person
+tracking, clock agreement and complete event history are independently verified.
+For example, [Frigate 0.18.4's event writer](https://github.com/blakeblackshear/frigate/blob/v0.18.4/frigate/events/maintainer.py)
+can omit events without clips or snapshots. Test a known event and recheck after
+configuration changes, clock jumps or restart. If history is unavailable, leave
+coverage disabled. Do not enable recording to make this check pass.
 
-### Pilot and handoff
+Each poll checks [service time and camera stats](https://github.com/blakeblackshear/frigate/blob/v0.18.4/frigate/stats/util.py)
+and requests up to 100 person events for one camera, without thumbnails.
+[The API](https://github.com/blakeblackshear/frigate/blob/v0.18.4/frigate/api/event.py)
+filters `after` by start time, so this small pilot omits the cutoff. A full
+page always means uncertain coverage. Busy cameras with long histories will
+need another source or a complete bounded index before this is useful.
+A fresh stats response cannot detect an independently cached events response.
 
-Compare an approach camera, an adjacent motion sensor and a camera-blind zone.
-A motion activation within 60 seconds of a person event is a coincidence to
-review. Test both directions, two people crossing, a passerby and a disconnected
-sensor. Record missed transitions and false matches separately. No continuous
-track or identity follows from timing alone. A binary radar presence entity can
-use another zone key. Coordinate calibration, clock alignment and multi-target
-tracking need separate work. Keep raw radar captures local.
+Configure the private HA sensor to poll every 30 seconds, use state `ok` on
+success with the `cameras` attribute above, and become unavailable on failure.
+An empty per-camera record means unknown. Keep acquisition and upstream stats
+times intact on retries. Replace the first three settings in `zones.jinja` with
+unique synthetic-to-private mappings in a private copy and use it as the
+`zones` attribute of a state-based template sensor. The earlier FPS and
+`people_seen` example is incompatible. Update reader and template together.
 
-Run `make test` and check the HA template privately with an offline bridge,
-a delayed event and a held sensor. The unit tests cover only the Python adapter.
-HA may retain entity attributes in its recorder. Review retention and exclude
-derived entities if needed. To roll back, remove the private template sensor
-and its cards, restore the previous bridge and sensor attributes, then validate
-and reload. The synthetic diary and voice paths need no changes.
+Binary inputs need `on` or `off` **and** a numeric `sampled_at` attribute
+on that state, set by the source adapter on each healthy sample. Use UTC Unix
+seconds throughout. Missing, future or stale samples give `unknown`. Repeated
+HA writes, a held value and reconnecting into `on` cannot prove a new activation.
+Stock binary entities without the timestamp need a separate adapter.
+
+| Display state | Meaning of `at` |
+|---|---|
+| `active` / `quiet` | Last healthy sample, independent of when the value changed |
+| `person_seen` | Latest qualifying closed event end, younger than 120 seconds. A past event cannot establish current presence |
+| `track_open_unconfirmed` | Zero. An open event takes precedence, with no claim about the latest detection |
+| `no_recent_event` | Zero. Verified query returned no qualifying recent event |
+| `unknown` | Zero. Missing, expired, incomplete or invalid evidence |
+
+Camera evidence expires 90 seconds after the **upstream stats time** or at
+event expiry, whichever comes first. Binary samples expire after 90 seconds.
+These are pilot settings. [HA templates](https://www.home-assistant.io/docs/templating/)
+can refresh late. At display time suppress any row at or beyond `expires_at`
+(including zero) and invalidate on clock changes. Never infer vacancy, identity,
+sleep or a trajectory from these rows. Do not use this view for alerts or control.
+
+Before an authorized installation, agree on shared spaces, visible disable
+controls and viewers. Exclude the bridge, input and derived entities from
+[Recorder](https://www.home-assistant.io/integrations/recorder/) and check
+diagnostics and backups separately. Test offline, stale, held and recovery
+states privately. For rollback stop the poller, remove the private cards and
+template, restore the previous bridge and entity configuration together, then
+validate and reload. Verify independent voice and diary demos.

@@ -19,6 +19,8 @@ Run individual examples from the [handoff](STATUS.md#offline-experiments). Evalu
 
 For uv, use `uv venv --python 3.12` and `uv pip sync --require-hashes requirements.lock` instead of make setup. The [speaker bridge](apps/voice/REALTIME.md) is experimental. The [local commissioning helper](apps/voice/README.md) is separate. The [voice benchmark](apps/voice/BENCHMARK.md) explains the report from `make replay-voice`. Read the [known limitations](STATUS.md) before using hardware.
 
+Run `make demo-zones` for the [offline doorway trial and commissioning guide](docs/commissioning.md). The camera, radar and Wi-Fi examples use invented signals.
+
 ## What should work first?
 
 | Scenario | Expected result |
