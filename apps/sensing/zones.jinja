@@ -1,0 +1,21 @@
+{% set rooms = {"zone_a": "binary_sensor.demo_motion", "zone_b": "binary_sensor.demo_radar"} %}
+{% set cameras = ["approach"] %}
+{% set feed = "sensor.demo_camera_bridge" %}
+{% set t = as_timestamp(now()) %}
+{% set ns = namespace(rows=[]) %}
+{% for room, entity in rooms.items() %}
+  {% set v = states(entity) %}
+  {% set changed = as_timestamp(states[entity].last_changed, 0) if v in ['on','off'] else 0 %}
+  {% set state = 'active' if v == 'on' else ('quiet' if v == 'off' else 'unknown') %}
+  {% set ns.rows = ns.rows + [dict(zone=room, source='sensor', state=state, at=changed|int)] %}
+{% endfor %}
+{% set seen = state_attr(feed,'people_seen') %}
+{% set fresh = is_number(states(feed)) and seen is mapping and 0 <= t - as_timestamp(states[feed].last_reported,0) < 90 %}
+{% for camera in cameras %}
+  {% set valid = fresh and state_attr(feed,camera)|float(0) > 0 %}
+  {% set stamp = seen.get(camera,0)|float(0) if valid else 0 %}
+  {% set recent = stamp > 0 and 0 <= t - stamp < 120 %}
+  {% set state = 'person_seen' if recent else ('no_recent_event' if valid else 'unknown') %}
+  {% set ns.rows = ns.rows + [dict(zone=camera, source='camera', state=state, at=stamp|int if recent else 0)] %}
+{% endfor %}
+{{ ns.rows }}
