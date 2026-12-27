@@ -63,6 +63,7 @@ coverage disabled. Do not enable recording to make this check pass.
 
 Each poll checks [service time and camera stats](https://github.com/blakeblackshear/frigate/blob/v0.18.4/frigate/stats/util.py)
 and requests up to 100 person events for one camera, without thumbnails.
+When Frigate reports connection quality, only fair or excellent passes.
 [The API](https://github.com/blakeblackshear/frigate/blob/v0.18.4/frigate/api/event.py)
 filters `after` by start time, so this small pilot omits the cutoff. A full
 page always means uncertain coverage. Busy cameras with long histories will

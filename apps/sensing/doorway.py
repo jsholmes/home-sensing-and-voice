@@ -10,6 +10,7 @@ reviewer's label and is not inferred.
 """
 
 import argparse
+import itertools
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -57,7 +58,7 @@ class Episode:
             times = [at for at, _ in stream]
             if any(type(t) is not int or not 0 <= t <= self.end for t in times):
                 raise ValueError("reading outside episode")
-            if any(a >= b for a, b in zip(times, times[1:])):
+            if any(a >= b for a, b in itertools.pairwise(times)):
                 raise ValueError("readings must be in strict time order")
             if any(state not in get_args(State) for _, state in stream):
                 raise ValueError("unrecognized state")
@@ -84,7 +85,7 @@ class Score:
 
 def activations(stream: Stream) -> list[int]:
     """Observed off-to-on changes. A first, repeated or reconnected "on" is not one."""
-    pairs = zip(stream, stream[1:])
+    pairs = itertools.pairwise(stream)
     return [at for (_, was), (at, now) in pairs if (was, now) == ("off", "on")]
 
 
@@ -232,29 +233,37 @@ def brief(s: Score) -> str:
     parts = [f"{n} {o}" for o, n in Counter(s.outcomes).items()]
     if s.false:
         parts.append(f"{s.false} false")
-    if s.lost + s.ambiguous and not {"lost", "ambiguous"} & set(s.outcomes):
-        parts.append(f"{s.lost + s.ambiguous} unresolved")
+    unresolved = s.lost + s.ambiguous
+    if unresolved:
+        noun = "proposal" if unresolved == 1 else "proposals"
+        parts.append(f"{unresolved} unresolved {noun}")
     return ", ".join(parts) or "-"
 
 
 def report(episodes: Sequence[Episode] = EPISODES, rules: Rules = Rules()) -> str:
     scores = {arm: [score(ep, arm, rules) for ep in episodes] for arm in ARMS}
     crossings = [c for ep in episodes for c in ep.crossings]
+    width = max(
+        18,
+        2 + max((len(brief(s)) for rows in scores.values() for s in rows), default=0),
+    )
     lines = [
         "Synthetic doorway trial. Invented data, not evidence of sensor accuracy.",
-        f"{len(episodes)} episodes, {len(crossings)} reviewed crossings, "
-        f"{sum(ep.end for ep in episodes)} s. Pair within {rules.pair_s} s, "
-        f"review slack {rules.review_s} s.",
+        (
+            f"{len(episodes)} episodes, {len(crossings)} reviewed crossings, "
+            f"{sum(ep.end for ep in episodes)} s. Pair within {rules.pair_s} s, "
+            f"review slack {rules.review_s} s."
+        ),
         "",
-        f"{'Episode':28}" + "".join(f"{arm:18}" for arm in ARMS),
+        f"{'Episode':28}" + "".join(f"{arm:{width}}" for arm in ARMS),
     ]
     for i, ep in enumerate(episodes):
         lines.append(
-            f"{ep.name:28}" + "".join(f"{brief(scores[a][i]):18}" for a in ARMS)
+            f"{ep.name:28}" + "".join(f"{brief(scores[a][i]):{width}}" for a in ARMS)
         )
 
-    lines += ["", f"{'Reviewed crossings':20}{'n':>4}{'found':>7}{'missed':>8}"
-              f"{'ambiguous':>11}{'lost':>6}{'entry':>8}{'exit':>7}"]  # fmt: skip
+    lines += ["", (f"{'Reviewed crossings':20}{'n':>4}{'found':>7}{'missed':>8}"
+              f"{'ambiguous':>11}{'lost':>6}{'entry':>8}{'exit':>7}")]  # fmt: skip
     for arm in ARMS:
         outcomes = [o for s in scores[arm] for o in s.outcomes]
         n = Counter(outcomes)
@@ -266,8 +275,8 @@ def report(episodes: Sequence[Episode] = EPISODES, rules: Rules = Rules()) -> st
             + f"{hit['exit']}/{ways['exit']}".rjust(7)
         )  # fmt: skip
 
-    lines += ["", f"{'Camera activations':20}{'n':>4}{'found':>7}{'false':>8}"
-              f"{'ambiguous':>11}{'lost':>6}{'uncorroborated':>16}{'blind s':>9}"]  # fmt: skip
+    lines += ["", (f"{'Camera activations':20}{'n':>4}{'found':>7}{'false':>8}"
+              f"{'ambiguous':>11}{'lost':>6}{'uncorroborated':>16}{'blind s':>9}")]  # fmt: skip
     for arm in ARMS:
         rows = scores[arm]
         lines.append(

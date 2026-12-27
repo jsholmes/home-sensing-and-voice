@@ -33,6 +33,10 @@ def camera_snapshot(
     if (
         not isinstance(feed, dict)
         or feed.get("detection_enabled") is not True
+        or (
+            "connection_quality" in feed
+            and feed["connection_quality"] not in ("excellent", "fair")
+        )
         or not _positive_number(feed.get("camera_fps"))
         or not _positive_number(feed.get("process_fps"))
     ):

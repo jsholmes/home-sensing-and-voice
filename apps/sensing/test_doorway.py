@@ -14,6 +14,7 @@ from apps.sensing.doorway import (
     Score,
     Stream,
     activations,
+    brief,
     gaps,
     main,
     pulses,
@@ -23,10 +24,14 @@ from apps.sensing.doorway import (
 
 ENTRY = Crossing(20, 21, "entry")
 SEEN = pulses((20, 26))
+DEFAULT_RULES = Rules()
 
 
 def radar(
-    stream: Stream, *crossings: Crossing, camera: Stream = SEEN, rules: Rules = Rules()
+    stream: Stream,
+    *crossings: Crossing,
+    camera: Stream = SEEN,
+    rules: Rules = DEFAULT_RULES,
 ) -> Score:
     return score(
         Episode("t", camera, stream, QUIET, crossings), "camera + radar", rules
@@ -165,6 +170,12 @@ class DoorwayTest(unittest.TestCase):
                     self.assertEqual(len(s.outcomes), len(ep.crossings))
                     fates = s.false + s.ambiguous + s.lost + s.uncorroborated
                     self.assertEqual(s.outcomes.count("found") + fates, s.activations)
+
+    def test_show_unresolved_proposals_alongside_lost_crossings(self) -> None:
+        stream: Stream = ((0, "off"), (6, "unavailable"), (20, "off"), (33, "on"))
+        camera = pulses((10, 11), (30, 31), (36, 37))
+        result = radar(stream, Crossing(10, 10, "entry"), camera=camera)
+        self.assertEqual(brief(result), "1 lost, 3 unresolved proposals")
 
     def test_fixture_totals(self) -> None:
         # found, missed, ambiguous, lost, false. Worked out by hand from the episodes.

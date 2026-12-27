@@ -103,6 +103,12 @@ class ZoneTest(unittest.TestCase):
             with self.subTest(stats=stats):
                 self.assertEqual(snapshot([], stats=stats), UNKNOWN)
 
+    def test_reported_connection_quality_overrides_positive_fps(self) -> None:
+        for quality in ("unusable", "poor", "new", None, True, "fair", "excellent"):
+            stats = {"cameras": {"gate": FEED | {"connection_quality": quality}}}
+            expected = NO_RECENT if quality in ("excellent", "fair") else UNKNOWN
+            self.assertEqual(snapshot([], stats=stats), expected)
+
     def test_detection_and_both_fps_required(self) -> None:
         for key in FEED:
             bad = (
