@@ -1,4 +1,25 @@
-# Rehearse the doorway trial
+# Commission the sensing trial
+
+Start with a fixed E331 view. Compare each Tapo against it before adding radio
+sensors. This sequence separates camera blind spots from timing errors and
+lets the trial proceed if a later sensor fails its bench checks.
+
+## Reference kit
+
+| Device | Qty | First test |
+|---|---:|---|
+| Reolink E331 | 1 | Fix the pan and tilt, disable tracking and check the local main and substreams |
+| TP-Link Tapo C120 | 1 | Repeat the same target test, then try a second angle to reveal an occlusion |
+| TP-Link Tapo C246D | 1 | Verify simultaneous wide and telephoto streams and measure their time offset |
+| ESP32-C5-DevKitC-1-N8R8 | 4 | Start with one board and an access point. Reserve three for the later multi-link experiment |
+| TI IWR6843ISK-ODS | 1 | Verify the board revision, USB serial data and point-cloud coordinates |
+
+Three cameras yield **up to four lens views**. Count the C246D once for device
+failures. Main and substreams are different encodings of the same view.
+The E1 Zoom is optional and outside this trial. Keep the actual inventory,
+firmware versions, cable assignments and test results in a private checklist.
+
+## Rehearse the doorway trial
 
 The first question is whether a second signal can rule out passersby without
 losing real crossings. Run `make setup`, `make test` and `make demo-zones`.
@@ -51,17 +72,48 @@ controls and the test window. Use an isolated bench and synthetic targets
 first. Keep inventory, configuration, samples, logs and reviews outside Git.
 Leave raw recording disabled. Stop on unexpected retention or network traffic.
 
-1. **Identify the boards before choosing firmware.** Record PCB and module
-   markings, silicon revision, existing image and recovery procedure privately.
-   Confirm a data cable, available host ports and adequate power. Stop if
-   the revision, power path or rollback is uncertain.
-2. **Start with one C5.** The [DevKitC-1 guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html)
+### 1. Check power, data and recovery
+
+Check camera power supplies, mounts, host ports and USB data cables on the
+bench. Multiport chargers can power C5 nodes after setup. Verify simultaneous
+loads and watch for resets when connecting another node. Use a data-capable
+USB-C cable to program each C5 from a host. Reserve a host-to-Micro-B data
+cable for the ODS if its connector matches. A charger cannot carry radar
+frames to the host. Confirm board and silicon revisions, existing images and
+recovery procedures before selecting firmware. Stop if any are uncertain.
+
+### 2. Establish a camera baseline
+
+Follow the [camera checklist](camera-trial.md#acceptance-checklist). Keep
+microphones, recording, cloud uploads and automatic movement disabled. Check
+storage on each device and recorder before streaming. Use private camera
+accounts and a local network. Test each camera separately, then together.
+
+1. **E331.** With framing locked, measure a moving target in daylight and
+   darkness. Check local stream startup, delay, delivered frame rate and
+   recovery after a network interruption and a restart without WAN access.
+2. **C120.** Repeat at the same distance and angle. Check which IR settings
+   the device actually offers. Then move only the C120 and repeat with the
+   target partly obscured. Record what the second angle recovered.
+3. **C246D.** Test the wide and telephoto views separately and together.
+   Compare timestamps, dropped frames and reconnects. If one lens fails,
+   mark it unknown and record the reduced coverage. Do not substitute a
+   second copy of the wide view.
+
+Advance a view only if it recovers locally, exposes gaps as unknown and
+does not retain media unexpectedly. Measure host load and voice latency with
+all accepted views running. Keep the E331 alone as the reference. A failed
+reference blocks comparison until fixed or explicitly replaced and retested.
+
+### 3. Validate the radio sensors independently
+
+1. **Start with one C5.** The [DevKitC-1 guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html)
    lists the N8R8 with 8 MB flash and 8 MB PSRAM. Distinguish USB-to-UART
    from native USB on the matching revision. The [example](../apps/sensing/c5.example.yaml)
    selects the [C5 variant and 8 MB flash](https://esphome.io/components/esp32/).
    It has no API or OTA service. For an approved trial, use a private copy
    and separately configure encrypted local telemetry.
-3. **Establish the CSI baseline.** [ESPectre](https://esphome.io/components/espectre/)
+2. **Establish the CSI baseline.** [ESPectre](https://esphome.io/components/espectre/)
    requires ESP-IDF 5.5.3 or newer on C5. Use 2.4 GHz first. It generates
    traffic, disables power saving and changes Wi-Fi aggregation. Keep the
    node dedicated. Check calibration, accepted packets and missing slots
@@ -70,7 +122,7 @@ Leave raw recording disabled. Stop on unexpected retention or network traffic.
    Motion changes alone cannot supply a heartbeat. A private adapter must
    attach the acquisition time of each validated state. Check that repeated
    equal samples still arrive. Defer 5 GHz until measured separately.
-4. **Test radar independently.** The [IWR6843ISK-ODS](https://www.ti.com/tool/IWR6843ISK-ODS)
+3. **Test radar independently.** The [IWR6843ISK-ODS](https://www.ti.com/tool/IWR6843ISK-ODS)
    supports processed point clouds over USB. For **Rev C** see
    [SWRU546E chapter 3](https://www.ti.com/lit/ug/swru546e/swru546e.pdf#page=29),
    especially §3.8 for modular mode, J5 and two virtual UARTs. Verify
@@ -81,14 +133,24 @@ Leave raw recording disabled. Stop on unexpected retention or network traffic.
    axes and zone boundaries with measured landmarks. A serial decoder and
    calibration are still required. Never interpret a missing point as vacancy.
    Raw ADC capture and external power modifications are outside this trial.
-5. **Run matched trials.** Test both directions, a passerby, two simultaneous
-   crossings, stillness, a fan, held signals and a disconnected source.
-   Verify offline startup, outage to unknown and recovery without phantom
-   activation. Compare errors and coverage on the same held-out episodes.
-   Reject improvements that only discard hard cases. If needed later, try
-   [Espressif's sender and receiver](https://github.com/espressif/esp-csi/tree/master/examples/get-started)
-   on one channel before expanding to multiple independent receivers.
-   Separate boards do not provide a shared phase clock.
+
+### 4. Compare on the same crossings
+
+With the E331 fixed, compare camera alone, camera plus radar and camera
+plus single-board CSI on the same held-out episodes. Test both directions,
+a passerby, two simultaneous crossings, stillness, a fan, held signals and
+a disconnected source. Verify offline startup, outage to unknown and recovery
+without phantom activation. Compare false matches, misses, ambiguous cases
+and blind time. Reject improvements that only discard hard cases.
+
+If a single CSI link misses repeatable motion, try [Espressif's sender and
+receiver](https://github.com/espressif/esp-csi/tree/master/examples/get-started)
+on one channel under separate firmware approval. Verify one pair before adding
+the other two receivers. This reuses all four boards as one transmitter and
+three receivers. It replaces the single-board setup for that experiment.
+Separate boards do not provide a shared phase clock.
+
+## Rollback
 
 Stop on clock drift, stale positives, unexplained outages or interference with
 voice. Disable trial inputs, disconnect the bench devices, restore approved
