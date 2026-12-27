@@ -38,7 +38,7 @@ The intended design allows both applications to run independently. Voice can ope
 - [Voice](docs/voice.md) — two-room trials, duplicate requests, local speech, speaker attribution and permanent installation.
 - [Sensing](docs/sensing.md) — sleep and wake intervals, camera placement, radar, Wi-Fi CSI, depth and future household applications.
 - [Hardware](docs/hardware.md) — minimum equipment by experiment, optional purchases and alternatives.
-- [Camera trial](docs/camera-trial.md) — four candidates, local streaming checks and matched comparisons.
+- [Camera trial](docs/camera-trial.md) — three cameras, up to four lens views, local streaming checks and matched comparisons.
 - [Contributor instructions](AGENTS.md) — where to start and what stays private.
 
 Use synthetic examples in public. Keep recordings, floor plans, credentials and household configurations outside Git. The sleep diary estimates behavior only. It cannot assess breathing or safety or replace supervision.

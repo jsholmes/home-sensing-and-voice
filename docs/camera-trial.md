@@ -1,19 +1,24 @@
 # Camera trial
 
-**Proposed experiment · 2026-12-17.** Which camera gives a useful sleep and wake timeline when someone is still, moving in sleep or partly hidden? Establish the baseline on one unit before testing more. All results below remain to be measured.
+Which views preserve useful detail through stillness, motion and partial
+occlusion? Start with the [commissioning sequence](commissioning.md) and a
+moving target. Sleep and wake comparisons require separate approval and
+reviewed labels. All physical results remain to be measured.
 
 ## Candidates
 
-One of each. Prices are US planning estimates. The first three were listed in stock at B&H at review time. Check the exact model and firmware again before purchase.
+Use one of each camera. These are advertised limits. Measure each local feed
+on the exact hardware and firmware under test.
 
-| Model | Advertised video | Role | USD |
-|---|---|---|---:|
-| [Reolink E331](https://www.bhphotovideo.com/c/product/1927505-REG/reolink_wcep5mp05pt_e_series_e331_2k_5mp.html) | 2880 × 1616, 20 fps | Baseline. Dual-band Wi-Fi, H.264, [local main and substreams](https://reolink.com/us/product/e331/) | 39.99 |
-| [Tapo C246D](https://www.bhphotovideo.com/c/product/1922986-REG/tp_link_tapo_c246d_indoor_outdoor_dual.html) | Two 2304 × 1296 views, 15 fps | Fixed overview plus motorized telephoto. Test simultaneous local feeds | 69.99 |
-| [Tapo C120](https://www.bhphotovideo.com/c/product/1792708-REG/tp_link_tapo_c120_indoor_outdoor_wi_fi.html) | 2560 × 1440, 20 fps | Fixed view. Compare [850 and 940 nm illumination](https://www.tp-link.com/us/home-networking/cloud-camera/tapo-c120/fb01/) | 34.99 |
-| [Reolink E1 Zoom 8 MP](https://reolink.com/us/product/e1-zoom/) | 3840 × 2160, 20 fps | Test whether 3× optical zoom improves eye visibility at a distance. Verify 4K version | 109.99 |
+| Model | Advertised video | Role |
+|---|---|---|
+| [Reolink E331](https://reolink.com/us/product/e331/) | 2880 × 1616, up to 20 fps | Fixed baseline. Compare local main and substreams |
+| [Tapo C120](https://www.tp-link.com/us/home-networking/cloud-camera/tapo-c120/) | 2560 × 1440, up to 20 fps | Fixed comparison and second angle. Test 940 nm only when available on the [specific revision](https://www.tp-link.com/us/home-networking/cloud-camera/tapo-c120/fb01/) |
+| [Tapo C246D](https://www.tp-link.com/us/home-networking/cloud-camera/tapo-c246d/) | Two 2304 × 1296 views, 15 fps | Fixed overview plus motorized telephoto. Test simultaneous local feeds |
 
-B&H subset **$144.97**. Full trial **$254.96**. The E331 is a different model from the E1 Zoom. The latter adds optical zoom and a fourth viewpoint. Two lenses mounted together share most obstructions and a failure domain. Do not count them as stereo depth or independent evidence of identity.
+Track the C246D lenses separately under a single device ID. They share power,
+connectivity and most obstructions. Do not count them as stereo depth or
+independent evidence of identity.
 
 ## Acceptance checklist
 
@@ -26,6 +31,10 @@ B&H subset **$144.97**. Full trial **$254.96**. The E331 is a different model fr
 
 ## Deferred options
 
-The Tapo C260 (4K, 25 fps), C560WS and C220 were unavailable at B&H at review time. Revisit the C260 for a higher-rate fixed-framing comparison. Reconsider Eufy S350 once both local feeds are verified. Keep UniFi and Axis as [installation alternatives](hardware.md#alternatives). No medical or safety use.
+The [Reolink E1 Zoom 8 MP](https://reolink.com/us/product/e1-zoom/) is a separate
+optical zoom comparison. Consider it only if the initial views lack detail at
+the intended distance. The three-camera trial does not require it.
+
+Revisit the Tapo C260 for a higher-rate fixed-framing comparison. Reconsider Eufy S350 once both local feeds are verified. Keep UniFi and Axis as [installation alternatives](hardware.md#alternatives). No medical or safety use.
 
 [Project overview](../README.md)

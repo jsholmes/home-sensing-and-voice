@@ -27,7 +27,7 @@ Run both demos separately, ask one diary question with both running, then stop e
 
 ## Evaluation
 
-**Initial pilot.** Run the two offline demos, then operate stock voice in two rooms and capture one camera baseline. Add radar, a second angle, optional audio and CSI as equipment arrives. Verify that each adapter reports outages. Run the first joint diary query against replay before enabling live answers.
+**Initial pilot.** Run the offline demos first. After approval, follow the [commissioning sequence](commissioning.md) from the E331 baseline through the C120 and C246D comparisons, then test one C5 and the ODS independently. Keep two-room stock voice and optional audio trials separate. Verify that each adapter reports outages. Run the first joint diary query against replay before enabling live answers.
 
 **Evaluation review.** Collect a small set of caregiver-reviewed transitions across day, darkness, feeding, rocking, carrier use, transfers and still wakefulness. Label earliest and latest plausible transition times, including disagreements. Reserve whole days for evaluation so adjacent video frames cannot leak into training. Keep manual review separate from ordinary use.
 
