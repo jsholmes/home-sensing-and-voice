@@ -1,0 +1,23 @@
+apps/sensing/test_doorway.py
+  s_ef0be9ecd2229b::t_cf3394617de492 73-75
+  s_ef0be9ecd2229b::t_590a8576eccaf1 1-72,76-204
+apps/sensing/doorway.py
+  s_ef0be9ecd2229b::t_cf3394617de492 79-215
+  s_ef0be9ecd2229b::t_13d1e97ef7edd2 1-78,216-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2c6bfbda832388ede5bb266e9c371dec12fd82e3",
+  "prompts": {},
+  "sessions": {
+    "s_ef0be9ecd2229b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "48e7abc6-3134-433c-872c-f5024c742f5d",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
