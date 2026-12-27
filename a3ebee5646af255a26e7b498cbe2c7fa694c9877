@@ -1,0 +1,49 @@
+apps/voice/turn_console.py
+  s_6cf5b9998f878d::t_39af8de2547664 1-178
+  s_6cf5b9998f878d::t_d3fc6c4891c93e 179-208
+apps/voice/check_console.cjs
+  s_6cf5b9998f878d::t_41acb63f74a1c3 1-87
+  s_6cf5b9998f878d::t_95ccded864b638 88-136
+apps/voice/README.md
+  s_6cf5b9998f878d::t_d224589acaec44 7
+apps/voice/console/index.html
+  s_6cf5b9998f878d::t_f47afd89779474 1-63
+  s_6cf5b9998f878d::t_0234e46f00bafe 64-83
+apps/voice/console_data.py
+  s_6cf5b9998f878d::t_a55cd3ea520079 1-249
+  s_6cf5b9998f878d::t_cfde7ef3b77577 250-358
+apps/voice/test_console.py
+  s_6cf5b9998f878d::t_5eb43dc41ba50f 1-116
+  s_6cf5b9998f878d::t_cc2b34dd5fec8e 117-175
+apps/voice/CONSOLE.md
+  s_6cf5b9998f878d::t_7ff6875a9de595 1-54
+apps/voice/console/mark.svg
+  s_6cf5b9998f878d::t_19a26d5899110c 1-4
+apps/voice/DIAGNOSTICS.md
+  s_6cf5b9998f878d::t_d224589acaec44 39-40
+apps/voice/console/app.js
+  s_6cf5b9998f878d::t_b56e61d915b169 1-689
+  s_6cf5b9998f878d::t_931ca58b54d6d1 690-1141
+apps/voice/console/desk.css
+  s_6cf5b9998f878d::t_6ec911b1d3f89f 1-358
+  s_6cf5b9998f878d::t_e8045e4a1c040a 359-1719
+apps/voice/console_fixture.py
+  s_6cf5b9998f878d::t_13adc04c20aab5 1-78
+  s_6cf5b9998f878d::t_e7821aeb6023d6 79-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3ebee5646af255a26e7b498cbe2c7fa694c9877",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
