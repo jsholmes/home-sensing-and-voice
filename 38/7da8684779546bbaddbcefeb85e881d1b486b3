@@ -1,0 +1,28 @@
+apps/sensing/behavior/timeline.js
+  s_715c6aed9ebcdc::t_99fbef85676a8b 1-103,111-531
+  s_715c6aed9ebcdc::t_a27dea6586af8b 104-110
+apps/sensing/behavior/timeline.css
+  s_715c6aed9ebcdc::t_99fbef85676a8b 1-8,10-73,75-77,81-93,95-171
+  s_715c6aed9ebcdc::t_a27dea6586af8b 9,74,78-80,94
+apps/sensing/behavior/timeline.html
+  s_715c6aed9ebcdc::t_a27dea6586af8b 27
+  s_715c6aed9ebcdc::t_99fbef85676a8b 1-26,28-93
+apps/sensing/behavior/browser.cjs
+  s_715c6aed9ebcdc::t_99fbef85676a8b 1-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "387da8684779546bbaddbcefeb85e881d1b486b3",
+  "prompts": {},
+  "sessions": {
+    "s_715c6aed9ebcdc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "397c2c4e-201f-47ca-9bda-4aec83b3c7c0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
