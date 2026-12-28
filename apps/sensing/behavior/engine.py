@@ -31,6 +31,7 @@ class Stamp(BaseModel):
 
 class Evidence(Stamp):
     motion: float | None = Field(default=None, ge=0, le=1)
+    relative_travel_px: float | None = Field(default=None, ge=0, le=15)
     min_contrast: float | None = Field(default=None, ge=0, le=1)
     status: Literal["ok", "frozen", "offline", "poor"] = "ok"
     present: bool | None = None

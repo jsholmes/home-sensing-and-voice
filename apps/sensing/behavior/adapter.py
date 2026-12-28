@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 
 from .engine import Evidence, Stamp
-from .vision import Frame, inspect_shapes, measure_frames
+from .vision import Frame, Regions, inspect_shapes, measure_frames
 
 
 def analyze(
@@ -12,6 +12,7 @@ def analyze(
     *,
     enabled: bool = False,
     simulation: bool = False,
+    regions: Regions | None = None,
 ) -> Evidence | None:
     """Stamp one burst. The ordinary adapter supplies zero semantic cues."""
     if enabled is not True:
@@ -23,7 +24,7 @@ def analyze(
         f.width * f.height > 4096 * 2160 for f in frames
     ):
         return Evidence(**fields, status="poor")
-    measurements = measure_frames(frames, enabled=True)
+    measurements = measure_frames(frames, enabled=True, regions=regions)
     if measurements is None:
         return Evidence(**fields, status="poor")
     if measurements.motion == 0:
@@ -33,5 +34,8 @@ def analyze(
     if simulation is True:
         fields.update(inspect_shapes(frames, enabled=True))
     return Evidence(
-        **fields, motion=measurements.motion, min_contrast=measurements.min_contrast
+        **fields,
+        motion=measurements.motion,
+        relative_travel_px=measurements.relative_travel_px,
+        min_contrast=measurements.min_contrast,
     )

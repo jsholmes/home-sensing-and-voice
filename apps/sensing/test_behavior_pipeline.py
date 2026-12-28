@@ -98,3 +98,71 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(scored["feed"]["false_positive_ticks"], 5)
         self.assertEqual(scored["method_ticks"], {"breast -> bottle": 2})
         self.assertEqual(scored["sleep"]["extra_events"], 1)
+
+    def test_generic_patch_tracking_removes_shared_motion_or_abstains(self):
+        from PIL import ImageDraw
+
+        from apps.sensing.behavior.vision import Regions
+
+        stamp = Stamp(t=0, received=0, seq=0, session=0, view="B")
+
+        def block(dx, relative):
+            frame = Image.new("L", (96, 80), 20)
+            draw = ImageDraw.Draw(frame)
+            for x, y in [(25 + dx, 25), (66 + dx + relative, 55)]:
+                draw.rectangle((x - 4, y - 4, x + 4, y + 4), fill=200)
+                draw.line((x - 3, y + 2, x + 3, y - 3), fill=70)
+            return frame
+
+        for shift in (0, 3):
+            frames = [block(0, 0), block(-3, shift), block(2, 0)]
+            e = analyze(
+                frames, stamp, enabled=True, regions=Regions((25, 25), (66, 55))
+            )
+            self.assertEqual(e.relative_travel_px, shift)
+            self.assertIsNone(e.relative_motion)
+            self.assertIsNone(e.present)
+        for anchor in [(1, 1), (65, 25), (25, 25)]:
+            bad = analyze(
+                frames, stamp, enabled=True, regions=Regions((25, 25), anchor)
+            )
+            self.assertIsNone(bad.relative_travel_px)
+
+    def test_no_source_or_media_in_export(self):
+        import json
+        import re
+
+        from apps.sensing.behavior.__main__ import dashboard
+
+        with (
+            patch("socket.socket", side_effect=AssertionError),
+            patch("av.open", side_effect=AssertionError),
+            patch.object(Image.Image, "save", side_effect=AssertionError),
+        ):
+            html = dashboard()
+        self.assertNotRegex(
+            html.lower(),
+            r"https?://|rtsp:|data:image|<img|<video|<audio|localstorage|indexeddb|fetch\(",
+        )
+        match = re.search(
+            r'<script id="data" type="application/json">(.*?)</script>', html
+        )
+        self.assertIsNotNone(match)
+        data = json.loads(match.group(1))
+        self.assertEqual(set(data), {"rows", "step", "intervals"})
+        for row in data["rows"]:
+            self.assertEqual(
+                set(row),
+                {
+                    "t",
+                    "health",
+                    "sleep",
+                    "feed",
+                    "method",
+                    "support",
+                    "reasons",
+                    "views",
+                    "visibility",
+                },
+            )
+            self.assertTrue(all(set(view) == {"view", "cues"} for view in row["views"]))

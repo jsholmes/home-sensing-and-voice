@@ -4,6 +4,7 @@ import itertools
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from math import dist
 from statistics import fmean
 
 import av
@@ -18,6 +19,7 @@ class Measurements:
 
     motion: float
     min_contrast: float
+    relative_travel_px: float | None
 
 
 def _luma(frame: Frame) -> Image.Image:
@@ -28,8 +30,61 @@ def _luma(frame: Frame) -> Image.Image:
     return frame.convert("L")
 
 
+@dataclass(frozen=True)
+class Regions:
+    """Centers of two textured 16 px patches in the first decoded frame."""
+
+    reference: tuple[int, int]
+    target: tuple[int, int]
+
+
+def _shift(
+    template: Image.Image, frame: Image.Image, center: tuple[int, int]
+) -> tuple[int, int] | None:
+    """Integer translation by minimum absolute error. Reject ambiguous matches."""
+    x, y = center
+    candidates = []
+    for dx in range(-6, 7):
+        for dy in range(-6, 7):
+            patch = frame.crop((x + dx - 8, y + dy - 8, x + dx + 8, y + dy + 8))
+            error = ImageStat.Stat(ImageChops.difference(template, patch)).mean[0]
+            candidates.append((error, dx, dy))
+    candidates.sort()
+    error, dx, dy = candidates[0]
+    if error > 15 or candidates[1][0] - error < 2 or max(abs(dx), abs(dy)) == 6:
+        return None
+    return dx, dy
+
+
+def _travel(frames: Sequence[Frame], regions: Regions) -> float | None:
+    """Peak change in relative position. No inference about the objects involved."""
+    base = _luma(frames[0])
+    if (
+        max(abs(a - b) for a, b in zip(regions.reference, regions.target, strict=True))
+        < 28
+    ):
+        return None
+    patches = []
+    for x, y in (regions.reference, regions.target):
+        if not (14 <= x <= base.width - 14 and 14 <= y <= base.height - 14):
+            return None
+        patch = base.crop((x - 8, y - 8, x + 8, y + 8))
+        if ImageStat.Stat(patch).stddev[0] < 12:
+            return None
+        patches.append(patch)
+    peak = 0.0
+    for frame in frames[1:]:
+        gray = _luma(frame)
+        a = _shift(patches[0], gray, regions.reference)
+        b = _shift(patches[1], gray, regions.target)
+        if a is None or b is None:
+            return None
+        peak = max(peak, dist(a, b))
+    return peak
+
+
 def measure_frames(
-    frames: Sequence[Frame], *, enabled: bool = False
+    frames: Sequence[Frame], *, enabled: bool = False, regions: Regions | None = None
 ) -> Measurements | None:
     """General-purpose changes and contrast only. Values have no behavioral meaning."""
     if enabled is not True or len(frames) < 2:
@@ -48,7 +103,9 @@ def measure_frames(
             changes.append(ImageStat.Stat(delta).mean[0] / 255)
         contrast = min(contrast, ImageStat.Stat(gray).stddev[0] / 127.5)
         previous = gray
-    return Measurements(fmean(changes), contrast)
+    return Measurements(
+        fmean(changes), contrast, _travel(frames, regions) if regions else None
+    )
 
 
 # Below here, the geometry and sampling assumptions apply ONLY to the toy rig.

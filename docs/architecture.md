@@ -11,7 +11,7 @@ Run voice and sensing as separate processes on a local Unix host. Begin with one
 
 ## Observation pipeline
 
-Each adapter emits timestamped observations. A local process aligns them, estimates context and sleep state, and stores versioned intervals. Home Assistant, voice, a shared display and the dashboard read the same timeline. A dropped sensor must be visible to every consumer.
+Each adapter emits timestamped observations. A local process aligns them, estimates context and sleep state, and stores versioned intervals. The [private behavioral replay](behavior.md) is isolated from shared consumers. Never publish its evidence or estimates to voice, shared displays, MQTT or Home Assistant. A dropped sensor must be visible to every consumer.
 
 - **Capture.** Start with FFmpeg or go2rtc for RTSP, one serial reader for radar and a receiver for CSI. Add Frigate if its event or audio features help. Preserve original timestamps and sequence numbers. Record locally only during approved evaluation windows.
 - **Timing.** Sync hosts to a common time source. Store UTC plus local monotonic receive time, estimated offset and uncertainty. Camera buffering can exceed clock error. Use a visible moving target in radar range to measure lag before each session. Recheck after reconnection. Flag misalignment instead of interpolating through gaps.
