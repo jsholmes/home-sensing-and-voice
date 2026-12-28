@@ -5,6 +5,7 @@ import pickle
 import unittest
 from dataclasses import replace
 from fractions import Fraction
+from random import Random
 from unittest.mock import patch
 
 import av
@@ -146,6 +147,71 @@ class CalibrationTest(unittest.TestCase):
                 f.paste(frames[0].crop(box), box)
             self.assertIsNone(getattr(classify(self.model, partial), cue))
 
+    def test_moving_clock_does_not_refresh_replayed_regions(self):
+        original = scene(open=False, touching=True, pulsing=True, prop="ball")
+        for source in (original, [original[0]] * 9):
+            events = []
+            for tick in range(6):
+                frames = [f.copy() for f in source]
+                for n, f in enumerate(frames):
+                    x = (18 * n + 43 * tick) % 148
+                    ImageDraw.Draw(f).rectangle((x, 0, x + 43, 10), fill="white")
+                events.append(classify(self.model, frames, at=tick * 10))
+            self.assertEqual(len({e.burst_key for e in events}), 1)
+            report = infer(events, as_of=59)
+            self.assertFalse(report["intervals"])
+            self.assertTrue(
+                all(row["sleep"] == row["feed"] == "unknown" for row in report["rows"])
+            )
+
+    def test_unfamiliar_temporal_region_abstains_locally(self):
+        for cue, blocked, unaffected in (
+            ("relative_motion", "sleep", "feed"),
+            ("rhythm", "feed", "sleep"),
+        ):
+            x, y, right, bottom = self.model.layout.boxes[cue]
+            patch = Image.new("RGB", (right - x, bottom - y), "black")
+            for i in range(0, patch.width, 10):
+                ImageDraw.Draw(patch).rectangle(
+                    (i, 0, i + 4, patch.height), fill="white"
+                )
+            for jitter in (False, True):
+                with self.subTest(cue=cue, jitter=jitter):
+                    events = []
+                    for tick in range(6):
+                        frames = pictures(
+                            Arrangement(
+                                open=False, touching=True, pulsing=True, prop="ball"
+                            ),
+                            view="A",
+                            session=51,
+                            seed=9753 + tick,
+                        )
+                        for n, f in enumerate(frames):
+                            offset = (
+                                Random(n + 100).uniform(-0.65, 0.65) if jitter else 0
+                            )
+                            f.paste(
+                                patch.transform(
+                                    patch.size,
+                                    Image.Transform.AFFINE,
+                                    (1, 0, offset, 0, 1, 0),
+                                    resample=Image.Resampling.BILINEAR,
+                                ),
+                                (x, y),
+                            )
+                        event = classify(self.model, frames, at=tick * 10)
+                        self.assertIsNone(getattr(event, cue))
+                        self.assertTrue(event.present)
+                        events.append(event)
+                    report = infer(events, as_of=59)
+                    self.assertEqual(
+                        {e["axis"] for e in report["intervals"]}, {unaffected}
+                    )
+                    self.assertTrue(
+                        all(r[blocked] == "unknown" for r in report["rows"])
+                    )
+
     def test_training_copies_and_incompatible_input(self):
         training = next(examples("A")).frames
         copies = [frame.copy() for frame in training]
@@ -265,8 +331,6 @@ class CalibrationTest(unittest.TestCase):
         self.assertGreater(second["fused"]["sleep"]["missed_events"], 0)
 
     def test_noise_is_not_absence_or_low_motion(self):
-        from random import Random
-
         rng = Random(9)
         noisy = [
             Image.frombytes("L", (192, 144), rng.randbytes(192 * 144)) for _ in TIMES

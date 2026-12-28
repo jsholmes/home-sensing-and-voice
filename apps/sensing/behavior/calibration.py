@@ -34,6 +34,7 @@ CUES = (
 )
 OBJECTS = ("bottle_shape", "breast_shape", "pacifier")
 TEMPORAL = ("rhythm", "relative_motion")
+TEMPORAL_SIZE = 6 + 8  # lag profile and adjacent differences
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,11 +241,19 @@ class _Classifier:
     groups: Samples
     radius: float
     ambiguous: list[Vector]
+    appearance_radius: float | None
 
     def predict(self, x: Vector) -> bool | None:
         votes = []
         veto = min((dist(x, v) for v in self.ambiguous), default=float("inf"))
         for classes in self.groups.values():
+            # Similar lag profiles alone do not establish a visible target
+            # in this region. Test appearance separately before each vote.
+            if (
+                self.appearance_radius is not None
+                and _appearance_distance(x, classes) > self.appearance_radius
+            ):
+                continue
             neg, pos = (
                 min(dist(x, v) for v in classes[label]) for label in (False, True)
             )
@@ -257,7 +266,22 @@ class _Classifier:
         return None
 
 
-def _learn(groups: Samples, ambiguous: list[Vector]) -> _Classifier | None:
+def _appearance_distance(x: Vector, classes: dict[bool, list[Vector]]) -> float:
+    spatial = x[TEMPORAL_SIZE:]
+    return min(
+        dist(spatial, v[TEMPORAL_SIZE:])
+        for vectors in classes.values()
+        for v in vectors
+    )
+
+
+def _radius(distances: list[float]) -> float:
+    return max(0.01, 1.5 * sorted(distances)[int(0.9 * len(distances))])
+
+
+def _learn(
+    groups: Samples, ambiguous: list[Vector], *, temporal: bool
+) -> _Classifier | None:
     # Both labels must recur within each contributing session. Test separability
     # against other sessions, never a random split of neighboring frames.
     balanced = {
@@ -268,6 +292,7 @@ def _learn(groups: Samples, ambiguous: list[Vector]) -> _Classifier | None:
     if len(balanced) < 3:
         return None
     radii = []
+    appearances = []
     for label in (False, True):
         hits = total = 0
         for s, classes in balanced.items():
@@ -284,10 +309,18 @@ def _learn(groups: Samples, ambiguous: list[Vector]) -> _Classifier | None:
                 if same < 0.78 * opposite:
                     hits += 1
                     radii.append(same)
+                    if temporal:
+                        appearances.append(
+                            median(
+                                _appearance_distance(x, other)
+                                for sid, other in balanced.items()
+                                if s != sid
+                            )
+                        )
         if hits < 0.7 * total:
             return None
     return _Classifier(
-        balanced, max(0.01, 1.5 * sorted(radii)[int(0.9 * len(radii))]), ambiguous
+        balanced, _radius(radii), ambiguous, _radius(appearances) if temporal else None
     )
 
 
@@ -349,7 +382,7 @@ def fit(
     models = {
         cue: model
         for cue, groups in training.items()
-        if (model := _learn(groups, ambiguous[cue]))
+        if (model := _learn(groups, ambiguous[cue], temporal=cue in TEMPORAL))
     }
     if "present" not in models:
         raise ValueError("insufficient independent presence examples")
