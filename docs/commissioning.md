@@ -19,6 +19,10 @@ failures. Main and substreams are different encodings of the same view.
 The E1 Zoom is optional and outside this trial. Keep the actual inventory,
 firmware versions, cable assignments and test results in a private checklist.
 
+## Rehearse camera outages
+
+Use the [offline bench](camera-bench.md) before connecting devices. Run `make check-cameras`, then `make demo-cameras` to inspect single-lens and shared failures. Physical checks still need approval.
+
 ## Rehearse the doorway trial
 
 The first question is whether a second signal can rule out passersby without

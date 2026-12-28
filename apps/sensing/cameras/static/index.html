@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Camera bench · Sightline</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <g fill="currentColor">
+              <path id="blade" d="M3 16V8a5 5 0 0 1 5-5h14l-7 7H10v6z" />
+              <use href="#blade" transform="rotate(90 18 18)" />
+              <use href="#blade" transform="rotate(180 18 18)" />
+              <use href="#blade" transform="rotate(270 18 18)" />
+              <circle cx="18" cy="18" r="5" />
+            </g></svg
+          >Sightline
+        </div>
+        <nav>
+          <button id="monitor" aria-pressed="true">
+            <i data-icon="grid"></i>Monitor</button
+          ><button id="events" aria-pressed="false">
+            <i data-icon="list"></i>Event log
+          </button>
+        </nav>
+        <div class="privacy">
+          <span id="mode">Connecting</span
+          ><span><i data-icon="off"></i>No recording by this app</span>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <h1>Camera bench</h1>
+          <p id="summary">Waiting for the local process…</p>
+        </div>
+        <div class="actions">
+          <button id="export" disabled>
+            <i data-icon="download"></i>Export report</button
+          ><button id="exercise" class="primary" disabled>
+            <i data-icon="activity"></i>Test recovery
+          </button>
+        </div>
+      </div>
+      <div role="status" id="notice" hidden></div>
+      <div class="layout">
+        <section id="grid" aria-label="Camera views"></section>
+        <section id="log" class="panel" hidden>
+          <h2>Event log</h2>
+          <p>Latest 100 changes · session time</p>
+          <div id="rows"></div>
+        </section>
+        <aside>
+          <section class="panel session">
+            <div class="row">
+              <h2>Session</h2>
+              <button id="pause" class="small" disabled>Pause</button>
+            </div>
+            <div class="clock" id="clock">—</div>
+            <div class="figures">
+              <div><span>Online</span><strong id="online">—</strong></div>
+              <div>
+                <span>View outages</span><strong id="outages">—</strong>
+              </div>
+              <div>
+                <span>Reconnects</span><strong id="reconnects">—</strong>
+              </div>
+              <div>
+                <span>Retry attempts</span><strong id="retries">—</strong>
+              </div>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="row">
+              <h2>Signal history</h2>
+              <span>Last 60 s</span>
+            </div>
+            <div id="timeline"></div>
+            <div class="legend">
+              <span><b></b>Online</span><span><b></b>Offline</span
+              ><span><b></b>No data</span>
+            </div>
+          </section>
+          <section class="panel recent">
+            <div class="row">
+              <h2>Activity</h2>
+              <button id="all" class="link">
+                View log <i data-icon="arrow"></i>
+              </button>
+            </div>
+            <div id="latest"></div>
+          </section>
+        </aside>
+      </div>
+      <footer>
+        <span><i data-icon="lock"></i>Local session only</span
+        ><span
+          >Local receipt age at last update · Decode-call p95 over 5 s · Packet
+          to preview ready · Camera latency unknown</span
+        >
+      </footer>
+    </main>
+    <dialog id="test">
+      <form method="dialog">
+        <div class="row">
+          <h2>Test recovery</h2>
+          <button class="icon" aria-label="Close" value="cancel">
+            <i data-icon="close"></i>
+          </button>
+        </div>
+        <p>
+          Interrupt the selected synthetic views for 2.5 seconds. The test
+          passes when every selected view reconnects and delivers a fresh frame
+          within 10 seconds.
+        </p>
+        <label for="device">Device or lens</label
+        ><select id="device">
+          <option value="all">All devices · 4 views</option>
+          <option value="e331">Reolink E331</option>
+          <option value="c120">Tapo C120</option>
+          <option value="c246d">Tapo C246D · both lenses</option>
+          <option value="wide">Tapo C246D · wide only</option>
+          <option value="tele">Tapo C246D · telephoto only</option>
+        </select>
+        <div class="actions">
+          <button value="cancel">Cancel</button
+          ><button class="primary" value="run">Run test</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="focus" aria-labelledby="focusTitle">
+      <div class="row">
+        <h2 id="focusTitle"></h2>
+        <button class="icon" aria-label="Close view">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div id="enlarged"></div>
+      <dl id="details"></dl>
+      <p>
+        Receipt age is sampled locally at each status update. Decode p95 is the
+        95th percentile of local decode-call duration over 5 seconds. Preview
+        time runs from local packet arrival until the preview is ready. Camera
+        latency is unknown. Physical measurements are unavailable.
+      </p>
+    </dialog>
+  </body>
+</html>

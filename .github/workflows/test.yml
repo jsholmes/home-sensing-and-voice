@@ -19,3 +19,10 @@ jobs:
       - run: make replay-voice
       - run: make demo-sensing
       - run: make demo-zones
+      - run: make check-cameras
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix apps/sensing/cameras --ignore-scripts --no-audit --no-fund
+      - name: Check the loopback dashboard in desktop and mobile layouts
+        run: CHROMIUM_PATH="$(command -v google-chrome)" npm test --prefix apps/sensing/cameras

@@ -2,3 +2,5 @@ pydantic==2.12.5
 websockets==16.0
 wyoming==1.11.0
 jinja2==3.1.6
+av==19.1.0
+pillow==13.0.0

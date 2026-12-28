@@ -1,0 +1,6 @@
+{
+  "name": "camera-bench-checks",
+  "private": true,
+  "scripts": { "test": "cd ../../.. && node apps/sensing/cameras/browser.cjs" },
+  "devDependencies": { "playwright": "1.62.1" }
+}

@@ -1,5 +1,5 @@
 PYTHON ?= python3.12
-.PHONY: setup test demo evaluate demo-voice demo-sensing replay-voice bench-voice demo-zones
+.PHONY: setup test demo evaluate demo-voice demo-sensing replay-voice bench-voice demo-zones demo-cameras check-cameras
 setup:
 	$(PYTHON) -m venv .venv
 	.venv/bin/python -m pip install --require-hashes -r requirements.lock
@@ -15,6 +15,10 @@ bench-voice:
 	@.venv/bin/python apps/voice/benchmark.py loopback artifacts/loopback.jsonl --bridge "$$(git describe --always --dirty)"
 demo-sensing:
 	.venv/bin/python -m apps.sensing.demo
+demo-cameras:
+	.venv/bin/python -m apps.sensing.cameras
+check-cameras:
+	@.venv/bin/python -m apps.sensing.cameras --check
 demo-zones:
 	.venv/bin/python -m apps.sensing.doorway
 demo: demo-voice demo-sensing demo-zones
