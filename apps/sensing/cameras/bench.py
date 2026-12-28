@@ -1,11 +1,9 @@
 """Supervision and bounded in-memory telemetry for the local camera bench."""
 
 import asyncio
-import ipaddress
 import json
 import math
 import os
-import re
 import signal
 import stat
 import sys
@@ -14,19 +12,12 @@ from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
-from urllib.parse import urlsplit
 
 from . import VIEWS
-from .transport import AUTH_FAILED, REDIRECT_BLOCKED
+from .transport import AUTH_FAILED, REDIRECT_BLOCKED, endpoint_for
 from .worker import HEADER, MAX_JPEG
 
 FRESH = 2.0
-NETWORKS = tuple(
-    map(
-        ipaddress.IPv4Network,
-        ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"),
-    )
-)
 
 
 def configuration(path: Path) -> dict[str, str]:
@@ -51,31 +42,9 @@ def configuration(path: Path) -> dict[str, str]:
     data = json.loads(path.read_bytes(), object_pairs_hook=unique)
     if not isinstance(data, dict) or not data or not data.keys() <= VIEWS.keys():
         raise ValueError("invalid views")
-    paths = {
-        "e331": {"/Preview_01_main", "/Preview_01_sub"},
-        "c120": {"/stream1", "/stream2"},
-        "wide": {"/stream1", "/stream2"},
-        "tele": {"/stream6", "/stream7"},
-    }
     devices: dict[str, tuple[str, int]] = {}
     for key, url in data.items():
-        if (
-            not isinstance(url, str)
-            or not re.fullmatch(r"rtsp://[!-~]+", url)
-            or any(c in url for c in "#\\")
-        ):
-            raise ValueError("invalid URL")
-        parts = urlsplit(url)
-        address = ipaddress.IPv4Address(parts.hostname or "")
-        if (
-            not any(address in network for network in NETWORKS)
-            or parts.netloc.count("@") > 1
-            or parts.port == 0
-            or "?" in url
-            or parts.path not in paths[key]
-        ):
-            raise ValueError("invalid endpoint")
-        endpoint = (str(address), parts.port or 554)
+        endpoint = endpoint_for(key, url)
         device = VIEWS[key][0]
         if devices.setdefault(device, endpoint) != endpoint:
             raise ValueError("mismatched lens hosts")
@@ -160,10 +129,12 @@ class View:
             self.image_at = now
         # A relative presentation clock cannot establish capture time. Flag
         # discontinuities until reconnect, including a growing playback lag.
+        if self.pts_status == "discontinuity":
+            return
         if pts is None or not math.isfinite(pts):
             self.pts_status = "unknown"
             self.pts = self.pts_origin = None
-        elif self.pts_status != "discontinuity":
+        else:
             if self.pts_origin is None:
                 self.pts_origin = now - pts
             elif (
@@ -258,6 +229,8 @@ class Bench:
         """Clear the preview and keep a fixed reason. Never expose error text."""
         if self.paused:
             return
+        # A failed retry can buffer packets before emitting any frame.
+        v.samples.clear()
         v.reason = (
             "timeout"
             if isinstance(error, TimeoutError)
@@ -351,6 +324,7 @@ class Bench:
                 sys.executable,
                 "-m",
                 "apps.sensing.cameras.worker",
+                *(["--allow-live-video"] if self.urls is not None else []),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,

@@ -40,7 +40,7 @@ def batches(
             yield decoded, packet.size, (time.monotonic() - start) * 1000, start
             time.sleep(max(0, deadline - time.monotonic()))
     else:
-        endpoint, nonce = pinned_stream(url)
+        endpoint, nonce = pinned_stream(key, url)
         options = {
             "user_agent": nonce,
             "rtsp_transport": "tcp",
@@ -66,6 +66,8 @@ def batches(
 def main() -> None:
     av.logging.set_level(av.logging.PANIC)
     key, url = json.loads(sys.stdin.buffer.readline())
+    if url is not None and sys.argv[1:] != ["--allow-live-video"]:
+        raise ValueError("missing opt-in")
     last = -1.0
     for decoded, size, ms, ready in batches(key, url):
         frame = decoded[-1] if decoded else None

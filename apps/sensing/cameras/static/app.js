@@ -22,6 +22,13 @@ const icon = (k) =>
 document
   .querySelectorAll("[data-icon]")
   .forEach((i) => (i.outerHTML = icon(i.dataset.icon)));
+// Put the stop control before the previews even when the sidebar stacks.
+const narrow = matchMedia("(max-width: 1040px)");
+function placePause() {
+  document.querySelector(narrow.matches ? "nav" : ".session .row").append($("pause"));
+}
+narrow.addEventListener("change", placePause);
+placePause();
 const key = location.hash.slice(1) || "demo";
 if (location.hash) history.replaceState(null, "", "/");
 const api = (path, method = "GET") =>
@@ -108,6 +115,7 @@ const metric = (name, value) =>
 function fresh(v) {
   return (
     v.state === "online" &&
+    v.pts_status !== "discontinuity" &&
     Number.isFinite(v.age_ms) &&
     v.age_ms >= 0 &&
     performance.now() - sampled + v.age_ms < FRESH
@@ -120,6 +128,7 @@ function paint(v) {
   const state = v.state !== "online" ? v.state : ready ? "online" : "unknown";
   const message =
     reasons[v.reason] ||
+    (v.pts_status === "discontinuity" && "Source timing unknown · Pause and resume") ||
     (state === "offline"
       ? "Signal lost · Status unknown"
       : state !== "unknown"
@@ -139,7 +148,8 @@ function paint(v) {
     metric("Preview", ms(ready && v.preview_ms));
   card.querySelector(".metrics").innerHTML = metrics;
   const pts =
-    ready && ["advancing", "discontinuity", "synthetic"].includes(v.pts_status)
+    (ready || v.pts_status === "discontinuity") &&
+    ["advancing", "discontinuity", "synthetic"].includes(v.pts_status)
       ? v.pts_status
       : "unknown";
   const dimensions = ready && v.width ? v.width + "×" + v.height : "—";
@@ -266,9 +276,7 @@ function render(s, start) {
   sampled = start;
   const demo = s.mode === "synthetic",
     test = s.recovery_test;
-  const counts = new Set(
-    s.views.map((v) => (["wide", "tele"].includes(v.id) ? "c246d" : v.id)),
-  ).size;
+  const counts = s.device_count;
   $("mode").innerHTML =
     icon(demo ? "cube" : "screen") + (demo ? "Synthetic mode" : "Live video");
   $("mode").classList.toggle("live", !demo);
@@ -346,7 +354,7 @@ function reset(message, error = false) {
 }
 function disconnect() {
   reset(
-    "No connection. Check the local process and reopen the link printed at startup.",
+    "No connection. Check the local process and reopen the original session link.",
     true,
   );
 }

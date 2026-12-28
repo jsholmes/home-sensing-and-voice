@@ -104,6 +104,7 @@ class GateTest(unittest.IsolatedAsyncioTestCase):
             )
             config.chmod(0o600)
             for args in (
+                ["--port", f"rtsp://{marker}@127.0.0.1/stream1"],
                 ["--live", str(config)],
                 ["--allow-live-video"],
                 ["--live", str(config), "--allow-live-video", "--check"],

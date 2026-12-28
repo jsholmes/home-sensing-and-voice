@@ -1,6 +1,8 @@
 """One TCP connection per disposable decoder. Never follow camera redirects."""
 
+import ipaddress
 import os
+import re
 import secrets
 import select
 import socket
@@ -9,6 +11,41 @@ from urllib.parse import urlsplit
 
 AUTH_FAILED = 41
 REDIRECT_BLOCKED = 42
+
+
+NETWORKS = tuple(
+    map(
+        ipaddress.IPv4Network,
+        ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"),
+    )
+)
+
+
+def endpoint_for(key: str, url: str) -> tuple[str, int]:
+    """Validate at configuration time and again at the network boundary."""
+    paths = {
+        "e331": {"/Preview_01_main", "/Preview_01_sub"},
+        "c120": {"/stream1", "/stream2"},
+        "wide": {"/stream1", "/stream2"},
+        "tele": {"/stream6", "/stream7"},
+    }
+    if (
+        not isinstance(url, str)
+        or not re.fullmatch(r"rtsp://[!-~]+", url)
+        or any(c in url for c in "#\\")
+    ):
+        raise ValueError("invalid URL")
+    parts = urlsplit(url)
+    address = ipaddress.IPv4Address(parts.hostname or "")
+    if (
+        not any(address in network for network in NETWORKS)
+        or parts.netloc.count("@") > 1
+        or parts.port == 0
+        or "?" in url
+        or parts.path not in paths[key]
+    ):
+        raise ValueError("invalid endpoint")
+    return (str(address), parts.port or 554)
 
 
 def _relay(listener: socket.socket, destination: tuple[str, int], nonce: str) -> None:
@@ -57,10 +94,10 @@ def _pump(client: socket.socket, camera: socket.socket) -> None:
                 camera.sendall(data)
 
 
-def pinned_stream(url: str) -> tuple[str, str]:
+def pinned_stream(key: str, url: str) -> tuple[str, str]:
     """Keep the path and userinfo, substituting a single-use loopback port."""
+    destination = endpoint_for(key, url)
     parts = urlsplit(url)
-    assert parts.hostname
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -69,7 +106,7 @@ def pinned_stream(url: str) -> tuple[str, str]:
     nonce = secrets.token_hex(24)
     threading.Thread(
         target=_relay,
-        args=(listener, (parts.hostname, parts.port or 554), nonce),
+        args=(listener, destination, nonce),
         daemon=True,
     ).start()
     credentials, marker, _ = parts.netloc.rpartition("@")

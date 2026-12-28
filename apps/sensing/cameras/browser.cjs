@@ -108,7 +108,7 @@ async function run() {
     await page.getByText("PTS discontinuity").waitFor();
     assert.equal(
       await page.locator("#grid img[src], #focus img[src]").count(),
-      1,
+      0,
     );
     assert.match(
       await page.locator("#focus .screen span").innerText(),
@@ -198,6 +198,7 @@ async function run() {
         .getByText("No recording by this app")
         .evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 11),
     );
+    assert(await page.locator("nav #pause").isVisible());
     for (const id of ["wide", "tele"]) {
       await page.click("#exercise");
       await page.selectOption("#device", id);

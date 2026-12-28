@@ -48,7 +48,7 @@ including disconnect and recovery, plus rejection and process cleanup tests.
 | FPS and video kbps | Decoded frames and encoded video payload bits delivered per second over up to 5 s, excluding the first batch in the interval. Allow 0.5 s to warm up. Preview refresh is slower. |
 | Decode p95 | Local 95th percentile in milliseconds over at most 600 decode calls in 5 s, including calls returning zero or several frames. |
 | Preview | Milliseconds from the local demuxed packet becoming available through decoding, JPEG conversion and receipt by the supervisor. Excludes camera buffering, network transit and browser display. |
-| PTS | Presentation timestamp progress on each stream. Missing timestamps are unknown. Repeated or backwards time or accumulated lag of 2 s flags a discontinuity. Advancing timestamps cannot prove that the scene is current. |
+| PTS | Presentation timestamp progress on each stream. Missing timestamps are unknown. Repeated or backwards time or accumulated lag of 2 s flags a discontinuity and hides the preview until a fresh connection. Advancing timestamps cannot prove that the scene is current. |
 | Outages | Per-view losses after coming online. Gap duration runs from the last frame to recovery or pause. Events record detection time. Pauses and initial connection failures do not count as losses. |
 | Reconnects and retries | Successful recoveries and attempted relaunches respectively. Retry delay backs off from 0.5 to 8 s. First connection and manual resume are separate. |
 

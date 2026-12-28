@@ -87,8 +87,22 @@ class CameraTest(unittest.TestCase):
         for now, pts in [(3.1, 0.5), (4, 0.25), (7, 0.7)]:
             view.accept(now, 320, 240, 3, b"", pts=pts)
             self.assertEqual(view.pts_status, "discontinuity")
+        view.accept(7.1, 320, 240, 1, b"", pts=None)
+        self.assertEqual(view.pts_status, "discontinuity")
         view.switch("paused", 8)
         self.assertEqual(view.pts_status, "unknown")
+
+    def test_failed_attempt_does_not_skew_recovery(self) -> None:
+        b = Bench()
+        v = b.views["wide"]
+        b.fail(v, TimeoutError())
+        v.accept(1, 0, 0, 150, b"", 0)
+        b.fail(v, TimeoutError())
+        for i in range(11):
+            v.accept(3 + i / 10, 320, 240, 1, b"preview")
+            v.switch("online", 3 + i / 10)
+        sample = v.snapshot(4)
+        self.assertEqual((sample["fps"], sample["decode_p95_ms"]), (10, 1))
 
     def test_stale_frame_cleared(self) -> None:
         b = Bench()
@@ -175,6 +189,49 @@ class CameraHTTPTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.05)
         self.assertFalse(b.processes)
 
+    async def test_shutdown_rejects_pending_resume(self) -> None:
+        b = Bench()
+        stopping = asyncio.Event()
+        release = asyncio.Event()
+        stop = b.stop
+
+        async def delayed_stop() -> None:
+            await stop()
+            stopping.set()
+            await release.wait()
+
+        async def finish(writer: asyncio.StreamWriter) -> None:
+            await stopping.wait()
+            writer.write(b"\r\n")
+            await writer.drain()
+            release.set()
+
+        async with asyncio.timeout(5):
+            try:
+                with (
+                    patch.object(b, "stop", delayed_stop),
+                    patch.object(b, "start") as start,
+                ):
+                    async with serve(b) as (port, _):
+                        reader, writer = await asyncio.open_connection(
+                            "127.0.0.1", port
+                        )
+                        writer.write(
+                            (
+                                f"POST /control/resume HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Bench: demo\r\n"
+                            ).encode()
+                        )
+                        await writer.drain()
+                        task = asyncio.create_task(finish(writer))
+                    await task
+                    result = await reader.read()
+                    writer.close()
+                    await writer.wait_closed()
+                    self.assertNotIn(b" 204 ", result)
+                    start.assert_called_once()
+            finally:
+                await stop()
+
     async def test_preview_expires_independently(self) -> None:
         b = Bench()
         with patch.object(b, "start"):
@@ -183,6 +240,9 @@ class CameraHTTPTest(unittest.IsolatedAsyncioTestCase):
                 v.accept(b.started - 3, 320, 240, 1, b"stale")
                 b.switch(v, "online")
                 v.accept(b.started, 320, 240, 1, b"")
+                self.assertEqual((await request(port, "/frame/wide"))[0], 204)
+                for _ in range(2):
+                    v.accept(b.started, 320, 240, 1, b"preview", pts=1)
                 self.assertEqual((await request(port, "/frame/wide"))[0], 204)
 
     async def test_rtsp_loopback(self) -> None:
@@ -246,7 +306,9 @@ class CameraHTTPTest(unittest.IsolatedAsyncioTestCase):
 
         peer = await asyncio.start_server(camera, "127.0.0.1", 0)
         address = peer.sockets[0].getsockname()[1]
-        b = Bench({"e331": f"rtsp://sample:private@127.0.0.1:{address}/synthetic"})
+        b = Bench(
+            {"e331": f"rtsp://sample:private@127.0.0.1:{address}/Preview_01_main"}
+        )
         async with asyncio.timeout(20), peer, serve(b) as (port, token):
             self.assertEqual((await request(port, "/report"))[0], 403)
             self.assertFalse(await b.control("all"))

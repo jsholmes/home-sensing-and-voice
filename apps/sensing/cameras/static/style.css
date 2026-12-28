@@ -545,6 +545,13 @@ dd {
     gap: 26px;
   }
 }
+nav #pause {
+  margin-left: auto;
+  padding: 0 9px;
+  border: 1px solid #cdd5df;
+  border-radius: 8px;
+  color: var(--ink);
+}
 @media (max-width: 900px) {
   .wrap {
     width: 92%;
@@ -639,6 +646,12 @@ dd {
 @media (max-width: 370px),
   (min-width: 691px) and (max-width: 760px),
   (min-width: 1041px) and (max-width: 1110px) {
+  nav {
+    gap: 12px;
+  }
+  nav button {
+    font-size: 12px;
+  }
   .metrics,
   .source {
     font-size: 11px;

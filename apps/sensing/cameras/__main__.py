@@ -11,6 +11,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import NoReturn
 
 from .bench import FRESH, Bench, configuration
 
@@ -25,6 +26,7 @@ FILES = {
 @asynccontextmanager
 async def serve(bench: Bench, port: int = 0) -> AsyncIterator[tuple[int, str]]:
     token = secrets.token_urlsafe(32) if bench.urls is not None else "demo"
+    closing = False
     assets = {
         path: (mime, (STATIC / name).read_bytes())
         for path, (name, mime) in FILES.items()
@@ -60,7 +62,9 @@ async def serve(bench: Bench, port: int = 0) -> AsyncIterator[tuple[int, str]]:
                         return
                     headers[k.lower()] = val.strip()
                 host = f"127.0.0.1:{writer.get_extra_info('sockname')[1]}"
-                if (
+                if closing:
+                    reply(503)
+                elif (
                     headers.get("host") != host
                     or headers.get("origin", "http://" + host) != "http://" + host
                     or version != "HTTP/1.1"
@@ -93,6 +97,7 @@ async def serve(bench: Bench, port: int = 0) -> AsyncIterator[tuple[int, str]]:
                     if (
                         not bench.paused
                         and view.state == "online"
+                        and view.pts_status != "discontinuity"
                         and view.image
                         and view.image_at is not None
                         and (age := time.monotonic() - view.image_at) < FRESH
@@ -121,6 +126,7 @@ async def serve(bench: Bench, port: int = 0) -> AsyncIterator[tuple[int, str]]:
         try:
             yield server.sockets[0].getsockname()[1], token
         finally:
+            closing = True
             server.close()
             await bench.stop()
 
@@ -150,15 +156,29 @@ async def check(bench: Bench) -> None:
         print(json.dumps(report, indent=2))
 
 
+class PrivateParser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        # argparse normally echoes rejected arguments, including misplaced URLs.
+        super().error(
+            "Invalid camera arguments or private file. Check --help and configuration permissions."
+        )
+
+
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = PrivateParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--live", type=Path, metavar="PRIVATE_JSON")
-    parser.add_argument("--allow-live-video", action="store_true")
+    parser.add_argument(
+        "--allow-live-video",
+        action="store_true",
+        help="Requires approval and --live. Cannot combine with --check.",
+    )
     parser.add_argument(
         "--check", action="store_true", help="Run a synthetic outage and exit"
     )
     args = parser.parse_args()
+    if not 0 <= args.port <= 65535:
+        parser.error("invalid port")
     if bool(args.live) != args.allow_live_video or (args.check and args.live):
         parser.error(
             "Live access needs both --live and --allow-live-video and forbids --check"
