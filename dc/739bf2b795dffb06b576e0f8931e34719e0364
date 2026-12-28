@@ -1,0 +1,22 @@
+apps/sensing/test_camera_supervision.py
+  s_2ea76a1d6487c9::t_efd1e51fc90af0 1-68,72-229
+  s_2ea76a1d6487c9::t_45b1eb5fd1a499 69-71
+apps/sensing/cameras/bench.py
+  s_2ea76a1d6487c9::t_45b1eb5fd1a499 9,158-163,171-172,174-175,178,191-205,207-208,211,216-234,238-296,298-311,314-319,325-349,354,356-369,372,375-377,379-382,384,386-388,392,394-396,399-403,405,407-423,429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dc739bf2b795dffb06b576e0f8931e34719e0364",
+  "prompts": {},
+  "sessions": {
+    "s_2ea76a1d6487c9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a7bee5c0-9fb8-4126-9e79-54ac9d14a172",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
