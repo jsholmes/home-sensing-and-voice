@@ -30,6 +30,7 @@ class Stamp(BaseModel):
 
 
 class Evidence(Stamp):
+    burst_key: int | None = Field(default=None, exclude=True, repr=False)
     motion: float | None = Field(default=None, ge=0, le=1)
     relative_travel_px: float | None = Field(default=None, ge=0, le=15)
     min_contrast: float | None = Field(default=None, ge=0, le=1)
@@ -83,15 +84,20 @@ def _index(
     events: Iterable[Evidence], now: int
 ) -> dict[int, dict[str, Evidence | None]]:
     # A conflicting duplicate invalidates both slots. No arrival-order tie breaks.
-    ids: dict[tuple[str, int, int], set[Evidence]] = defaultdict(set)
+    ids: dict[tuple[str, int, int], dict[Evidence, Evidence]] = defaultdict(dict)
     for e in events:
-        if e.received <= now and e.t <= now:
-            ids[e.view, e.session, e.seq].add(e)
+        if not (e.t <= e.received <= now and e.received - e.t < STEP):
+            continue
+        group = ids[e.view, e.session, e.seq]
+        content = e.model_copy(update={"received": 0})
+        if content not in group or e.received < group[content].received:
+            group[content] = e
     slots: dict[int, dict[str, Evidence | None]] = defaultdict(dict)
     for group in ids.values():
-        for e in group:
+        for e in group.values():
             slot = slots[e.t]
             slot[e.view] = e if len(group) == 1 and e.view not in slot else None
+    seen: set[tuple[str, int]] = set()
     high: dict[str, tuple[int, int]] = {}
     for t in sorted(slots):
         for view, record in slots[t].items():
@@ -99,14 +105,15 @@ def _index(
                 continue
             e = record
             order = e.session, e.seq
-            if (
-                order <= high.get(view, (-1, -1))
-                or not 0 <= e.received - t < STEP
-                or e.uncertainty_ms > 500
-            ):
+            if order <= high.get(view, (-1, -1)) or e.uncertainty_ms > 500:
                 slots[t][view] = None
             else:
                 high[view] = order
+                if e.burst_key is not None:
+                    key = (view, e.burst_key)
+                    if key in seen:
+                        slots[t][view] = e.model_copy(update={"status": "frozen"})
+                    seen.add(key)
     return slots
 
 
@@ -140,9 +147,14 @@ def _votes(e: Evidence) -> tuple[str, str, str]:
         sleep = "awake"
     elif e.eye_open is False and e.relative_motion is False:
         sleep = "asleep"
-    if e.contact is False or e.pacifier or e.rhythm is False:
+    if e.contact is False or e.pacifier:
         feed = "none"
-    elif e.contact and e.rhythm and e.pacifier is False:
+    elif (
+        e.contact
+        and e.rhythm
+        and e.pacifier is False
+        and not (e.bottle_shape is False and e.breast_shape is False)
+    ):
         feed = "active"
         if e.bottle_shape and not e.breast_shape:
             method = "bottle"
@@ -165,6 +177,8 @@ def _fuse(
             valid.append(e)
     present = [e for e in valid if e.present]
     health = ("offline", "degraded", "ok")[len(valid)]
+    if not valid and any(e and e.status in ("frozen", "poor") for e in slot.values()):
+        health = "degraded"
     if len(valid) < 2:
         reasons.append("Incomplete or rejected input")
     visibility = "hidden" if valid else UNKNOWN
@@ -220,7 +234,8 @@ def _fuse(
             or any(map(conflict, keys))
             or (
                 axis == "method"
-                and any(e.bottle_shape and e.breast_shape for e in present)
+                and any(e.bottle_shape for e in present)
+                and any(e.breast_shape for e in present)
             )
         ):
             reasons.append(f"Conflicting {axis} cues")
@@ -267,8 +282,9 @@ def infer(events: Iterable[Evidence], *, as_of: int) -> Report:
     # Clip resolution to whole seconds, expanding for accepted clock error.
     def bound(i: int, direction: int) -> int:
         t = i * STEP
-        return t + direction * int(
-            any(e and e.uncertainty_ms for e in slots[t].values())
+        return max(
+            0,
+            t + direction * int(any(e and e.uncertainty_ms for e in slots[t].values())),
         )
 
     runs: list[tuple[Axis, int, int, int]] = []
@@ -306,10 +322,15 @@ def infer(events: Iterable[Evidence], *, as_of: int) -> Report:
             end < len(rows) and connected(end, target) and rows[end][target] != UNKNOWN
         )
         at = (start + needed - 1) * STEP
-        received = max(
+        received = min(
             e.received
             for e in slots[at].values()
-            if e and (e.view, e.session) in fused[start + needed - 1][1][target]
+            if e
+            and (e.view, e.session)
+            in (
+                fused[start + needed - 1][1][target]
+                & fused[start + needed - 2][1][target]
+            )
         )
         intervals.append(
             Interval(

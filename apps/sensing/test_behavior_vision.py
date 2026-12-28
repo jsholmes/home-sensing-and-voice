@@ -117,7 +117,12 @@ class MeasurementTests(unittest.TestCase):
                     self.assertIs(result["rhythm"], rhythm)
                     for name in ("bottle", "breast", "pacifier"):
                         key = name if name == "pacifier" else name + "_shape"
-                        self.assertIs(result[key], contact and name == kind)
+                        self.assertIs(
+                            result[key],
+                            None
+                            if contact and kind == "other" and name != "pacifier"
+                            else contact and name == kind,
+                        )
 
     def test_occlusion_and_absence(self) -> None:
         for cover in ("clear", "eyes", "mouth", "all"):
@@ -213,3 +218,41 @@ class MeasurementTests(unittest.TestCase):
                     "pacifier",
                 ):
                     self.assertIs(result[key], True)
+
+    def test_remnant_is_not_empty(self):
+        frames = burst()
+        for frame in frames:
+            rows = frame.point(lambda v: 255 if v < 120 else 0).getprojection()[1]
+            top = next(i for i in range(15, 80) if rows[i])
+            ImageDraw.Draw(frame).rectangle(
+                (0, top + 6, frame.width - 1, top + 49), fill=frame.getpixel((0, 0))
+            )
+        self.assertIsNone(inspect_shapes(frames, enabled=True)["present"])
+
+    def test_partial_stalls_and_whole_burst_replay(self):
+        from apps.sensing.behavior.adapter import analyze
+        from apps.sensing.behavior.engine import Stamp, infer
+
+        frames = burst()
+        stamps = [
+            Stamp(t=i * 10, received=i * 10, seq=i, session=0, view="A")
+            for i in range(4)
+        ]
+        stalled = analyze(
+            frames[:1] + frames[1:2] * 8, stamps[0], enabled=True, simulation=True
+        )
+        self.assertEqual(stalled.status, "frozen")
+        cadence = tuple(range(0, 900, 100))
+        events = [
+            analyze(frames, s, enabled=True, simulation=True, frame_ms=cadence)
+            for s in stamps
+        ]
+        self.assertTrue(events[0].present)
+        self.assertFalse(infer(events, as_of=30)["intervals"])
+        self.assertNotIn("burst_key", events[0].model_dump())
+        for times in (None, cadence[:-1], cadence[:-1] + (990,)):
+            self.assertIsNone(
+                analyze(
+                    frames, stamps[0], enabled=True, simulation=True, frame_ms=times
+                ).present
+            )

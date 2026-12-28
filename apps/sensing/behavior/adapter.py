@@ -2,6 +2,8 @@
 
 from collections.abc import Sequence
 
+import av
+
 from .engine import Evidence, Stamp
 from .vision import Frame, Regions, inspect_shapes, measure_frames
 
@@ -12,6 +14,7 @@ def analyze(
     *,
     enabled: bool = False,
     simulation: bool = False,
+    frame_ms: tuple[int, ...] | None = None,
     regions: Regions | None = None,
 ) -> Evidence | None:
     """Stamp one burst. The ordinary adapter supplies zero semantic cues."""
@@ -27,11 +30,25 @@ def analyze(
     measurements = measure_frames(frames, enabled=True, regions=regions)
     if measurements is None:
         return Evidence(**fields, status="poor")
-    if measurements.motion == 0:
+    if measurements.stalled:
         return Evidence(**fields, status="frozen")
     if measurements.min_contrast < 0.05:
         return Evidence(**fields, status="poor")
     if simulation is True:
+        # These relative sample times are used only as a cadence gate.
+        if len(frames) != 9 or frame_ms != tuple(range(0, 900, 100)):
+            return Evidence(**fields, status="poor")
+        # Process-local comparison only. Never serialize these or the pixels.
+        fields["burst_key"] = hash(
+            tuple(
+                hash(
+                    f.to_image().convert("L").tobytes()
+                    if isinstance(f, av.VideoFrame)
+                    else f.convert("L").tobytes()
+                )
+                for f in frames
+            )
+        )
         fields.update(inspect_shapes(frames, enabled=True))
     return Evidence(
         **fields,

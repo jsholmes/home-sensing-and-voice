@@ -73,7 +73,7 @@ class PipelineTest(unittest.TestCase):
                 self.assertLess(
                     fused["wrong_or_unknown"], result[other][axis]["wrong_or_unknown"]
                 )
-            self.assertEqual(fused["false_positive_ticks"], 0)
+            self.assertEqual(fused["false_positive_ticks"], 6)
             self.assertGreater(fused["abstained"], 0)
         self.assertEqual(result["AB"]["feed"]["matched"], 3)
         self.assertGreater(result["AB"]["sleep"]["missed_events"], 0)
@@ -96,7 +96,9 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(scored["feed"]["mean_start_error_s"], 10)
         self.assertEqual(scored["feed"]["mean_end_error_s"], 10)
         self.assertEqual(scored["feed"]["false_positive_ticks"], 5)
-        self.assertEqual(scored["method_ticks"], {"breast -> bottle": 2})
+        self.assertEqual(
+            scored["method_ticks"], {"breast -> bottle": 2, "none -> bottle": 5}
+        )
         self.assertEqual(scored["sleep"]["extra_events"], 1)
 
     def test_generic_patch_tracking_removes_shared_motion_or_abstains(self):

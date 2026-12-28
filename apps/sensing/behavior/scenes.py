@@ -76,7 +76,13 @@ def observe(scenes: tuple[Scene, ...], *, seed: int) -> list[Evidence]:
                     t=tick * STEP,
                     received=tick * STEP,
                 )
-                event = analyze(frames, stamp, enabled=True, simulation=True)
+                event = analyze(
+                    frames,
+                    stamp,
+                    enabled=True,
+                    simulation=True,
+                    frame_ms=tuple(range(0, 900, 100)),
+                )
                 del frames
                 if event is not None:
                     events.append(event)

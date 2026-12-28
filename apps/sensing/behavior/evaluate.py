@@ -38,6 +38,10 @@ HOLDOUT = (
     Scene(3, "held", "closed", moving=True),
     Scene(2, "held", "closed"),
     Scene(3, "held", eyes="open"),
+    # Awake with closed eyes. Then non-feeding contact, visually indistinguishable
+    # from an earlier positive. The reference deliberately breaks both rules.
+    Scene(6, "held", "closed", rocking=True),
+    Scene(6, "unknown", "open", "other", True, True),
 )
 # Tick 51-54 is deliberately ambiguous motion while behaviorally awake.
 REFERENCE = Reference(
@@ -119,10 +123,16 @@ def score(report: Report, ref: Reference) -> Metrics:
             ),
             "duration_bias_s": (values.count(positive) - len(truth)) * STEP,
         }
+    feeding = {i for a, b, _ in ref.feeds for i in range(a, b)}
     methods = Counter(
         f"{label} -> {report['rows'][i]['method']}"
         for a, b, label in ref.feeds
         for i in range(a, b)
+    )
+    methods.update(
+        f"none -> {row['method']}"
+        for i, row in enumerate(report["rows"])
+        if i not in feeding and row["feed"] == "active"
     )
     result["method_ticks"] = dict(sorted(methods.items()))
     return result
@@ -131,7 +141,9 @@ def score(report: Report, ref: Reference) -> Metrics:
 def evaluate() -> dict[str, Metrics]:
     events = observe(HOLDOUT, seed=982451653)
     end = STEP * (sum(s.ticks for s in HOLDOUT) - 1)
-    return {
+    results = {
         arm: score(infer([e for e in events if e.view in arm], as_of=end), REFERENCE)
-        for arm in ("A", "B", "AB", "abstain")
+        for arm in ("A", "B", "AB")
     }
+    results["abstain"] = score(infer([], as_of=end), REFERENCE)
+    return results

@@ -20,6 +20,7 @@ class Measurements:
     motion: float
     min_contrast: float
     relative_travel_px: float | None
+    stalled: bool
 
 
 def _luma(frame: Frame) -> Image.Image:
@@ -104,7 +105,10 @@ def measure_frames(
         contrast = min(contrast, ImageStat.Stat(gray).stddev[0] / 127.5)
         previous = gray
     return Measurements(
-        fmean(changes), contrast, _travel(frames, regions) if regions else None
+        fmean(changes),
+        contrast,
+        _travel(frames, regions) if regions else None,
+        0.0 in changes,
     )
 
 
@@ -207,6 +211,9 @@ def _sample(frame: Frame) -> _Sample | None:
     else:
         support = "unknown"
     if len(bands) == 1:
+        # A fragment above the support invalidates an apparently empty view.
+        if mask.crop((0, max(0, top - 65), mask.width, top)).getbbox():
+            return None
         return _Sample(center, support)
 
     top, bottom = bands[0]
@@ -278,7 +285,8 @@ def inspect_shapes(
     tools = {s.tool for s in samples}
     if len(tools) == 1 and None not in tools:
         result["contact"] = "none" not in tools
-        result["bottle_shape"] = "bottle" in tools
-        result["breast_shape"] = "breast" in tools
+        if "other" not in tools:
+            result["bottle_shape"] = "bottle" in tools
+            result["breast_shape"] = "breast" in tools
         result["pacifier"] = "pacifier" in tools
     return result

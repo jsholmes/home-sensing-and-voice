@@ -39,7 +39,7 @@ class ReplayTest(unittest.TestCase):
     def test_decoys_and_method_independence(self):
         for cues, expected in [
             ({"contact": False}, ("none", "unknown")),
-            ({"rhythm": False}, ("none", "unknown")),
+            ({"rhythm": False}, ("unknown", "unknown")),
             ({"pacifier": True, "bottle_shape": False}, ("none", "unknown")),
             ({"pacifier": None}, ("unknown", "unknown")),
             ({"rhythm": None}, ("unknown", "unknown")),
@@ -171,3 +171,40 @@ class ReplayTest(unittest.TestCase):
         self.assertIsNone(naps[0]["offset"][1])
         self.assertIsNone(naps[1]["onset"][0])
         self.assertEqual(naps[0]["confirmed"], 22)
+
+    def test_redelivery_and_late_agreement(self):
+        events = [sample(i) for i in range(6)]
+        for receipt in (22, 55):
+            self.assertEqual(
+                infer(events, as_of=59),
+                infer([sample(2, received=receipt)] + events, as_of=59),
+            )
+        later = events + [sample(2, view="B", received=29)]
+        self.assertEqual(infer(later, as_of=29)["intervals"][0]["confirmed"], 20)
+
+    def test_partial_method_conflict_and_exclusion(self):
+        events = [
+            e
+            for i in range(4)
+            for e in (
+                sample(i),
+                sample(i, view="B", bottle_shape=None, breast_shape=True, rhythm=None),
+            )
+        ]
+        row = infer(events, as_of=30)["rows"][1]
+        self.assertEqual(row["method"], "uncertain")
+        self.assertIn("Conflicting method cues", row["reasons"])
+        events = [sample(i, bottle_shape=False, breast_shape=False) for i in range(4)]
+        self.assertEqual(infer(events, as_of=30)["rows"][0]["feed"], "unknown")
+
+    def test_input_quality_and_zero_boundary(self):
+        for status in ("poor", "frozen"):
+            self.assertEqual(
+                infer([sample(0, status=status)], as_of=0)["rows"][0]["health"],
+                "degraded",
+            )
+        events = [sample(i, contact=i > 0, uncertainty_ms=200) for i in range(3)]
+        feed = next(
+            e for e in infer(events, as_of=20)["intervals"] if e["axis"] == "feed"
+        )
+        self.assertEqual(feed["onset"], [0, 11])
