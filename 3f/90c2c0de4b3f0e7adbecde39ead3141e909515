@@ -1,0 +1,28 @@
+apps/sensing/behavior/textiles.py
+  s_222cae30b6bf8e::t_a622676fc1e497 50-57,61,78-79,160-167
+apps/sensing/test_calibration.py
+  s_222cae30b6bf8e::t_a622676fc1e497 46-71,189-204
+  s_222cae30b6bf8e::t_4aa4c891add02a 205-212
+apps/sensing/behavior/calibration.py
+  s_222cae30b6bf8e::t_73be105c1a4c62 97,106-116,158,206,224-240,443
+apps/sensing/behavior/engine.py
+  s_222cae30b6bf8e::t_b7717e8d7cabdf 121-122,126
+docs/calibration.md
+  s_222cae30b6bf8e::t_88c82c98bb2103 70,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3f90c2c0de4b3f0e7adbecde39ead3141e909515",
+  "prompts": {},
+  "sessions": {
+    "s_222cae30b6bf8e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bea3-91e5-7c92-8251-ad0cc5549056",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
