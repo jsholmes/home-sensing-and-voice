@@ -2,6 +2,8 @@
 
 This is an engineering test with a **mechanical simulation**. No infant detector, validated feeding model, real-world accuracy or live connection is included. All estimates are provisional and observational. The crib track describes support only. It gives no feeding guidance. Nothing here assesses intake, sufficiency, latch, breathing, sleep stages, health or safety, or substitutes for supervision.
 
+For a separate opt-in path that learns from reviewed decoded examples, see [local calibration](calibration.md). Run `make demo-calibration-ui` for its synthetic textile timeline. It uses the same temporal engine and viewer. The browser check exercises both timelines.
+
 ## Try it
 
 Use Python 3.12 from the project root. Setup retrieves the hash-locked dependencies. The demo and scorer need no service or account.

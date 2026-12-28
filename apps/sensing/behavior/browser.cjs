@@ -25,7 +25,29 @@ async function check(browser, url, size, touch) {
     page.locator('[data-track="sleep"] .lane, [data-track="feed"] .lane').evaluateAll((n) => n.map((e) => e.innerHTML));
   const before = await estimates();
 
-  assert.match(await page.locator(".notice").innerText(), /Provisional.*simulated geometry[\s\S]*observational only[\s\S]*supervision[\s\S]*feeding guidance/);
+  const notice = await page.locator(".notice").innerText();
+  assert.match(notice, /Provisional[\s\S]*observational only[\s\S]*supervision[\s\S]*feeding guidance/);
+  if (process.argv[3] === "learned") {
+    assert.match(notice, /learned from synthetic textiles/);
+    assert.match(await page.locator(".guide").innerText(), /20 seconds late.*quiet wakefulness.*misses/);
+    assert.equal(await now(), 260);
+    assert.equal(rows.length, 64);
+    for (const [t, sleep, method] of [
+      [90, "Asleep", "Unknown"], [380, "Awake", "Bottle"], [480, "Awake", "Uncertain"],
+      [550, "Asleep", "Unknown"], [590, "Unknown", "Unknown"], [260, "Asleep", "Breast"],
+    ]) {
+      const jump = page.locator(`button[data-at="${t}"]`);
+      await (touch ? jump.tap() : jump.click());
+      assert.equal(await now(), t);
+      assert.equal(await jump.getAttribute("aria-current"), "time");
+      assert.equal(await page.locator("#state dd").nth(0).innerText(), sleep);
+      assert.equal(await page.locator("#state dd").nth(2).innerText(), method);
+    }
+    assert.equal(await page.locator("#state dd").nth(1).innerText(), "Apparent feed");
+  } else {
+    assert.match(notice, /simulated geometry/);
+    assert.equal(await page.locator(".landmarks").count(), 0);
+  }
   assert.equal(await page.locator("tbody tr").count(), rows.length);
   assert.equal(await page.locator("#intervals > li").count(), Math.max(1, data.intervals.length));
   await shot(touch ? "mobile" : "desktop");

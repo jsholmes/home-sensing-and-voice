@@ -198,6 +198,8 @@ async function run() {
         .getByText("No recording by this app")
         .evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 11),
     );
+    // The media-query change handler moves the button after resize.
+    await page.locator("nav #pause").waitFor({ state: "visible", timeout: 2500 });
     assert(await page.locator("nav #pause").isVisible());
     for (const id of ["wide", "tele"]) {
       await page.click("#exercise");

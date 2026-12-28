@@ -4,7 +4,7 @@ One burst per view per tick. No association across unseen subjects or blind gaps
 Only in-process, closed-vocabulary observations enter this module.
 """
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable
 from typing import Literal, TypedDict
 
@@ -29,7 +29,13 @@ class Stamp(BaseModel):
     seq: int = Field(ge=0)
 
 
+Replay = tuple[tuple[int, int], ...]
+
+
 class Evidence(Stamp):
+    replay_bits: Replay | None = Field(
+        default=None, exclude=True, repr=False, min_length=9, max_length=9
+    )
     burst_key: int | None = Field(default=None, exclude=True, repr=False)
     motion: float | None = Field(default=None, ge=0, le=1)
     relative_travel_px: float | None = Field(default=None, ge=0, le=15)
@@ -80,6 +86,32 @@ class Report(TypedDict):
     intervals: list[Interval]
 
 
+def _reused(a: Replay, b: Replay) -> bool:
+    # Overlapping loops can contain many identical frames even when the
+    # other frames change the burst mean. Match altered copies by the
+    # pattern of within-burst deviations, independent of playback order.
+    if len({k for k, _ in a} & {k for k, _ in b}) >= 5:
+        return True
+
+    # Pair nearest patterns first, counting each frame at most once. The
+    # shared leading length bit is excluded from the active area.
+    pairs = []
+    for i, (_, u) in enumerate(a):
+        for j, (_, v) in enumerate(b):
+            if u.bit_length() != v.bit_length():
+                continue
+            distance = (u ^ v).bit_count() / max(1, (u | v).bit_count() - 1)
+            if distance <= 0.32:
+                pairs.append((distance, i, j))
+    left: set[int] = set()
+    right: set[int] = set()
+    for _, i, j in sorted(pairs):
+        if i not in left and j not in right:
+            left.add(i)
+            right.add(j)
+    return len(left) >= 8
+
+
 def _index(
     events: Iterable[Evidence], now: int
 ) -> dict[int, dict[str, Evidence | None]]:
@@ -98,6 +130,7 @@ def _index(
             slot = slots[e.t]
             slot[e.view] = e if len(group) == 1 and e.view not in slot else None
     seen: set[tuple[str, int]] = set()
+    recent: dict[str, deque[Replay]] = defaultdict(lambda: deque(maxlen=6))
     high: dict[str, tuple[int, int]] = {}
     for t in sorted(slots):
         for view, record in slots[t].items():
@@ -114,6 +147,11 @@ def _index(
                     if key in seen:
                         slots[t][view] = e.model_copy(update={"status": "frozen"})
                     seen.add(key)
+                bits = e.replay_bits
+                if bits is not None:
+                    if any(_reused(bits, old) for old in recent[view]):
+                        slots[t][view] = e.model_copy(update={"status": "frozen"})
+                    recent[view].append(bits)
     return slots
 
 
