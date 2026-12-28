@@ -1,0 +1,27 @@
+apps/sensing/behavior/vision.py
+  s_0eeb55858f018b::t_fef18d04d5cbce 85,114-115,189-191
+  s_0eeb55858f018b::t_8c65e2470b07d9 164-168
+  s_0eeb55858f018b::t_d9599fde25add4 1-84,86-113,116-163,169-188,192-211
+apps/sensing/test_behavior_vision.py
+  s_0eeb55858f018b::t_e6bb92aa342140 1-11,21-42,44-46,48-56,60-98,101-105,125-139
+  s_0eeb55858f018b::t_fef18d04d5cbce 12-20,43,47,57-59,99-100,106-124
+apps/sensing/behavior/shapes.py
+  s_0eeb55858f018b::t_5792135172e1d4 1-43,45-72,74-84
+  s_0eeb55858f018b::t_fef18d04d5cbce 44,73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3bcc23e05a512d13677fba41a85b77816ac546ee",
+  "prompts": {},
+  "sessions": {
+    "s_0eeb55858f018b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bea5-a9f1-7063-a0ad-af5e6cd65a64",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
