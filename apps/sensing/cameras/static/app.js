@@ -12,7 +12,6 @@ const icons = {
   pause: "M8 5v14 M16 5v14",
   resume: "M6 4l13 8-13 8z",
   screen: "M2 4h20v13H2z M12 17v3M7 20h10",
-  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2",
   cube: "M12 2l9 5v10l-9 5-9-5V7z M3 7l9 5 9-5 M12 12v10",
 };
 const $ = (id) => document.getElementById(id);
@@ -30,7 +29,8 @@ const api = (path, method = "GET") =>
     method,
     headers: { "X-Bench": key },
     cache: "no-store",
-    signal: AbortSignal.timeout(2500),
+    redirect: "error",
+    signal: AbortSignal.timeout(method === "GET" ? 2000 : 5000),
   });
 const pad = (n) => String(n).padStart(2, "0");
 const clock = (t) =>
@@ -43,7 +43,8 @@ const label = (v) =>
     : v.name.split(" ")[1];
 const states = {
   online: "Online",
-  offline: "Offline",
+  offline: "Unknown",
+  unknown: "Unknown",
   paused: "Paused",
   connecting: "Connecting",
 };
@@ -53,12 +54,18 @@ const actions = {
   paused: "paused",
   connecting: "restarting",
 };
+// Match the bench freshness limit. Charge the entire request time to
+// each age so even a delayed response cannot renew an expired reading.
+const FRESH = 2000;
 const images = new Map(),
-  pending = new Map();
+  pending = new Map(),
+  failed = new Set();
 let latest = null,
   selected = null,
-  connected = false,
-  heartbeat = 0;
+  sampled = 0,
+  version = 0;
+let polling = false,
+  controlling = false;
 function notice(message = "", error = false) {
   $("notice").hidden = !message;
   $("notice").className = error ? "error" : "";
@@ -71,7 +78,7 @@ function build(views) {
  <div class="screen"><span></span><img alt="${v.name} ${v.role} preview"><div class="id">CH ${pad(i + 1)}</div>
  <button class="icon" aria-label="Enlarge ${label(v)}">${icon("expand")}</button></div>
  <div class="info"><div class="heading"><h2>${v.name}</h2><span>${v.role}</span><em class="state"></em></div>
- <div class="metrics"></div></div></article>`,
+ <dl class="metrics"></dl><div class="source"></div></div></article>`,
     )
     .join("");
   $("timeline").innerHTML = views
@@ -86,72 +93,136 @@ function build(views) {
       $("focusTitle").textContent = v.name + " · " + v.role;
       $("enlarged").innerHTML =
         '<div class="screen"><span></span><img alt="Enlarged view"></div>';
-      detail(latest.views.find((row) => row.id === selected));
+      paint(latest.views.find((row) => row.id === selected));
       $("focus").showModal();
     };
   }
 }
-function detail(v) {
-  const img = $("enlarged").querySelector("img");
-  if (images.has(v.id)) img.src = images.get(v.id);
-  else img.removeAttribute("src");
-  $("enlarged").querySelector("span").textContent = states[v.state];
-  $("details").textContent =
-    states[v.state] +
-    " · " +
-    v.frames +
-    " frames · Frame age " +
-    (v.age_ms ?? "—") +
-    " ms · Preview processing " +
-    (v.preview_ms ?? "—") +
-    " ms · " +
-    v.outages +
-    " outages · " +
-    v.outage_s +
-    " s offline · Startup " +
-    (v.startup_ms ?? "—") +
-    " ms · Last recovery " +
-    (v.recovery_ms ?? "—") +
-    " ms";
+const reasons = {
+  auth_failed: "Authentication failed",
+  redirect_blocked: "Redirect blocked",
+};
+const ms = (n) => (Number.isFinite(n) ? n + " ms" : "—");
+const metric = (name, value) =>
+  `<div><dt>${name}</dt><dd>${value ?? "—"}</dd></div>`;
+function fresh(v) {
+  return (
+    v.state === "online" &&
+    Number.isFinite(v.age_ms) &&
+    v.age_ms >= 0 &&
+    performance.now() - sampled + v.age_ms < FRESH
+  );
+}
+function paint(v) {
+  const card = $("card-" + v.id);
+  const image = images.get(v.id);
+  const ready = fresh(v) && image && image.expires > performance.now();
+  const state = v.state !== "online" ? v.state : ready ? "online" : "unknown";
+  const message =
+    reasons[v.reason] ||
+    (state === "offline"
+      ? "Signal lost · Status unknown"
+      : state !== "unknown"
+        ? states[state]
+        : !fresh(v)
+          ? "Stale input · Status unknown"
+          : failed.has(v.id)
+            ? "Preview unavailable"
+            : "Loading preview…");
+  const badge = card.querySelector(".state");
+  badge.className = "state " + state;
+  badge.textContent = states[state];
+  const metrics =
+    metric("Receipt age", ms(ready && v.age_ms)) +
+    metric("FPS", ready ? v.fps : null) +
+    metric("Decode p95", ms(ready && v.decode_p95_ms)) +
+    metric("Preview", ms(ready && v.preview_ms));
+  card.querySelector(".metrics").innerHTML = metrics;
+  const pts =
+    ready && ["advancing", "discontinuity", "synthetic"].includes(v.pts_status)
+      ? v.pts_status
+      : "unknown";
+  const dimensions = ready && v.width ? v.width + "×" + v.height : "—";
+  card.querySelector(".source").innerHTML =
+    `<span>${dimensions}</span><span>PTS ${pts}</span><span>${v.outages} outage${v.outages === 1 ? "" : "s"} · ${v.outage_s} s</span>`;
+  function display(container) {
+    container.querySelector(".screen span").textContent = message;
+    const img = container.querySelector("img");
+    if (!ready) img.removeAttribute("src");
+    else if (img.src !== image.url) img.src = image.url;
+  }
+  display(card);
+  if (selected === v.id) {
+    display($("enlarged"));
+    $("details").innerHTML =
+      metrics +
+      metric("Source", dimensions) +
+      metric("Source PTS", pts) +
+      metric("Frames", v.frames) +
+      metric("Startup", ms(v.startup_ms)) +
+      metric("View outages", v.outages + " · " + v.outage_s + " s") +
+      metric("Last recovery", ms(v.recovery_ms)) +
+      metric("Reconnects", v.reconnects) +
+      metric("Retry attempts", v.retries);
+  }
+  const online = document.querySelectorAll(".card .online").length;
+  $("online").textContent = online + " / " + latest.views.length;
+  $("exercise").disabled =
+    controlling ||
+    latest.recovery_test.status === "running" ||
+    online !== latest.views.length;
 }
 $("focus").querySelector("button").onclick = () => $("focus").close();
 $("focus").onclose = () => {
   selected = null;
   $("enlarged").replaceChildren();
+  $("details").replaceChildren();
 };
 function clearFrame(id) {
   pending.delete(id);
-  $("card-" + id)
-    .querySelector("img")
-    .removeAttribute("src");
-  if (selected === id)
-    $("enlarged").querySelector("img").removeAttribute("src");
-  if (images.has(id)) URL.revokeObjectURL(images.get(id));
+  if (images.has(id)) URL.revokeObjectURL(images.get(id).url);
   images.delete(id);
+  failed.delete(id);
 }
-async function preview(v) {
-  if (pending.has(v.id)) return;
-  const marker = {};
-  pending.set(v.id, marker);
+async function preview(id) {
+  if (pending.has(id)) return;
+  const start = performance.now();
+  pending.set(id, start);
+  let url;
   try {
-    const response = await api("/frame/" + v.id);
+    const response = await api("/frame/" + id);
     if (response.status !== 200) throw Error();
-    const blob = await response.blob();
-    if (pending.get(v.id) !== marker) return;
-    const url = URL.createObjectURL(blob);
-    const old = images.get(v.id);
-    images.set(v.id, url);
-    $("card-" + v.id).querySelector("img").src = url;
-    if (selected === v.id) $("enlarged").querySelector("img").src = url;
-    if (old) URL.revokeObjectURL(old);
+    const rawAge = response.headers.get("X-Preview-Age-Ms");
+    if (!rawAge?.trim()) throw Error();
+    const age = Number(rawAge);
+    const expires = start + FRESH - age;
+    if (!Number.isFinite(age) || age < 0 || expires <= performance.now())
+      throw Error();
+    url = URL.createObjectURL(await response.blob());
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    if (pending.get(id) !== start) return;
+    const v = latest.views.find((row) => row.id === id);
+    if (!fresh(v) || expires <= performance.now()) throw Error();
+    const changed =
+      !images.has(id) || images.get(id).expires <= performance.now();
+    clearFrame(id);
+    images.set(id, { url, expires });
+    url = null;
+    if (changed) paint(v);
+    else {
+      $("card-" + id).querySelector("img").src = img.src;
+      if (selected === id) $("enlarged").querySelector("img").src = img.src;
+    }
   } catch {
-    if (pending.get(v.id) === marker) {
-      clearFrame(v.id);
-      $("card-" + v.id).querySelector(".screen span").textContent =
-        "Preview unavailable";
+    if (pending.get(id) === start) {
+      clearFrame(id);
+      failed.add(id);
+      paint(latest.views.find((row) => row.id === id));
     }
   } finally {
-    if (pending.get(v.id) === marker) pending.delete(v.id);
+    if (url) URL.revokeObjectURL(url);
   }
 }
 function trace(v, t) {
@@ -159,7 +230,13 @@ function trace(v, t) {
   ctx.clearRect(0, 0, 600, 30);
   for (let i = 0; i < 60; i++) {
     const tick = t - 59 + i;
-    const state = v.history.findLast(([at]) => at <= tick)?.[1];
+    // Preserve outages shorter than a column, even if already recovered.
+    const lost = v.history.some(
+      ([at, state]) => state === "offline" && at > tick - 1 && at <= tick,
+    );
+    const state = lost
+      ? "offline"
+      : v.history.findLast(([at]) => at <= tick)?.[1];
     ctx.fillStyle =
       state === "online"
         ? "#1b9e80"
@@ -169,15 +246,29 @@ function trace(v, t) {
     ctx.fillRect(i * 10, 0, 7, 30);
   }
 }
-function render(s) {
+function render(s, start) {
+  if (!s.views.length) throw Error();
+  if (
+    latest &&
+    (s.started_utc !== latest.started_utc ||
+      s.views.length !== latest.views.length ||
+      s.views.some((v, i) => v.id !== latest.views[i].id))
+  )
+    reset();
   if (!latest) build(s.views);
+  // An outage can begin and end between two polls. Invalidate frames
+  // requested before the gap even when the source is already back.
+  else
+    s.views.forEach((v, i) => {
+      if (v.outages !== latest.views[i].outages) clearFrame(v.id);
+    });
   latest = s;
-  connected = true;
-  heartbeat = performance.now();
+  sampled = start;
   const demo = s.mode === "synthetic",
     test = s.recovery_test;
-  const online = s.views.filter((v) => v.state === "online").length;
-  const counts = new Set(s.views.map((v) => v.name)).size;
+  const counts = new Set(
+    s.views.map((v) => (["wide", "tele"].includes(v.id) ? "c246d" : v.id)),
+  ).size;
   $("mode").innerHTML =
     icon(demo ? "cube" : "screen") + (demo ? "Synthetic mode" : "Live video");
   $("mode").classList.toggle("live", !demo);
@@ -196,16 +287,15 @@ function render(s) {
         ? "Offline simulation"
         : "Private local inputs");
   $("clock").textContent = clock(s.elapsed_s);
-  $("online").textContent = online + " / " + s.views.length;
-  for (const id of ["outages", "retries"])
-    $(id).textContent = s.views.reduce((n, v) => n + v[id], 0);
+  for (const id of ["outages", "retries", "reconnects"]) {
+    const total = s.views.reduce((n, v) => n + v[id], 0);
+    $(id).textContent = Number.isFinite(total) ? total : "—";
+  }
   $("pause").disabled = $("export").disabled = false;
   $("pause").innerHTML = s.paused
     ? icon("resume") + "Resume"
     : icon("pause") + "Pause";
   $("exercise").hidden = !demo;
-  $("exercise").disabled =
-    test.status === "running" || online !== s.views.length;
   const messages = {
     running: "Recovery test in progress. Waiting for fresh frames…",
     passed: "Recovery test passed. All selected views delivered fresh frames.",
@@ -219,30 +309,9 @@ function render(s) {
     test.status === "failed",
   );
   for (const v of s.views) {
-    const card = $("card-" + v.id);
-    const badge = card.querySelector(".state");
-    badge.className = "state " + v.state;
-    badge.textContent = states[v.state];
-    card.querySelector(".screen span").textContent =
-      v.state === "offline"
-        ? "Signal lost · Retrying…"
-        : v.state === "online"
-          ? "Loading preview…"
-          : states[v.state];
-    card.querySelector(".metrics").innerHTML =
-      '<span title="Source dimensions">' +
-      icon("screen") +
-      (v.width ? v.width + "×" + v.height : "—") +
-      "</span><span>" +
-      icon("activity") +
-      (v.fps ?? "—") +
-      ' fps</span><span title="95th percentile packet decode time">' +
-      icon("clock") +
-      (v.decode_p95_ms ?? "—") +
-      " ms decode</span>";
-    if (v.state !== "online") clearFrame(v.id);
-    else if (!document.hidden) preview(v);
-    if (v.id === selected) detail(v);
+    if (!fresh(v)) clearFrame(v.id);
+    else preview(v.id);
+    paint(v);
     trace(v, s.elapsed_s);
   }
   const rows = s.events.map(
@@ -253,51 +322,71 @@ function render(s) {
   $("latest").innerHTML =
     rows.slice(0, 4).join("") || "<p>Waiting for activity…</p>";
 }
-function disconnect() {
-  connected = false;
-  for (const v of latest?.views || []) {
-    clearFrame(v.id);
-    const c = $("card-" + v.id);
-    c.querySelector(".screen span").textContent = "Status unknown";
-    c.querySelector(".state").textContent = "Unknown";
-    c.querySelector(".state").className = "state";
-    c.querySelector(".metrics").textContent = "—";
-  }
+function reset(message, error = false) {
+  ++version;
+  for (const v of latest?.views || []) clearFrame(v.id);
+  latest = null;
   $("focus").close();
+  selected = null;
+  $("enlarged").replaceChildren();
+  $("details").replaceChildren();
   $("test").close();
-  $("summary").textContent = "Session unavailable";
-  $("online").textContent = "—";
+  for (const id of ["grid", "timeline", "rows", "latest"])
+    $(id).replaceChildren();
+  for (const id of ["online", "clock", "outages", "retries", "reconnects"])
+    $(id).textContent = "—";
+  $("pause").innerHTML = icon("pause") + "Pause";
+  $("mode").textContent = "Unknown";
+  $("mode").classList.remove("live");
+  $("summary").textContent = error
+    ? "Session unavailable"
+    : "Updating session…";
   $("pause").disabled = $("export").disabled = $("exercise").disabled = true;
-  notice(
+  notice(message, error);
+}
+function disconnect() {
+  reset(
     "No connection. Check the local process and reopen the link printed at startup.",
     true,
   );
 }
-let version = 0;
 async function poll() {
-  const attempt = ++version;
+  if (polling || controlling || document.hidden) return;
+  polling = true;
+  const attempt = version,
+    start = performance.now();
   try {
     const r = await api("/status");
     if (!r.ok) throw Error();
     const s = await r.json();
-    if (attempt === version) render(s);
+    if (performance.now() - start >= FRESH) throw Error();
+    if (attempt === version) render(s, start);
   } catch {
     if (attempt === version) disconnect();
+  } finally {
+    polling = false;
   }
 }
-setInterval(() => {
-  if (connected && performance.now() - heartbeat > 2600) disconnect();
-}, 500);
-setInterval(poll, 800);
+setInterval(poll, 650);
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    for (const v of latest?.views || []) clearFrame(v.id);
-  } else poll();
+  if (document.hidden) reset();
+  else poll();
 });
 setInterval(() => {
-  if (connected && !document.hidden)
-    for (const v of latest.views) if (v.state === "online") preview(v);
-}, 210);
+  if (!latest) return;
+  if (performance.now() - sampled >= FRESH) return disconnect();
+  for (const v of latest.views) {
+    if (
+      images.get(v.id)?.expires <= performance.now() ||
+      (!fresh(v) && images.has(v.id))
+    ) {
+      clearFrame(v.id);
+      failed.add(v.id);
+      paint(v);
+    }
+    if (fresh(v)) preview(v.id);
+  }
+}, 200);
 poll();
 function page(log) {
   $("monitor").setAttribute("aria-pressed", !log);
@@ -308,17 +397,19 @@ function page(log) {
 $("monitor").onclick = () => page(false);
 $("events").onclick = $("all").onclick = () => page(true);
 async function command(action) {
+  if (!latest || controlling) return;
+  controlling = true;
+  ++version;
+  $("pause").disabled = $("exercise").disabled = true;
+  if (action === "pause") reset("Pausing inputs…");
   try {
-    if (action === "pause") {
-      connected = false;
-      ++version;
-      for (const v of latest.views) clearFrame(v.id);
-    }
     const r = await api("/control/" + action, "POST");
     if (!r.ok) throw Error();
-    await poll();
   } catch {
     disconnect();
+  } finally {
+    controlling = false;
+    poll();
   }
 }
 $("pause").onclick = () => command(latest.paused ? "resume" : "pause");

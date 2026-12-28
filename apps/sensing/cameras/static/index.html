@@ -30,7 +30,7 @@
         </nav>
         <div class="privacy">
           <span id="mode">Connecting</span
-          ><span><i data-icon="off"></i>Recording off</span>
+          ><span><i data-icon="off"></i>No recording by this app</span>
         </div>
       </div>
     </header>
@@ -62,13 +62,18 @@
               <h2>Session</h2>
               <button id="pause" class="small" disabled>Pause</button>
             </div>
-            <div class="clock" id="clock">00:00:00</div>
+            <div class="clock" id="clock">—</div>
             <div class="figures">
               <div><span>Online</span><strong id="online">—</strong></div>
               <div>
                 <span>View outages</span><strong id="outages">—</strong>
               </div>
-              <div><span>Retries</span><strong id="retries">—</strong></div>
+              <div>
+                <span>Reconnects</span><strong id="reconnects">—</strong>
+              </div>
+              <div>
+                <span>Retry attempts</span><strong id="retries">—</strong>
+              </div>
             </div>
           </section>
           <section class="panel">
@@ -95,7 +100,10 @@
       </div>
       <footer>
         <span><i data-icon="lock"></i>Local session only</span
-        ><span>Decode p95 over 5 s · Frame age since receipt</span>
+        ><span
+          >Local receipt age at last update · Decode-call p95 over 5 s · Packet
+          to preview ready · Camera latency unknown</span
+        >
       </footer>
     </main>
     <dialog id="test">
@@ -107,16 +115,18 @@
           </button>
         </div>
         <p>
-          Interrupt a synthetic device for 2.5 seconds. The test passes when
-          every selected view reconnects and delivers a fresh frame within 10
-          seconds.
+          Interrupt the selected synthetic views for 2.5 seconds. The test
+          passes when every selected view reconnects and delivers a fresh frame
+          within 10 seconds.
         </p>
-        <label for="device">Device</label
+        <label for="device">Device or lens</label
         ><select id="device">
           <option value="all">All devices · 4 views</option>
           <option value="e331">Reolink E331</option>
           <option value="c120">Tapo C120</option>
           <option value="c246d">Tapo C246D · both lenses</option>
+          <option value="wide">Tapo C246D · wide only</option>
+          <option value="tele">Tapo C246D · telephoto only</option>
         </select>
         <div class="actions">
           <button value="cancel">Cancel</button
@@ -124,7 +134,7 @@
         </div>
       </form>
     </dialog>
-    <dialog id="focus">
+    <dialog id="focus" aria-labelledby="focusTitle">
       <div class="row">
         <h2 id="focusTitle"></h2>
         <button class="icon" aria-label="Close view">
@@ -132,7 +142,13 @@
         </button>
       </div>
       <div id="enlarged"></div>
-      <div id="details"></div>
+      <dl id="details"></dl>
+      <p>
+        Receipt age is sampled locally at each status update. Decode p95 is the
+        95th percentile of local decode-call duration over 5 seconds. Preview
+        time runs from local packet arrival until the preview is ready. Camera
+        latency is unknown. Physical measurements are unavailable.
+      </p>
     </dialog>
   </body>
 </html>

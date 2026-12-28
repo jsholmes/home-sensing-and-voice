@@ -33,7 +33,9 @@ async function run() {
       errors.push("unexpected external request");
       return route.abort();
     });
-    await page.goto(url);
+    await page.goto(url + "#demo");
+    assert.equal(page.url(), url);
+    await page.getByText(/3 devices · 4 views/).waitFor();
     const ready = () =>
       page.waitForFunction(
         () =>
@@ -56,6 +58,72 @@ async function run() {
     await page.waitForFunction(
       () => document.querySelector("#focus img")?.naturalWidth > 0,
     );
+    const wide = url + "frame/wide",
+      status = url + "status";
+    await page.route(wide, (route) => route.fulfill({ status: 204 }));
+    await page.waitForFunction(
+      () => !document.querySelector("#focus img[src]"),
+    );
+    assert.equal(
+      await page.locator("#focus .screen span").textContent(),
+      "Preview unavailable",
+    );
+    assert.equal(
+      await page.locator("#card-wide .state").textContent(),
+      "Unknown",
+    );
+    await page.unroute(wide);
+    await ready();
+    await page.route(wide, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        headers: { "X-Preview-Age-Ms": "2001" },
+      });
+    });
+    await page.locator("#focus").getByText("Preview unavailable").waitFor();
+    assert.equal(
+      await page.locator("#card-wide img[src], #focus img[src]").count(),
+      0,
+    );
+    await page.unroute(wide);
+    await ready();
+
+    // Model a missed sub-second outage and a failed lens without real endpoints.
+    await page.route(status, async (route) => {
+      const json = await (await route.fetch()).json();
+      const [a, b, c, d] = json.views;
+      Object.assign(a, { state: "offline", reason: "auth_failed" });
+      Object.assign(b, { state: "offline", reason: "redirect_blocked" });
+      Object.assign(c, { age_ms: 2001 });
+      d.pts_status = "discontinuity";
+      d.history.push(
+        [json.elapsed_s - 0.4, "offline"],
+        [json.elapsed_s - 0.2, "online"],
+      );
+      await route.fulfill({ json });
+    });
+    await page.getByText("Authentication failed").waitFor();
+    await page.getByText("Redirect blocked").waitFor();
+    await page.getByText("PTS discontinuity").waitFor();
+    assert.equal(
+      await page.locator("#grid img[src], #focus img[src]").count(),
+      1,
+    );
+    assert.match(
+      await page.locator("#focus .screen span").innerText(),
+      /unknown/,
+    );
+    assert.deepEqual(
+      await page
+        .locator("#trace-tele")
+        .evaluate((canvas) => [
+          ...canvas.getContext("2d").getImageData(591, 1, 1, 1).data,
+        ]),
+      [227, 104, 78, 255],
+    );
+    await page.unroute(status);
+    await ready();
     await page.keyboard.press("Escape");
     await page.click("#exercise");
     await page.selectOption("#device", "c246d");
@@ -79,14 +147,44 @@ async function run() {
       report.views.map((v) => v.outages),
       [0, 0, 1, 1],
     );
+    assert.deepEqual(
+      report.views.map((v) => v.reconnects),
+      [0, 0, 1, 1],
+    );
+    assert.equal(await page.locator("#reconnects").innerText(), "2");
+    // Hold the pause POST across multiple polling intervals. Release a
+    // pre-pause status and image while the server still reports online.
+    const hold = (path) =>
+      new Promise((resolve) => {
+        page.route(
+          path,
+          async (route) => {
+            const response = await route.fetch();
+            resolve(() => route.fulfill({ response }));
+          },
+          { times: 1 },
+        );
+      });
+    const delayed = await Promise.all([hold(status), hold(wide)]);
+    let release;
+    await page.route(url + "control/pause", (route) => {
+      release = () => route.continue();
+    });
+    const post = page.waitForRequest(url + "control/pause");
     await page.click("#pause");
+    await post;
+    for (const send of delayed) await send();
+    await page.waitForTimeout(1000);
+    assert.equal(await page.locator("#grid img[src]").count(), 0);
+    assert(await page.locator("#pause").isDisabled());
+    await release();
     await page.waitForFunction(
       () => document.querySelectorAll(".card .paused").length === 4,
     );
     assert.equal(await page.locator("#grid img[src]").count(), 0);
     await page.click("#pause");
     await ready();
-    for (const width of [320, 390, 768, 1080]) {
+    for (const width of [1080, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       assert(
         await page.evaluate(() => document.body.scrollWidth <= innerWidth),
@@ -95,6 +193,53 @@ async function run() {
       if (width === 390 && process.env.SCREEN_DIR)
         await page.screenshot({ path: process.env.SCREEN_DIR + "/mobile.png" });
     }
+    assert(
+      await page
+        .getByText("No recording by this app")
+        .evaluate((el) => parseFloat(getComputedStyle(el).fontSize) >= 11),
+    );
+    for (const id of ["wide", "tele"]) {
+      await page.click("#exercise");
+      await page.selectOption("#device", id);
+      assert(
+        await page
+          .locator("#test")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      );
+      await page.getByText("Run test", { exact: true }).click();
+      await page.locator("#card-" + id + " .offline").waitFor();
+      assert.equal(await page.locator("#grid img[src]").count(), 3);
+      await page.getByText(/Recovery test passed/).waitFor();
+      await ready();
+    }
+    await page.getByLabel("Enlarge C246D telephoto").click();
+    assert(
+      await page
+        .locator("#focus")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    assert.match(await page.locator("#details").innerText(), /Retry attempts/);
+    const send = await hold(status);
+    let requests = 0;
+    await page.route(status, (route) => {
+      requests++;
+      return route.fulfill({ status: 503 });
+    });
+    await page.waitForTimeout(1000);
+    assert.equal(requests, 0, "status requests must be serial");
+    await page.getByText(/No connection/).waitFor();
+    await send();
+    await page.waitForResponse((r) => r.url() === status && r.status() === 503);
+    assert.equal(
+      await page.locator("img[src], .event, #focus[open], .trace").count(),
+      0,
+    );
+    assert.equal(await page.locator("#clock").innerText(), "—");
+    await page.unroute(status);
+    await ready();
+    await page.click("#events");
+    await page.locator("#rows .event").first().waitFor();
+    await page.click("#monitor");
     child.kill("SIGINT");
     await page.getByText(/No connection/).waitFor();
     assert.equal(await page.locator("#grid img[src]").count(), 0);
