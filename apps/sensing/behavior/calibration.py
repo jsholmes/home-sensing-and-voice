@@ -245,15 +245,9 @@ class _Classifier:
 
     def predict(self, x: Vector) -> bool | None:
         votes = []
+        familiar = 0
         veto = min((dist(x, v) for v in self.ambiguous), default=float("inf"))
         for classes in self.groups.values():
-            # Similar lag profiles alone do not establish a visible target
-            # in this region. Test appearance separately before each vote.
-            if (
-                self.appearance_radius is not None
-                and _appearance_distance(x, classes) > self.appearance_radius
-            ):
-                continue
             neg, pos = (
                 min(dist(x, v) for v in classes[label]) for label in (False, True)
             )
@@ -261,7 +255,14 @@ class _Classifier:
                 max(neg, pos), veto
             ):
                 votes.append(pos < neg)
-        if len(votes) > len(self.groups) // 2 and len(set(votes)) == 1:
+                # Similar lag profiles cannot establish visibility. A distant
+                # patch can veto agreement but never count toward a majority.
+                if (
+                    self.appearance_radius is None
+                    or _appearance_distance(x, classes) <= self.appearance_radius
+                ):
+                    familiar += 1
+        if familiar > len(self.groups) // 2 and len(set(votes)) == 1:
             return votes[0]
         return None
 

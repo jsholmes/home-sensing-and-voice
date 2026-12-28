@@ -169,3 +169,15 @@ tbody th { font: .84rem var(--mono); white-space: nowrap; }
 @media (forced-colors: active) {
   .seg, .band, .rail i, .legend i { forced-color-adjust: none; }
 }
+
+.landmarks, .guide { grid-column: 1 / -1; }
+.landmarks { display: grid; gap: 8px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.landmarks button { text-align: left; padding: 8px 12px; background: white; border-color: var(--line); font-weight: 600; }
+.landmarks button:hover { border-color: var(--ink); }
+.landmarks button[aria-current] { background: var(--midnight); color: white; }
+.landmarks span { display: block; font: .84rem/1.5 var(--mono); color: var(--soft); }
+.landmarks button[aria-current] span { color: var(--pale); }
+.guide { color: var(--soft); font-size: .95rem; margin-top: -4px; }
+.guide strong { color: var(--ink); }
+@media (max-width: 1000px) { .landmarks { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 520px) { .landmarks { grid-template-columns: repeat(2, 1fr); } .landmarks button { padding: 6px 8px; font-size: .9rem; } }

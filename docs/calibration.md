@@ -1,6 +1,19 @@
 # Learn observable cues from reviewed bursts
 
-Run `make setup` with Python 3.12, then `make demo-calibration`. This noninteractive trial trains two CPU models locally and prints synthetic interval estimates and scores as JSON. It needs no external service, account, model weights, GPU or camera. Run `make test` for regressions. The existing [mechanical replay](behavior.md) and its HTML viewer remain separate.
+Run `make setup` with Python 3.12, then `make demo-calibration`. This noninteractive trial trains two CPU models locally and prints synthetic interval estimates and scores as JSON. It needs no external service, account, model weights, GPU or camera. Run `make test` for regressions. Run `make demo-calibration-ui` and open the printed file URL for a self-contained timeline of synthetic session 139. This refits from generated examples, predicts cues for 128 unlabeled bursts and runs the same interval engine as the JSON trial. Only its synthetic estimates and fixed explanatory text enter `artifacts/calibration.html`. The viewer accepts no report, arbitrary input or model. Use `make demo-behavior` for the separate [mechanical replay](behavior.md) at `artifacts/behavior.html`.
+
+Use the six jump buttons to inspect the trial. The annotations describe the fixed challenge after scoring. They are never input to prediction.
+
+| Elapsed time | What to inspect |
+|---|---|
+| 01:30 | Crib nap with only one view of the relevant eye cue |
+| 04:20 | Opens here with overlapping held sleep and apparent feeding. The first feed estimate begins 20 seconds late |
+| 06:20 | Apparent feeding with a bottle proxy |
+| 08:00 | Apparent feeding with uncertain method |
+| 09:10 | False nap during quiet wakefulness |
+| 09:50 | Unknown after loss of both views. The last reference nap is missed |
+
+Select cues to highlight other occurrences. Corrections exist only until reload. With the [locked browser test dependency and Chrome](behavior.md#try-it), run `make check-calibration-ui` for this viewer alone or `make check-behavior` for both.
 
 The [calibration API](../apps/sensing/behavior/calibration.py) learns pixel patterns for individual observable cues. Only [the existing temporal engine](../apps/sensing/behavior/engine.py) estimates sleep and apparent feeding. The API can consume ordinary decoded images. **No person has been used for training or evaluation.** The example calibrations apply only to generated textiles, with no evidence of accuracy on people. These provisional behavioral estimates offer no guidance about feeding or supervision and assess no health, intake, sufficiency, latch, breathing or safety. Crib is an observational support label only.
 
@@ -48,7 +61,7 @@ An object observation alone never supplies activity. The engine requires contact
 
 ## What is fitted
 
-The same descriptor code runs on training and query pixels. It checks contrast and pixel-scale noise, normalizes spatial grids, measures edges and computes temporal differences at several lags. Relative motion and rhythm use temporal features with a weaker appearance term. Each also has a separate appearance limit learned from distances to other sessions. A session cannot vote for low motion or rhythm when the patch looks unfamiliar, even if the timing matches. This rejection is local to the cue. These are learned associations within registered regions, without tracking or a physical motion decomposition.
+The same descriptor code runs on training and query pixels. It checks contrast and pixel-scale noise, normalizes spatial grids, measures edges and computes temporal differences at several lags. Relative motion and rhythm use temporal features with a weaker appearance term. Each also has a separate appearance limit learned from distances to other sessions. A session cannot support a motion or rhythm answer when the patch looks unfamiliar, even if the timing matches. An opposing vote still vetoes consensus. This rejection is local to the cue. These are learned associations within registered regions, without tracking or a physical motion decomposition.
 
 For each cue, compare examples with their nearest positive and negative neighbors in other balanced sessions. Require at least 70% separation in each class at a distance ratio below 0.78. Learn a distance limit from the successful within-class distances. At query time each training session has one vote. A majority must agree, with no opposing votes, within the distance limit and separated from opposites and explicit ambiguous examples. The thresholds are experimental. They produce no calibrated probability. Insufficient presence training fails the fit. Unlearned optional cues abstain.
 

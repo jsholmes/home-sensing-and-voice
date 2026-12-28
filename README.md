@@ -21,7 +21,7 @@ For uv, use `uv venv --python 3.12` and `uv pip sync --require-hashes requiremen
 
 Run `make demo-behavior` to generate the [offline behavioral replay](docs/behavior.md) as a local HTML file. `make evaluate-behavior` scores withheld synthetic scenes. The default adapter gives only image diagnostics for ordinary decoded frames.
 
-Run `make demo-calibration` to [learn cue classifiers](docs/calibration.md) from generated example bursts, then score new synthetic sessions. The separate in-memory API defaults off.
+Run `make demo-calibration-ui` to inspect the synthetic estimates and failures. Run `make demo-calibration` to [learn cue classifiers](docs/calibration.md) from generated example bursts, then score new synthetic sessions. The separate in-memory API defaults off.
 
 Run `make demo-cameras` for the [four-view camera bench](docs/camera-bench.md). `make check-cameras` rehearses recovery and exits. Both use synthetic inputs.
 

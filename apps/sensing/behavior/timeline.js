@@ -62,6 +62,7 @@
           ? "OK"
           : words(value);
 
+  const landmarks = document.querySelectorAll(".landmarks button");
   let selected = 0;
   let linked = null;
   let corrections = [];
@@ -241,6 +242,10 @@
   function select(index, announce) {
     selected = Math.min(rows.length - 1, Math.max(0, index));
     const row = rows[selected];
+    for (const button of landmarks) {
+      if (Number(button.dataset.at) === row.t) button.setAttribute("aria-current", "time");
+      else button.removeAttribute("aria-current");
+    }
     const range = span(row.t, row.t + step);
     place($("band"), row.t, row.t + step);
     $("band").dataset.time = time(row.t);
@@ -525,8 +530,16 @@
     " and feeding for " + unknown("feed") + ".";
   readings();
   showLinked();
-  // Open on the first confirmed interval because it has the most to review.
-  select(intervals.length ? nearest(intervals[0].start + step / 2) : 0);
+  const jump = (button) => nearest(Number(button.dataset.at) + step / 2);
+  for (const button of landmarks) {
+    button.onclick = () => {
+      select(jump(button), true);
+      scrub.focus({ preventScroll: true });
+      document.querySelector(".stage").scrollIntoView({ block: "nearest" });
+    };
+  }
+  const start = document.querySelector(".landmarks [data-start]");
+  select(start ? jump(start) : intervals.length ? nearest(intervals[0].start + step / 2) : 0);
   $("from").value = rows[selected].t;
   $("to").value = rows[selected].t + step;
   new ResizeObserver(layout).observe(scrub);

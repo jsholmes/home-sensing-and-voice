@@ -1,7 +1,9 @@
 """Purely synthetic calibration, counterfactuals and end-to-end checks."""
 
 import inspect
+import json
 import pickle
+import re
 import unittest
 from dataclasses import replace
 from fractions import Fraction
@@ -46,6 +48,7 @@ class CalibrationTest(unittest.TestCase):
     def setUpClass(cls):
         cls.models = train()
         cls.model = cls.models["A"]
+        cls.reserved = query(cls.models, HOLDOUT, 139)
 
     def test_no_consumption_before_gate_or_uncalibrated(self):
         class Trap:
@@ -146,6 +149,16 @@ class CalibrationTest(unittest.TestCase):
             for f in partial:
                 f.paste(frames[0].crop(box), box)
             self.assertIsNone(getattr(classify(self.model, partial), cue))
+
+    def test_appearance_gate_cannot_turn_disagreement_into_consensus(self):
+        from apps.sensing.behavior.calibration import TEMPORAL_SIZE, _Classifier
+
+        x = (0.0,) * (TEMPORAL_SIZE + 1)
+        other = (1.0,) * len(x)
+        familiar = {True: [x], False: [other]}
+        distant = {True: [other], False: [x[:-1] + (0.5,)]}
+        model = _Classifier({1: familiar, 2: familiar, 3: distant}, 1.0, [], 0.2)
+        self.assertIsNone(model.predict(x))
 
     def test_moving_clock_does_not_refresh_replayed_regions(self):
         original = scene(open=False, touching=True, pulsing=True, prop="ball")
@@ -343,8 +356,37 @@ class CalibrationTest(unittest.TestCase):
                 f.paste(noisy[0].crop(box), box)
             self.assertIsNone(getattr(classify(self.model, frames), name))
 
+    def test_learned_html_contains_only_fixed_synthetic_inference(self):
+        from apps.sensing.behavior.__main__ import dashboard
+
+        self.assertEqual(set(inspect.signature(dashboard).parameters), {"learned"})
+        with (
+            patch("socket.socket", side_effect=AssertionError),
+            patch("av.open", side_effect=AssertionError),
+            patch.object(Image.Image, "save", side_effect=AssertionError),
+            patch("apps.sensing.behavior.learned_demo.train", return_value=self.models),
+            patch(
+                "apps.sensing.behavior.learned_demo.predict", wraps=predict
+            ) as classify_burst,
+            patch("apps.sensing.behavior.__main__.observe", side_effect=AssertionError),
+        ):
+            html = dashboard(learned=True)
+        self.assertEqual(classify_burst.call_count, 128)
+        self.assertIn("Synthetic calibration replay", html)
+        self.assertNotIn("simulated geometry", html)
+        self.assertNotRegex(
+            html.lower(),
+            r"https?://|rtsp:|data:image|<img|<video|<audio|localstorage|indexeddb|fetch\(|burst_key|replay_bits|_signatures",
+        )
+        data = json.loads(
+            re.search(
+                r'<script id="data" type="application/json">(.*?)</script>', html
+            )[1]
+        )
+        self.assertEqual(data, infer(self.reserved, as_of=639))
+
     def test_reserved_session_has_both_nap_contexts_and_abstention(self):
-        events = query(self.models, HOLDOUT, 139)
+        events = self.reserved
         self.assertEqual(len(events), 128)
         trial = comparison(events, REFERENCES[139])
         metrics = trial["fused"]
