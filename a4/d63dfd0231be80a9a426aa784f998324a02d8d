@@ -1,0 +1,35 @@
+docs/calibration.md
+  s_222cae30b6bf8e::t_aa0d4f02395e43 47,70
+apps/sensing/test_calibration.py
+  s_b8455609f46d52::t_37f6112a18c0dc 48-54,63,67
+  s_b8455609f46d52::t_6614dcbb4582b9 209-272
+apps/sensing/behavior/engine.py
+  s_b8455609f46d52::t_37f6112a18c0dc 32-34,36-38,89-95,133,152
+  s_b8455609f46d52::t_b1f8816e78776d 96-114
+apps/sensing/behavior/calibration.py
+  s_b8455609f46d52::t_37f6112a18c0dc 97,106-108,110-111,115-117,159,221-222,224,236-243,255,261-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a4d63dfd0231be80a9a426aa784f998324a02d8d",
+  "prompts": {},
+  "sessions": {
+    "s_222cae30b6bf8e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bea3-91e5-7c92-8251-ad0cc5549056",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
