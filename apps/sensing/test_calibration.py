@@ -45,6 +45,13 @@ def scene(**changes):
 
 def fixed_pose(a, tick):
     """Fixed textile placement, independent sensor variation, no files."""
+    frames = pictures(
+        a, view="A", session=51, seed=9753, capture_seed=500 + tick, vibration=0.5
+    )
+    return h264(frames, tick)
+
+
+def h264(frames, tick, amount=0.025):
     encoder = av.CodecContext.create("libx264", "w")
     encoder.width, encoder.height = layout("A").size
     encoder.pix_fmt = "yuv420p"
@@ -53,15 +60,11 @@ def fixed_pose(a, tick):
     decoder = av.CodecContext.create("h264", "r")
     rng = Random(329 + tick)
     result = []
-    for i, frame in enumerate(
-        pictures(
-            a, view="A", session=51, seed=9753, capture_seed=500 + tick, vibration=0.5
-        )
-    ):
+    for i, frame in enumerate(frames):
         noise = Image.frombytes(
             "L", frame.size, rng.randbytes(frame.width * frame.height)
         )
-        v = av.VideoFrame.from_image(Image.blend(frame, noise.convert("RGB"), 0.025))
+        v = av.VideoFrame.from_image(Image.blend(frame, noise.convert("RGB"), amount))
         v.pts = i
         for packet in encoder.encode(v):
             result.extend(decoder.decode(packet))
@@ -202,6 +205,70 @@ class CalibrationTest(unittest.TestCase):
                 self.assertGreaterEqual(
                     sum(r["feed"] == ("active" if active else "none") for r in rows), 20
                 )
+
+    def test_subpixel_copies_do_not_create_sessions(self):
+        ex = list(examples("A"))
+        copied = []
+        for session, (dx, dy) in enumerate(
+            ((0, 0), (0.5, 0), (0, 0.5), (0.5, 0.5)), start=50
+        ):
+            for index in (0, 1, 28, 34):
+                original = ex[index]
+                frames = [
+                    f.transform(
+                        f.size,
+                        Image.Transform.AFFINE,
+                        (1, 0, dx, 0, 1, dy),
+                        resample=Image.Resampling.BILINEAR,
+                    )
+                    for f in original.frames
+                ]
+                self.assertEqual(classify(self.model, frames).status, "poor")
+                copied.append(replace(original, session=session, frames=frames))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            fit(layout("A"), copied[:12], enabled=True)
+
+    def test_edited_replays_cannot_confirm(self):
+        source = scene(open=False, touching=True, pulsing=True, prop="ball")
+        for mode in ("support", "shift", "rotate", "shuffle", "codec", "loop"):
+            with self.subTest(mode=mode):
+                events = []
+                for n in range(6):
+                    frames = [f.copy() for f in source]
+                    if mode == "shift":
+                        frames = [
+                            f.transform(
+                                f.size,
+                                Image.Transform.AFFINE,
+                                (1, 0, 0.5 * (n % 2), 0, 1, 0.5 * ((n // 2) % 2)),
+                                resample=Image.Resampling.BILINEAR,
+                            )
+                            for f in frames
+                        ]
+                    if mode == "support" and n:
+                        x = 24 if n % 2 else 55
+                        for f in frames:
+                            ImageDraw.Draw(f).rectangle(
+                                (x, 110, x + 6, 116), fill="white"
+                            )
+                    if mode in ("rotate", "shuffle", "codec"):
+                        frames = frames[n:] + frames[:n]
+                        if mode == "shuffle":
+                            Random(n).shuffle(frames)
+                        frames[0].putpixel((37, 34), (n,) * 3)
+                        if mode == "codec":
+                            for i, f in enumerate(frames):
+                                x = (18 * i + 43 * n) % 148
+                                ImageDraw.Draw(f).rectangle(
+                                    (x, 0, x + 43, 10), fill="white"
+                                )
+                            frames = h264(frames, n)
+                    if mode == "loop":
+                        loop = source + scene()[:2]
+                        frames = [loop[(9 * n + i) % 11] for i in range(9)]
+                    events.append(classify(self.model, frames, at=n * 10))
+                self.assertTrue(events[0].present)
+                self.assertFalse(infer(events, as_of=59)["intervals"])
 
     def test_rotating_the_same_frames_is_not_new_motion(self):
         frames = scene(open=False, touching=True, pulsing=True, prop="ball")

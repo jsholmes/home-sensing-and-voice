@@ -94,7 +94,7 @@ class _Features:
     by_cue: dict[str, Vector]
     signature: Vector
     key: int
-    replay_bits: int
+    replay_bits: tuple[tuple[int, int], ...]
 
 
 def _normalize(values: Sequence[float], floor: float = 8.0) -> Vector:
@@ -103,17 +103,18 @@ def _normalize(values: Sequence[float], floor: float = 8.0) -> Vector:
     return tuple((x - mean) / scale for x in values)
 
 
-def _change_bits(grids: list[Vector]) -> int:
-    # Eight ordered transitions on the normalized 10x10 region. Encode a
-    # rise and a fall separately, ignoring changes below the noise floor.
+def _change_bits(grid: Vector, mean: Vector) -> int:
+    # Deviation from this burst's mean preserves motion even at fixed pose.
+    # A per-frame code can match a reordered or slightly altered replay.
     bits = 0
-    for before, after in itertools.pairwise(grids):
-        for a, b in zip(before, after, strict=True):
-            bits = (bits << 2) | (1 if b - a > 0.05 else 2 if a - b > 0.05 else 0)
+    for a, b in zip(mean, grid, strict=True):
+        bits = (bits << 2) | (1 if b - a > 0.05 else 2 if a - b > 0.05 else 0)
     return bits
 
 
-def _describe(patches: list[Image.Image]) -> tuple[Vector, Vector, int] | None:
+def _describe(
+    patches: list[Image.Image],
+) -> tuple[Vector, Vector, tuple[int, ...]] | None:
     # Per-frame normalized grids suppress gain and illumination changes.
     grids = []
     for patch in patches:
@@ -155,7 +156,7 @@ def _describe(patches: list[Image.Image]) -> tuple[Vector, Vector, int] | None:
         for k in range(1, 7)
     )
     changes = tuple(dist(a, b) / 10 for a, b in itertools.pairwise(grids))
-    return mean + edges, lags + changes, _change_bits(grids)
+    return mean + edges, lags + changes, tuple(_change_bits(g, mean) for g in grids)
 
 
 def _extract(
@@ -217,9 +218,10 @@ def _extract(
     averages = [_average(crops[box]) for box in sorted(crops)]
     signature = _signature(averages, 0, 0)
     if known:
-        for dx, dy in itertools.product(range(-2, 3), repeat=2):
+        shifts = (0.0, -0.5, 0.5, -1.0, 1.0, -1.5, 1.5, -2.0, 2.0)
+        for dx, dy in itertools.product(shifts, repeat=2):
             shifted = signature if dx == dy == 0 else _signature(averages, dx, dy)
-            if any(dist(shifted, v) <= 0.075 * sqrt(len(v)) for v in known):
+            if any(dist(shifted, v) <= 0.065 * sqrt(len(v)) for v in known):
                 return None
     # A loop can restart at a different frame. Reject exact reuse even
     # when its ordering changes. Only calibrated pixels contribute.
@@ -231,13 +233,14 @@ def _extract(
     # Each unique crop has a fixed slot, even when that cue is unusable.
     # The leading bit preserves length. Keep this separate from the
     # order-invariant signature used to reject training-set copies.
-    replay_bits = 1
-    for box in sorted(descriptors):
-        descriptor = descriptors[box]
-        replay_bits = (replay_bits << (8 * 100 * 2)) | (
-            descriptor[2] if descriptor else 0
-        )
-    return _Features(features, signature, key, replay_bits)
+    replay_bits = []
+    for i, frame_key in enumerate(frame_keys):
+        bits = 1
+        for box in sorted(descriptors):
+            descriptor = descriptors[box]
+            bits = (bits << 200) | (descriptor[2][i] if descriptor else 0)
+        replay_bits.append((frame_key, bits))
+    return _Features(features, signature, key, tuple(replay_bits))
 
 
 def _average(parts: list[Image.Image]) -> Image.Image:
@@ -249,15 +252,17 @@ def _average(parts: list[Image.Image]) -> Image.Image:
     return average
 
 
-def _signature(averages: list[Image.Image], dx: int, dy: int) -> Vector:
+def _signature(averages: list[Image.Image], dx: float, dy: float) -> Vector:
     # Inset leaves room to align copies without reading outside the ROI.
     return _normalize(
         tuple(
             value
             for f in averages
-            for value in f.crop((2 + dx, 2 + dy, f.width - 2 + dx, f.height - 2 + dy))
-            .resize((8, 8))
-            .tobytes()
+            for value in f.resize(
+                (8, 8),
+                box=(3 + dx, 3 + dy, f.width - 3 + dx, f.height - 3 + dy),
+                resample=Image.Resampling.BILINEAR,
+            ).tobytes()
         )
     )
 
