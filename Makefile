@@ -1,5 +1,5 @@
 PYTHON ?= python3.12
-.PHONY: demo-behavior evaluate-behavior check-behavior setup test demo evaluate demo-voice demo-sensing replay-voice bench-voice demo-zones demo-cameras check-cameras
+.PHONY: demo-calibration demo-behavior evaluate-behavior check-behavior setup test demo evaluate demo-voice demo-sensing replay-voice bench-voice demo-zones demo-cameras check-cameras
 setup:
 	$(PYTHON) -m venv .venv
 	.venv/bin/python -m pip install --require-hashes -r requirements.lock
@@ -34,3 +34,5 @@ evaluate-behavior:
 	@.venv/bin/python -m apps.sensing.behavior evaluate
 check-behavior: demo-behavior
 	node apps/sensing/behavior/browser.cjs artifacts/behavior.html
+demo-calibration:
+	@.venv/bin/python -m apps.sensing.behavior.learned_demo
