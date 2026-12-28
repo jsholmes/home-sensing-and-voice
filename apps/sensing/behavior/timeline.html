@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Synthetic replay review</title>
+<style>__CSS__</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Synthetic replay review</h1>
+    <p id="summary"></p>
+  </div>
+  <p class="notice"><strong>Provisional estimates from simulated geometry.</strong> No camera images were used. This page is observational only. It does not replace supervision or give feeding guidance.</p>
+</header>
+<main>
+  <section class="stage" aria-labelledby="tracks-title">
+    <div class="stage-head">
+      <h2 id="tracks-title">Timeline</h2>
+      <ul class="legend" aria-label="Legend">
+        <li><i class="awake"></i>Awake</li>
+        <li><i class="asleep"></i>Asleep</li>
+        <li><i class="feeding"></i>Feeding</li>
+        <li><i class="gap"></i>Unknown or offline</li>
+        <li><i class="bound"></i>Possible transition</li>
+        <li><i class="confirm"></i>Confirmed</li>
+      </ul>
+    </div>
+    <div id="plot" class="plot">
+      <div id="tracks" aria-hidden="true"></div>
+      <div id="scrub" class="scrub" role="slider" tabindex="0" aria-label="Replay time" aria-describedby="keys">
+        <div id="band" class="band"></div>
+        <div id="ghost" class="ghost" hidden><span></span></div>
+      </div>
+    </div>
+    <div class="controls">
+      <button type="button" id="prev-change">Previous change</button>
+      <button type="button" id="prev" aria-label="Previous step">−</button>
+      <output id="clock" class="time"></output>
+      <button type="button" id="next" aria-label="Next step">+</button>
+      <button type="button" id="next-change">Next change</button>
+    </div>
+    <p id="keys" class="keys">Drag or tap the tracks. With the timeline focused, use the arrow keys, Page Up, Page Down, Home and End.</p>
+  </section>
+
+  <section class="inspector" aria-labelledby="evidence-title">
+    <h2 id="evidence-title">Evidence at <span id="when" class="time"></span></h2>
+    <dl id="state"></dl>
+    <div id="context"></div>
+    <h3>Reasons</h3>
+    <div id="reasons" class="cues"></div>
+    <div id="views" class="views"></div>
+    <p class="hint">Select a reason or cue to mark every time it appears.</p>
+  </section>
+
+  <section class="intervals" aria-labelledby="intervals-title">
+    <h2 id="intervals-title">Confirmed intervals</h2>
+    <p>Start and end show the observed run. The actual transition may fall anywhere in the possible range.</p>
+    <ul id="intervals"></ul>
+  </section>
+
+  <section class="review" aria-labelledby="review-title">
+    <h2 id="review-title">Your corrections</h2>
+    <p>Corrections stay separate from the estimates and never change them. They exist only on this page and disappear when you reload.</p>
+    <div class="fields">
+      <label>Track<select id="axis"><option value="sleep">Sleep</option><option value="feed">Feeding</option></select></label>
+      <label>Your reading<select id="reading"></select></label>
+      <label>From<select id="from" class="time"></select></label>
+      <label>To<select id="to" class="time"></select></label>
+    </div>
+    <div class="actions">
+      <button type="button" id="set-from">Start at selected time</button>
+      <button type="button" id="set-to">End at selected time</button>
+      <button type="button" id="add" class="primary">Add correction</button>
+    </div>
+    <p id="message" role="status"></p>
+    <ul id="corrections"></ul>
+  </section>
+
+  <details class="table">
+    <summary>All rows as a table</summary>
+    <div class="scroll" tabindex="0" role="region" aria-label="All rows"><table><thead></thead><tbody></tbody></table></div>
+  </details>
+</main>
+<p id="live" class="sr" role="status"></p>
+<noscript>This review page needs JavaScript to display the embedded replay.</noscript>
+<script id="data" type="application/json">__DATA__</script>
+<script>__JS__</script>
+</body>
+</html>
