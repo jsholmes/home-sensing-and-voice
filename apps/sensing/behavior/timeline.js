@@ -55,9 +55,9 @@
   ];
   const label = (key, value) =>
     key === "feed" && value === "none"
-      ? "Not feeding"
+      ? "None seen"
       : key === "feed" && value === "active"
-        ? "Feeding"
+        ? "Apparent feed"
         : key === "health" && value === "ok"
           ? "OK"
           : words(value);
@@ -261,12 +261,12 @@
     const notes = intervals
       .filter((i) => i.start <= row.t && row.t < i.end)
       .map((i) => {
-        const name = i.axis === "sleep" ? "Asleep" : "Feeding";
+        const name = i.axis === "sleep" ? "Asleep" : "Apparent feed";
         return row.t < i.confirmed
-          ? name + " was backdated here after confirmation at " + time(i.confirmed) + "."
-          : name + " was confirmed at " + time(i.confirmed) + ".";
+          ? name + " was backdated here after the rule was met at " + time(i.confirmed) + "."
+          : name + " met the replay rule at " + time(i.confirmed) + ".";
       });
-    if (!notes.length) notes.push("No confirmed interval covers this time.");
+    if (!notes.length) notes.push("No estimated interval covers this time.");
     $("context").replaceChildren(
       ...notes.map((text) => el("p", { textContent: text })),
     );
@@ -316,7 +316,7 @@
     for (let i = selected + direction; i >= 0 && i < rows.length; i += direction)
       if (
         i > 0 &&
-        (rows[i].sleep !== rows[i - 1].sleep || rows[i].feed !== rows[i - 1].feed)
+        (TRACKS.some(([key]) => rows[i][key] !== rows[i - 1][key]))
       )
         return i;
     return direction < 0 && selected > 0 ? 0 : -1;
@@ -384,7 +384,7 @@
           ? time(a)
           : time(a) + " to " + time(b);
   for (const item of intervals) {
-    const name = item.axis === "sleep" ? "Asleep" : "Feeding";
+    const name = item.axis === "sleep" ? "Asleep" : "Apparent feed";
     const jump = el(
       "button",
       { type: "button", className: item.axis },
@@ -395,10 +395,13 @@
       select(nearest(item.start + step / 2), true);
       $("plot").scrollIntoView({ block: "nearest" });
     });
+    const methods = [...new Set(rows.filter((r) => r.t >= item.start && r.t < item.end)
+      .map((r) => label("method", r.method)))];
     const facts = [
+      ...(item.axis === "feed" ? [["Method", methods.join(" / ")]] : []),
       ["Possible start", bounds(item.onset)],
       ["Possible end", bounds(item.offset)],
-      ["Confirmed at", time(item.confirmed)],
+      ["Rule met at", time(item.confirmed)],
     ].flatMap(([k, v]) => [
       el("dt", { textContent: k }),
       el("dd", { textContent: v }),

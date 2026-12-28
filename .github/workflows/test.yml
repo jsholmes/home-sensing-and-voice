@@ -26,3 +26,5 @@ jobs:
       - run: npm ci --prefix apps/sensing/cameras --ignore-scripts --no-audit --no-fund
       - name: Check the loopback dashboard in desktop and mobile layouts
         run: CHROMIUM_PATH="$(command -v google-chrome)" npm test --prefix apps/sensing/cameras
+      - name: Exercise synthetic behavioral replay on desktop and mobile
+        run: CHROMIUM_PATH="$(command -v google-chrome)" make check-behavior

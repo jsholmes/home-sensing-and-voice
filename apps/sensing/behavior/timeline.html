@@ -14,7 +14,7 @@
     <h1>Synthetic replay review</h1>
     <p id="summary"></p>
   </div>
-  <p class="notice"><strong>Provisional estimates from simulated geometry.</strong> No camera images were used. This page is observational only. It does not replace supervision or give feeding guidance.</p>
+  <p class="notice"><strong>Provisional estimates from simulated geometry.</strong> No camera images were used. Times are elapsed minutes and seconds. This page is observational only. It does not replace supervision or give feeding guidance.</p>
 </header>
 <main>
   <section class="stage" aria-labelledby="tracks-title">
@@ -23,10 +23,10 @@
       <ul class="legend" aria-label="Legend">
         <li><i class="awake"></i>Awake</li>
         <li><i class="asleep"></i>Asleep</li>
-        <li><i class="feeding"></i>Feeding</li>
+        <li><i class="feeding"></i>Apparent feed</li>
         <li><i class="gap"></i>Unknown or offline</li>
         <li><i class="bound"></i>Possible transition</li>
-        <li><i class="confirm"></i>Confirmed</li>
+        <li><i class="confirm"></i>Rule met</li>
       </ul>
     </div>
     <div id="plot" class="plot">
@@ -57,8 +57,8 @@
   </section>
 
   <section class="intervals" aria-labelledby="intervals-title">
-    <h2 id="intervals-title">Confirmed intervals</h2>
-    <p>Start and end show the observed run. The actual transition may fall anywhere in the possible range.</p>
+    <h2 id="intervals-title">Estimated intervals</h2>
+    <p>The times span sampled windows. Gaps can split a single event into multiple estimates. The actual transition may fall anywhere in the possible range.</p>
     <ul id="intervals"></ul>
   </section>
 

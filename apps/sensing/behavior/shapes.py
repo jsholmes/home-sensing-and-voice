@@ -26,13 +26,27 @@ def _tool(draw: ImageDraw.ImageDraw, kind: str, x: int, y: int, ink: int) -> Non
 
 
 def render(
-    *, seed: int, view: int, support: str, eyes: str, moving: bool, rocking: bool,
-    object_kind: str, touching: bool, rhythm: bool, cover: str, present: bool = True,
+    *,
+    seed: int,
+    view: int,
+    support: str,
+    eyes: str,
+    moving: bool,
+    rocking: bool,
+    object_kind: str,
+    touching: bool,
+    rhythm: bool,
+    cover: str,
+    present: bool = True,
 ) -> list[Image.Image]:
     """Return nine equally spaced samples. The second view reverses the travel axis."""
-    if (view not in (0, 1) or support not in ("held", "crib", "transfer", "unknown")
-            or eyes not in ("open", "closed") or cover not in ("clear", "eyes", "mouth", "all")
-            or object_kind not in ("bottle", "breast", "pacifier", "other", "none")):
+    if (
+        view not in (0, 1)
+        or support not in ("held", "crib", "transfer", "unknown")
+        or eyes not in ("open", "closed")
+        or cover not in ("clear", "eyes", "mouth", "all")
+        or object_kind not in ("bottle", "breast", "pacifier", "other", "none")
+    ):
         raise ValueError("unsupported test rig configuration")
     rng = Random(seed * 2 + view)
     origin = rng.randint(72, 80)
@@ -56,8 +70,16 @@ def render(
             base += (i - 4) * 5
 
         if support == "crib":
-            draw.line(((base - 36, y + 57), (base - 36, y + 71),
-                       (base + 36, y + 71), (base + 36, y + 57)), fill=ink, width=5)
+            draw.line(
+                (
+                    (base - 36, y + 57),
+                    (base - 36, y + 71),
+                    (base + 36, y + 71),
+                    (base + 36, y + 57),
+                ),
+                fill=ink,
+                width=5,
+            )
         elif support == "unknown":
             draw.rectangle((base - 31, y + 60, base + 31, y + 70), fill=ink)
         else:

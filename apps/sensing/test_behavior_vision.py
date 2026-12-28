@@ -10,13 +10,31 @@ from apps.sensing.behavior.vision import inspect_shapes, measure_frames
 
 
 def burst(
-    *, seed: int = 12, view: int = 0, support: str = "held", eyes: str = "closed",
-    moving: bool = False, rocking: bool = True, object_kind: str = "none",
-    touching: bool = False, rhythm: bool = False, cover: str = "clear", present: bool = True,
+    *,
+    seed: int = 12,
+    view: int = 0,
+    support: str = "held",
+    eyes: str = "closed",
+    moving: bool = False,
+    rocking: bool = True,
+    object_kind: str = "none",
+    touching: bool = False,
+    rhythm: bool = False,
+    cover: str = "clear",
+    present: bool = True,
 ) -> list[Image.Image]:
     return render(
-        seed=seed, view=view, support=support, eyes=eyes, moving=moving, rocking=rocking,
-        object_kind=object_kind, touching=touching, rhythm=rhythm, cover=cover, present=present,
+        seed=seed,
+        view=view,
+        support=support,
+        eyes=eyes,
+        moving=moving,
+        rocking=rocking,
+        object_kind=object_kind,
+        touching=touching,
+        rhythm=rhythm,
+        cover=cover,
+        present=present,
     )
 
 
@@ -26,19 +44,37 @@ class MeasurementTests(unittest.TestCase):
         self.assertIsNone(measure_frames(frames))
         self.assertIsNone(measure_frames([], enabled=True))
         self.assertIsNone(measure_frames(frames[:1], enabled=True))
-        for result in (inspect_shapes(frames), inspect_shapes([], enabled=True),
-                       inspect_shapes(frames[:1], enabled=True)):
-            self.assertEqual(set(result), {
-                "present", "eye_open", "relative_motion", "held", "in_crib",
-                "crossing", "contact", "rhythm", "bottle_shape", "breast_shape", "pacifier",
-            })
+        for result in (
+            inspect_shapes(frames),
+            inspect_shapes([], enabled=True),
+            inspect_shapes(frames[:1], enabled=True),
+        ):
+            self.assertEqual(
+                set(result),
+                {
+                    "present",
+                    "eye_open",
+                    "relative_motion",
+                    "held",
+                    "in_crib",
+                    "crossing",
+                    "contact",
+                    "rhythm",
+                    "bottle_shape",
+                    "breast_shape",
+                    "pacifier",
+                },
+            )
             self.assertTrue(all(value is None for value in result.values()))
 
     def test_general_measurement_on_pillow_and_pyav(self) -> None:
         blank = Image.new("RGB", (100, 100))
         block = blank.copy()
         ImageDraw.Draw(block).rectangle((0, 0, 49, 99), fill="white")
-        for frames in ([blank, block], [av.VideoFrame.from_image(f) for f in (blank, block)]):
+        for frames in (
+            [blank, block],
+            [av.VideoFrame.from_image(f) for f in (blank, block)],
+        ):
             result = measure_frames(frames, enabled=True)
             assert result is not None
             self.assertAlmostEqual(result.motion, 0.5, places=2)
@@ -59,14 +95,22 @@ class MeasurementTests(unittest.TestCase):
                     self.assertGreater(raw.motion, 0)
                     self.assertIs(result["relative_motion"], moving)
                     self.assertIs(result["crossing"], support == "transfer")
-                    self.assertIs(result["held"], None if support == "unknown" else support == "held")
-                    self.assertIs(result["in_crib"], None if support == "unknown" else support == "crib")
+                    self.assertIs(
+                        result["held"],
+                        None if support == "unknown" else support == "held",
+                    )
+                    self.assertIs(
+                        result["in_crib"],
+                        None if support == "unknown" else support == "crib",
+                    )
 
     def test_no_method_from_proximity_or_rhythm_alone(self) -> None:
         for kind in ("bottle", "breast", "pacifier", "other", "none"):
             for touching in (False, True):
                 for rhythm in (False, True):
-                    frames = burst(object_kind=kind, touching=touching, rhythm=rhythm, moving=True)
+                    frames = burst(
+                        object_kind=kind, touching=touching, rhythm=rhythm, moving=True
+                    )
                     result = inspect_shapes(frames, enabled=True)
                     contact = touching and kind != "none"
                     self.assertIs(result["contact"], contact)
@@ -78,13 +122,21 @@ class MeasurementTests(unittest.TestCase):
     def test_occlusion_and_absence(self) -> None:
         for cover in ("clear", "eyes", "mouth", "all"):
             for eyes in ("open", "closed"):
-                frames = burst(cover=cover, eyes=eyes, object_kind="bottle", touching=True, rhythm=True)
+                frames = burst(
+                    cover=cover,
+                    eyes=eyes,
+                    object_kind="bottle",
+                    touching=True,
+                    rhythm=True,
+                )
                 result = inspect_shapes(frames, enabled=True)
                 if cover == "all":
                     self.assertTrue(all(v is None for v in result.values()))
                     continue
                 self.assertIs(result["present"], True)
-                self.assertIs(result["eye_open"], None if cover == "eyes" else eyes == "open")
+                self.assertIs(
+                    result["eye_open"], None if cover == "eyes" else eyes == "open"
+                )
                 for key in ("contact", "rhythm", "bottle_shape"):
                     self.assertIs(result[key], None if cover == "mouth" else True)
         empty = inspect_shapes(burst(present=False, support="crib"), enabled=True)
@@ -92,14 +144,18 @@ class MeasurementTests(unittest.TestCase):
         self.assertTrue(all(v is None for v in empty.values()))
 
     def test_pixels_and_order_override_metadata(self) -> None:
-        frames = burst(eyes="open", rhythm=True, moving=True, object_kind="breast", touching=True)
+        frames = burst(
+            eyes="open", rhythm=True, moving=True, object_kind="breast", touching=True
+        )
         still = inspect_shapes([frames[0]] * len(frames), enabled=True)
         self.assertIs(still["rhythm"], False)
         self.assertIs(still["relative_motion"], False)
         single_step = [frames[0]] * 4 + [frames[2]] * 5
         self.assertIsNot(inspect_shapes(single_step, enabled=True)["rhythm"], True)
         for frame in frames:
-            frame.info.update(eyes="closed", rhythm=False, touching=False, support="crib")
+            frame.info.update(
+                eyes="closed", rhythm=False, touching=False, support="crib"
+            )
         result = inspect_shapes(frames, enabled=True)
         for key in ("eye_open", "rhythm", "relative_motion", "breast_shape", "held"):
             self.assertIs(result[key], True)
@@ -112,7 +168,9 @@ class MeasurementTests(unittest.TestCase):
             self.assertIsNone(mixed[key])
         self.assertIs(mixed["held"], True)
         frames[4] = Image.new("L", frames[4].size, 128)
-        self.assertTrue(all(v is None for v in inspect_shapes(frames, enabled=True).values()))
+        self.assertTrue(
+            all(v is None for v in inspect_shapes(frames, enabled=True).values())
+        )
 
     def test_moving_decoy_on_stationary_rig(self) -> None:
         frames = burst(rocking=False)
@@ -126,14 +184,32 @@ class MeasurementTests(unittest.TestCase):
     def test_held_out_photometric_and_spatial_perturbations(self) -> None:
         for seed in (391, 1739, 7003):
             for view in (0, 1):
-                frames = burst(seed=seed, view=view, eyes="open", support="crib", moving=True,
-                               object_kind="pacifier", touching=True, rhythm=True)
+                frames = burst(
+                    seed=seed,
+                    view=view,
+                    eyes="open",
+                    support="crib",
+                    moving=True,
+                    object_kind="pacifier",
+                    touching=True,
+                    rhythm=True,
+                )
                 changed = [
-                    ImageOps.expand(f.filter(ImageFilter.GaussianBlur(0.5)), (5, 3, 0, 2),
-                                    fill=255).point(lambda p: p * 0.6 + 45).convert("RGB")
+                    ImageOps.expand(
+                        f.filter(ImageFilter.GaussianBlur(0.5)), (5, 3, 0, 2), fill=255
+                    )
+                    .point(lambda p: p * 0.6 + 45)
+                    .convert("RGB")
                     for f in frames
                 ]
                 result = inspect_shapes(changed, enabled=True)
-                for key in ("present", "eye_open", "in_crib", "relative_motion", "contact",
-                            "rhythm", "pacifier"):
+                for key in (
+                    "present",
+                    "eye_open",
+                    "in_crib",
+                    "relative_motion",
+                    "contact",
+                    "rhythm",
+                    "pacifier",
+                ):
                     self.assertIs(result[key], True)

@@ -1,5 +1,6 @@
 """Local measurements of decoded images. Neither path opens or retains a source."""
 
+import itertools
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -27,7 +28,9 @@ def _luma(frame: Frame) -> Image.Image:
     return frame.convert("L")
 
 
-def measure_frames(frames: Sequence[Frame], *, enabled: bool = False) -> Measurements | None:
+def measure_frames(
+    frames: Sequence[Frame], *, enabled: bool = False
+) -> Measurements | None:
     """General-purpose changes and contrast only. Values have no behavioral meaning."""
     if enabled is not True or len(frames) < 2:
         return None
@@ -49,8 +52,19 @@ def measure_frames(frames: Sequence[Frame], *, enabled: bool = False) -> Measure
 
 
 # Below here, the geometry and sampling assumptions apply ONLY to the toy rig.
-_KEYS = ("present", "eye_open", "relative_motion", "held", "in_crib", "crossing",
-         "contact", "rhythm", "bottle_shape", "breast_shape", "pacifier")
+_KEYS = (
+    "present",
+    "eye_open",
+    "relative_motion",
+    "held",
+    "in_crib",
+    "crossing",
+    "contact",
+    "rhythm",
+    "bottle_shape",
+    "breast_shape",
+    "pacifier",
+)
 
 
 @dataclass(frozen=True)
@@ -114,7 +128,7 @@ def _sample(frame: Frame) -> _Sample | None:
     if not gray.width or not gray.height:
         return None
     low, high = gray.getextrema()
-    if high - low < 40:
+    if isinstance(high, tuple) or isinstance(low, tuple) or high - low < 40:
         return None
     mask = gray.point(lambda value: 255 if value < (low + high) / 2 else 0)
     # The base is below the sliding frame. Small unrelated parts may pass above it.
@@ -164,11 +178,13 @@ def _rhythmic(gaps: Sequence[int]) -> bool | None:
     # Ignore intermediate positions. Count alternating excursions at regular intervals.
     peaks = [(i, gap > mid) for i, gap in enumerate(gaps) if abs(gap - mid) >= span / 3]
     return len(peaks) >= 5 and all(
-        j - i == 2 and a != b for (i, a), (j, b) in zip(peaks, peaks[1:])
+        j - i == 2 and a != b for (i, a), (j, b) in itertools.pairwise(peaks)
     )
 
 
-def inspect_shapes(frames: Sequence[Frame], *, enabled: bool = False) -> dict[str, bool | None]:
+def inspect_shapes(
+    frames: Sequence[Frame], *, enabled: bool = False
+) -> dict[str, bool | None]:
     """Simulation only. Inspect a short ordered burst at the rig's native scale."""
     result: dict[str, bool | None] = dict.fromkeys(_KEYS)
     if enabled is not True or len(frames) < 9:
