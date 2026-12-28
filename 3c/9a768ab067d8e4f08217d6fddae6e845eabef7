@@ -1,0 +1,58 @@
+STATUS.md
+  s_222cae30b6bf8e::t_e22b8944ed2523 25
+apps/sensing/behavior/calibration.py
+  s_222cae30b6bf8e::t_fb85bd2623dbb3 248,258-265
+apps/sensing/behavior/timeline.css
+  s_222cae30b6bf8e::t_fb85bd2623dbb3 172-183
+apps/sensing/behavior/timeline.html
+  s_222cae30b6bf8e::t_fb85bd2623dbb3 8,14,17-18
+apps/sensing/behavior/__main__.py
+  s_222cae30b6bf8e::t_fb85bd2623dbb3 12-13,15-29,33-36,44-49,51
+apps/sensing/behavior/landmarks.html
+  s_222cae30b6bf8e::t_fb85bd2623dbb3 1-9
+apps/sensing/README.md
+  s_222cae30b6bf8e::t_e22b8944ed2523 35
+apps/sensing/test_calibration.py
+  s_b8455609f46d52::t_2e1110bcaa8b25 6,154
+  s_222cae30b6bf8e::t_fb85bd2623dbb3 153,155-162
+  s_222cae30b6bf8e::t_51b3b9d954fd8c 4,51,359-387,389
+docs/behavior.md
+  s_222cae30b6bf8e::t_e22b8944ed2523 5
+README.md
+  s_222cae30b6bf8e::t_e22b8944ed2523 24
+Makefile
+  s_222cae30b6bf8e::t_fb85bd2623dbb3 2,39-42
+  s_222cae30b6bf8e::t_e22b8944ed2523 35
+apps/sensing/behavior/timeline.js
+  s_222cae30b6bf8e::t_fb85bd2623dbb3 65,245-248,533-542
+docs/calibration.md
+  s_222cae30b6bf8e::t_e22b8944ed2523 3-16,64
+apps/sensing/behavior/browser.cjs
+  s_222cae30b6bf8e::t_fae1c8a5711ce1 28-50
+docs/roadmap.md
+  s_222cae30b6bf8e::t_1935f1d0de9438 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3c9a768ab067d8e4f08217d6fddae6e845eabef7",
+  "prompts": {},
+  "sessions": {
+    "s_222cae30b6bf8e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bea3-91e5-7c92-8251-ad0cc5549056",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
