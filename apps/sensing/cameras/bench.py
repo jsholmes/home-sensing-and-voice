@@ -285,18 +285,26 @@ class Bench:
             while True:
                 async with asyncio.timeout(timeout):
                     raw = await process.stdout.readexactly(HEADER.size)
-                    n, w, h, ms, ready = HEADER.unpack(raw)
-                    if n > MAX_JPEG or not w or not h:
+                    n, w, h, count, packet_bytes, ms, ready, pts = HEADER.unpack(raw)
+                    if (
+                        n > MAX_JPEG
+                        or (count and (not w or not h))
+                        or (not count and n)
+                        or not math.isfinite(ms)
+                        or not math.isfinite(ready)
+                    ):
                         raise ValueError
                     data = await process.stdout.readexactly(n)
                 now = time.monotonic()
-                if now - ready >= FRESH or (v.state != "online" and not data):
+                if now - ready >= FRESH or (v.state != "online" and count and not data):
                     raise ValueError
                 if v.last is not None and v.state == "online" and now - v.last >= FRESH:
                     raise TimeoutError
                 if data:
                     v.preview_ms = round((now - ready) * 1000, 2)
-                v.accept(now, w, h, ms, data)
+                v.accept(now, w, h, ms, data, count, packet_bytes, pts)
+                if not count:
+                    continue
                 self.switch(v, "online")
                 timeout = FRESH
         finally:
@@ -383,14 +391,35 @@ class Bench:
         for v in self.views.values():
             if v.state == "online" and v.last is not None and now - v.last >= FRESH:
                 self.switch(v, "offline")
+        views = [v.snapshot(now) for v in self.views.values()]
+        for view in views:
+            if self.urls is None:
+                view["pts_status"] = "synthetic"
+            view["codec"] = (
+                ("mjpeg" if self.urls is None else "h264") if view["frames"] else None
+            )
         return {
             "schema": 1,
+            "device_count": len({v["device"] for v in views}),
+            "camera_latency_ms": None,
+            "lens_skew_ms": None,
+            "source_drops": None,
+            "camera_verified": False,
+            "events_truncated": sum(v.transitions for v in self.views.values())
+            > len(self.events),
+            "timing": {
+                "window_s": 5,
+                "stale_after_s": FRESH,
+                "age_ms": "since local frame receipt",
+                "decode_p95_ms": "local decode call p95",
+                "preview_ms": "local packet ready to preview received by supervisor",
+            },
             "mode": "synthetic" if self.urls is None else "live",
             "started_utc": self.utc,
             "elapsed_s": round(now - self.started, 3),
             "paused": self.paused,
             "recording": False,
-            "views": [v.snapshot(now) for v in self.views.values()],
+            "views": views,
             "events": list(self.events),
             "recovery_test": self.test.copy(),
         }

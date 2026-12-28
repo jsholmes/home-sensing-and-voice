@@ -40,16 +40,21 @@ def batches(
             yield decoded, packet.size, (time.monotonic() - start) * 1000, start
             time.sleep(max(0, deadline - time.monotonic()))
     else:
+        endpoint, nonce = pinned_stream(url)
         options = {
+            "user_agent": nonce,
             "rtsp_transport": "tcp",
             "allowed_media_types": "video",
             "protocol_whitelist": "rtsp,tcp",
             "codec_whitelist": "h264",
         }
         with av.open(
-            pinned_stream(url), format="rtsp", options=options, timeout=(5, 3)
+            endpoint, format="rtsp", options=options, timeout=(5, 3)
         ) as source:
-            for pkt in source.demux(source.streams.video[0]):
+            video = source.streams.video[0]
+            if video.codec_context.name != "h264":
+                raise ValueError("unsupported video")
+            for pkt in source.demux(video):
                 if not pkt.size:  # Skip the flush sentinel at end of stream.
                     break
                 start = time.monotonic()
