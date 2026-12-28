@@ -153,10 +153,14 @@ class MeasurementTests(unittest.TestCase):
             eyes="open", rhythm=True, moving=True, object_kind="breast", touching=True
         )
         still = inspect_shapes([frames[0]] * len(frames), enabled=True)
-        self.assertIs(still["rhythm"], False)
-        self.assertIs(still["relative_motion"], False)
+        self.assertTrue(all(value is None for value in still.values()))
+        moving = inspect_shapes(burst(moving=True, rhythm=False), enabled=True)
+        self.assertIs(moving["relative_motion"], True)
+        self.assertIs(moving["rhythm"], False)
         single_step = [frames[0]] * 4 + [frames[2]] * 5
-        self.assertIsNot(inspect_shapes(single_step, enabled=True)["rhythm"], True)
+        self.assertTrue(
+            all(v is None for v in inspect_shapes(single_step, enabled=True).values())
+        )
         for frame in frames:
             frame.info.update(
                 eyes="closed", rhythm=False, touching=False, support="crib"
@@ -281,3 +285,86 @@ class MeasurementTests(unittest.TestCase):
                     self.assertTrue(result["rhythm"])
                     for key in ("pacifier", "bottle_shape", "breast_shape"):
                         self.assertIsNone(result[key], (kind, visible, view, key))
+
+    def test_frozen_burst_cannot_supply_behavior_without_adapter(self):
+        from itertools import product
+
+        from apps.sensing.behavior.engine import Evidence, infer
+
+        for support, eyes, tool, moving, view in product(
+            ("held", "crib"),
+            ("open", "closed"),
+            ("none", "other", "pacifier", "bottle", "breast"),
+            (False, True),
+            (0, 1),
+        ):
+            frames = burst(
+                support=support,
+                eyes=eyes,
+                object_kind=tool,
+                touching=True,
+                moving=moving,
+                rhythm=True,
+                view=view,
+            )
+            frozen = [frames[0].copy() for _ in frames]
+            for i, frame in enumerate(frozen):
+                frame.info["seq"] = i
+            cues = inspect_shapes(frozen, enabled=True)
+            events = [
+                Evidence.model_validate(
+                    dict(t=t, received=t, session=0, seq=t, view="A", **cues)
+                )
+                for t in (0, 10, 20)
+            ]
+            report = infer(events, as_of=20)
+            self.assertTrue(all(v is None for v in cues.values()))
+            self.assertFalse(report["intervals"])
+            for row in report["rows"]:
+                for axis in ("support", "sleep", "feed", "method"):
+                    self.assertEqual(row[axis], "unknown")
+        decoded = [av.VideoFrame.from_image(f.convert("RGB")) for f in frozen]
+        self.assertTrue(
+            all(v is None for v in inspect_shapes(decoded, enabled=True).values())
+        )
+
+    def test_vertical_crop_cannot_turn_round_shape_into_bottle(self):
+        from apps.sensing.behavior.adapter import analyze
+        from apps.sensing.behavior.engine import Stamp, infer
+
+        events = []
+        for i in range(3):
+            for view in (0, 1):
+                frames = burst(
+                    seed=12 + i,
+                    view=view,
+                    object_kind="breast",
+                    touching=True,
+                    rhythm=True,
+                    rocking=False,
+                )
+                for n, image in enumerate(frames):
+                    f = ImageOps.mirror(image) if view else image.copy()
+                    mask = f.point(lambda v: 255 if v < 120 else 0)
+                    top = next(i for i in range(15, 80) if mask.getprojection()[1][i])
+                    right = mask.crop((0, top, f.width, top + 1)).getbbox()[2]
+                    for y1, y2 in ((top, top + 23), (top + 36, top + 48)):
+                        ImageDraw.Draw(f).rectangle(
+                            (right, y1, f.width - 1, y2), fill=f.getpixel((0, 0))
+                        )
+                    frames[n] = ImageOps.mirror(f) if view else f
+                stamp = Stamp(
+                    t=10 * i, received=10 * i + 9, session=0, seq=i, view="AB"[view]
+                )
+                event = analyze(
+                    frames,
+                    stamp,
+                    enabled=True,
+                    simulation=True,
+                    frame_ms=tuple(range(0, 900, 100)),
+                )
+                self.assertIsNone(event.bottle_shape)
+                self.assertIsNone(event.pacifier)
+                events.append(event)
+        for row in infer(events, as_of=29)["rows"]:
+            self.assertEqual((row["feed"], row["method"]), ("unknown", "unknown"))

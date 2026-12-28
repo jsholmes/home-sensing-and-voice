@@ -180,7 +180,6 @@ def _contact(strip: Image.Image, left: int, right: int) -> str | None:
     # At the rig's fixed scale require a complete body and distal contour.
     # A connector alone is common to every tool. A cut edge can otherwise
     # turn a long cylinder into a dense, roughly square silhouette.
-    aspect = obj.width / obj.height
     density = obj.histogram()[255] / (obj.width * obj.height)
     middle = obj.height // 2
     sections = _runs(obj.crop((0, middle, obj.width, middle + 1)).getprojection()[0])
@@ -188,40 +187,23 @@ def _contact(strip: Image.Image, left: int, right: int) -> str | None:
     end_fill = distal.histogram()[255] / obj.height
     if (
         len(sections) == 2
-        and 15 <= obj.height <= 19
-        and 1 <= aspect < 1.2
+        and obj.size == (18, 17)
         and density < 0.55
         and end_fill < 0.4
     ):
         return "pacifier"  # complete loop
     if len(sections) != 1:
         return None
-    if (
-        12 <= obj.height <= 15
-        and 2.0 < aspect < 2.6
-        and density > 0.65
-        and 0.5 < end_fill < 0.8
-    ):
+    if obj.size == (30, 13) and density > 0.65 and 0.5 < end_fill < 0.8:
         return "bottle"  # elongated solid with rounded corners
-    if (
-        19 <= obj.height <= 23
-        and 1.1 < aspect < 1.35
-        and density > 0.6
-        and 0.2 < end_fill < 0.45
-    ):
+    if obj.size == (25, 21) and density > 0.6 and 0.2 < end_fill < 0.45:
         return "breast"  # rounded body narrowing toward the far edge
-    if (
-        10 <= obj.height <= 12
-        and 1.2 < aspect < 1.4
-        and end_fill > 0.9
-        and density < 0.6
-    ):
+    if obj.size == (14, 11) and end_fill > 0.9 and density < 0.6:
         return "other"  # intact wedge, unresolved method
     return None
 
 
-def _sample(frame: Frame) -> _Sample | None:
-    gray = _luma(frame)
+def _sample(gray: Image.Image) -> _Sample | None:
     if not gray.width or not gray.height:
         return None
     low, high = gray.getextrema()
@@ -290,8 +272,18 @@ def inspect_shapes(
     if enabled is not True or len(frames) < 9:
         return result
     samples = []
+    previous = None
     for frame in frames:
-        sample = _sample(frame)
+        gray = _luma(frame)
+        # Also guard direct callers, independently of transport status or metadata.
+        # A repeated exposure cannot establish stillness or absence of rhythm.
+        if previous is not None and (
+            previous.size != gray.size
+            or not ImageChops.difference(previous, gray).getbbox()
+        ):
+            return result
+        previous = gray
+        sample = _sample(gray)
         if sample is None:
             return result
         samples.append(sample)
