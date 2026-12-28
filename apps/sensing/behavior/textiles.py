@@ -47,11 +47,18 @@ def layout(view: View) -> Layout:
 
 
 def pictures(
-    a: Arrangement, *, view: View, seed: int, session: int, obscure: str | None = None
+    a: Arrangement,
+    *,
+    view: View,
+    seed: int,
+    session: int,
+    obscure: str | None = None,
+    capture_seed: int | None = None,
+    vibration: float = 0.75,
 ) -> list[Image.Image]:
     """Jitter, weave, lighting, printed pattern and motion vary independently."""
     rng = Random(seed)
-    jitter = Random(seed ^ 0x1582)
+    jitter = Random(seed ^ 0x1582 if capture_seed is None else capture_seed)
     backdrop = Random(1009 * session + int(view == "B"))
     cloth = backdrop.randint(145, 193)
     ink = rng.randint(12, 50)
@@ -68,6 +75,8 @@ def pictures(
     width = rng.randint(2, 4)
     phase = rng.random() * 2 * pi
     blur = rng.uniform(0.25, 0.8)
+    if capture_seed is not None:
+        phase = jitter.random() * 2 * pi
     images = []
     for n in range(9):
         f = base.copy()
@@ -148,7 +157,14 @@ def pictures(
         f = f.transform(
             SIZE,
             Image.Transform.AFFINE,
-            (1, 0, jitter.uniform(-0.75, 0.75), 0, 1, jitter.uniform(-0.75, 0.75)),
+            (
+                1,
+                0,
+                jitter.uniform(-vibration, vibration),
+                0,
+                1,
+                jitter.uniform(-vibration, vibration),
+            ),
             resample=Image.Resampling.BILINEAR,
             fillcolor=cloth,
         )

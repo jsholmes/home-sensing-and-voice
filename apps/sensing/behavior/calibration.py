@@ -94,6 +94,7 @@ class _Features:
     by_cue: dict[str, Vector]
     signature: Vector
     key: int
+    replay_bits: int
 
 
 def _normalize(values: Sequence[float], floor: float = 8.0) -> Vector:
@@ -102,7 +103,17 @@ def _normalize(values: Sequence[float], floor: float = 8.0) -> Vector:
     return tuple((x - mean) / scale for x in values)
 
 
-def _describe(patches: list[Image.Image]) -> tuple[Vector, Vector] | None:
+def _change_bits(grids: list[Vector]) -> int:
+    # Eight ordered transitions on the normalized 10x10 region. Encode a
+    # rise and a fall separately, ignoring changes below the noise floor.
+    bits = 0
+    for before, after in itertools.pairwise(grids):
+        for a, b in zip(before, after, strict=True):
+            bits = (bits << 2) | (1 if b - a > 0.05 else 2 if a - b > 0.05 else 0)
+    return bits
+
+
+def _describe(patches: list[Image.Image]) -> tuple[Vector, Vector, int] | None:
     # Per-frame normalized grids suppress gain and illumination changes.
     grids = []
     for patch in patches:
@@ -144,7 +155,7 @@ def _describe(patches: list[Image.Image]) -> tuple[Vector, Vector] | None:
         for k in range(1, 7)
     )
     changes = tuple(dist(a, b) / 10 for a, b in itertools.pairwise(grids))
-    return mean + edges, lags + changes
+    return mean + edges, lags + changes, _change_bits(grids)
 
 
 def _extract(
@@ -192,7 +203,7 @@ def _extract(
     for cue, box in layout.boxes.items():
         descriptor = descriptors[box]
         if descriptor:
-            spatial, temporal = descriptor
+            spatial, temporal, _ = descriptor
             # Retain a weak appearance check even on motion cues.
             features[cue] = (
                 temporal + tuple(0.035 * v for v in spatial)
@@ -210,8 +221,23 @@ def _extract(
             shifted = signature if dx == dy == 0 else _signature(averages, dx, dy)
             if any(dist(shifted, v) <= 0.075 * sqrt(len(v)) for v in known):
                 return None
-    key = hash(tuple(hash(f.tobytes()) for box in sorted(crops) for f in crops[box]))
-    return _Features(features, signature, key)
+    # A loop can restart at a different frame. Reject exact reuse even
+    # when its ordering changes. Only calibrated pixels contribute.
+    frame_keys = [
+        hash(tuple(hash(crops[box][i].tobytes()) for box in sorted(crops)))
+        for i in range(9)
+    ]
+    key = hash(tuple(sorted(frame_keys)))
+    # Each unique crop has a fixed slot, even when that cue is unusable.
+    # The leading bit preserves length. Keep this separate from the
+    # order-invariant signature used to reject training-set copies.
+    replay_bits = 1
+    for box in sorted(descriptors):
+        descriptor = descriptors[box]
+        replay_bits = (replay_bits << (8 * 100 * 2)) | (
+            descriptor[2] if descriptor else 0
+        )
+    return _Features(features, signature, key, replay_bits)
 
 
 def _average(parts: list[Image.Image]) -> Image.Image:
@@ -414,10 +440,7 @@ def predict(
     if f is None:
         return Evidence(**fields, status="poor")
     fields["burst_key"] = f.key
-    # Leading sentinel records length, even on mostly dark regions.
-    fields["replay_bits"] = (1 << len(f.signature)) | sum(
-        1 << i for i, v in enumerate(f.signature) if v > 0
-    )
+    fields["replay_bits"] = f.replay_bits
     fields["present"] = model._models["present"].predict(f.by_cue["present"])
     if fields["present"] is not True:
         return Evidence(**fields)

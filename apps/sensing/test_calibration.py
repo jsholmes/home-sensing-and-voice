@@ -43,6 +43,32 @@ def scene(**changes):
     return pictures(Arrangement(**changes), view="A", session=51, seed=9753)
 
 
+def fixed_pose(a, tick):
+    """Fixed textile placement, independent sensor variation, no files."""
+    encoder = av.CodecContext.create("libx264", "w")
+    encoder.width, encoder.height = layout("A").size
+    encoder.pix_fmt = "yuv420p"
+    encoder.time_base = Fraction(1, 10)
+    encoder.options = {"preset": "ultrafast", "tune": "zerolatency", "crf": "18"}
+    decoder = av.CodecContext.create("h264", "r")
+    rng = Random(329 + tick)
+    result = []
+    for i, frame in enumerate(
+        pictures(
+            a, view="A", session=51, seed=9753, capture_seed=500 + tick, vibration=0.5
+        )
+    ):
+        noise = Image.frombytes(
+            "L", frame.size, rng.randbytes(frame.width * frame.height)
+        )
+        v = av.VideoFrame.from_image(Image.blend(frame, noise.convert("RGB"), 0.025))
+        v.pts = i
+        for packet in encoder.encode(v):
+            result.extend(decoder.decode(packet))
+    result.extend(decoder.decode(None))
+    return result
+
+
 class CalibrationTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -159,6 +185,30 @@ class CalibrationTest(unittest.TestCase):
         distant = {True: [other], False: [x[:-1] + (0.5,)]}
         model = _Classifier({1: familiar, 2: familiar, 3: distant}, 1.0, [], 0.2)
         self.assertIsNone(model.predict(x))
+
+    def test_fresh_fixed_pose_windows_are_not_replays(self):
+        for active in (False, True):
+            with self.subTest(active=active):
+                pose = Arrangement(
+                    open=False, touching=active, pulsing=active, prop="ball"
+                )
+                events = [
+                    classify(self.model, fixed_pose(pose, i), at=i * 10)
+                    for i in range(24)
+                ]
+                rows = infer(events, as_of=239)["rows"]
+                self.assertFalse(any("frozen" in r["views"][0]["cues"] for r in rows))
+                self.assertGreaterEqual(sum(r["sleep"] == "asleep" for r in rows), 20)
+                self.assertGreaterEqual(
+                    sum(r["feed"] == ("active" if active else "none") for r in rows), 20
+                )
+
+    def test_rotating_the_same_frames_is_not_new_motion(self):
+        frames = scene(open=False, touching=True, pulsing=True, prop="ball")
+        events = [
+            classify(self.model, frames[n:] + frames[:n], at=n * 10) for n in range(6)
+        ]
+        self.assertFalse(infer(events, as_of=59)["intervals"])
 
     def test_moving_clock_does_not_refresh_replayed_regions(self):
         original = scene(open=False, touching=True, pulsing=True, prop="ball")

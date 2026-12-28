@@ -118,11 +118,12 @@ def _index(
                     seen.add(key)
                 bits = e.replay_bits
                 if bits is not None:
-                    # Tolerate small perturbations to a replayed image burst.
+                    # Compare only the active changes, so large quiet regions
+                    # cannot dominate through shared zero bits.
                     size = bits.bit_length()
                     if any(
                         old.bit_length() == size
-                        and (old ^ bits).bit_count() <= max(1, (size - 1) // 100)
+                        and (old ^ bits).bit_count() * 10 <= (old | bits).bit_count()
                         for old in recent[view]
                     ):
                         slots[t][view] = e.model_copy(update={"status": "frozen"})
