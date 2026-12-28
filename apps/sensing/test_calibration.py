@@ -4,15 +4,17 @@ import inspect
 import pickle
 import unittest
 from dataclasses import replace
+from fractions import Fraction
 from unittest.mock import patch
 
 import av
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw, ImageEnhance
 
 from apps.sensing.behavior.calibration import Layout, fit, predict
 from apps.sensing.behavior.engine import Stamp, infer
 from apps.sensing.behavior.learned_demo import (
     FIRST,
+    HOLDOUT,
     REFERENCES,
     SECOND,
     comparison,
@@ -82,6 +84,68 @@ class CalibrationTest(unittest.TestCase):
                 boxes=layout("A").boxes | {"breast_shape": layout("A").boxes["held"]},
             )
 
+    def test_reject_related_sessions_and_shifted_queries(self):
+        first = next(examples("A"))
+        frames = first.frames
+        for duplicate in (
+            [ImageChops.offset(f, 1, -1) for f in frames],
+            [ImageChops.offset(f, 2, 2) for f in frames],
+            frames[1:] + frames[:1],
+            [ImageEnhance.Brightness(f).enhance(0.8) for f in frames],
+        ):
+            with self.subTest():
+                self.assertEqual(classify(self.model, duplicate).status, "poor")
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    fit(
+                        layout("A"),
+                        [first, replace(first, frames=duplicate, session=7)],
+                        enabled=True,
+                    )
+
+    def test_separate_appearance_regions(self):
+        cfg = layout("A")
+        for other in ("present", "contact", "rhythm", "eye_open"):
+            with self.assertRaises(ValueError):
+                replace(cfg, boxes=cfg.boxes | {"bottle_shape": cfg.boxes[other]})
+
+    def test_av_timing_when_available(self):
+        burst = [av.VideoFrame.from_image(f) for f in scene()]
+        for i, f in enumerate(burst):
+            f.time_base = Fraction(1, 1000)
+            f.pts = 1000 + i * 100
+        self.assertTrue(classify(self.model, burst).present)
+        for invalid in (None, 1300, 1470):
+            burst[4].pts = invalid
+            self.assertEqual(classify(self.model, burst).status, "poor")
+
+    def test_local_freeze_and_overlay_replays_cannot_confirm_bouts(self):
+        frames = scene(open=False, touching=True, pulsing=True, prop="ball")
+        self.assertTrue(classify(self.model, frames).rhythm)
+        overlay = [frames[0].copy() for _ in frames]
+        for i, f in enumerate(overlay):
+            ImageDraw.Draw(f).rectangle((i * 16, 0, i * 16 + 15, 10), fill="black")
+        for frozen in (
+            overlay,
+            [
+                ImageEnhance.Brightness(frames[0]).enhance(0.9 + i * 0.01)
+                for i in range(9)
+            ],
+        ):
+            self.assertEqual(classify(self.model, frozen).status, "poor")
+        for location in ((0, 0), (37, 34)):
+            events = []
+            for t in range(0, 60, 10):
+                changed = [f.copy() for f in frames]
+                changed[0].putpixel(location, (t,) * 3)
+                events.append(classify(self.model, changed, at=t))
+            self.assertFalse(infer(events, as_of=59)["intervals"])
+        for cue in ("relative_motion", "rhythm"):
+            box = layout("A").boxes[cue]
+            partial = [f.copy() for f in frames]
+            for f in partial:
+                f.paste(frames[0].crop(box), box)
+            self.assertIsNone(getattr(classify(self.model, partial), cue))
+
     def test_training_copies_and_incompatible_input(self):
         training = next(examples("A")).frames
         copies = [frame.copy() for frame in training]
@@ -132,6 +196,10 @@ class CalibrationTest(unittest.TestCase):
         frames = scene(open=False, touching=True, pulsing=True, prop="ball")
         original = classify(self.model, frames)
         self.assertTrue(original.breast_shape)
+        for key in ("burst_key", "replay_bits"):
+            self.assertIsNotNone(getattr(original, key))
+            self.assertNotIn(key, repr(original))
+            self.assertNotIn(key, original.model_dump())
         boxes = layout("A").boxes
         for i, frame in enumerate(frames):
             modified = Image.new("RGB", frame.size, (18 + 24 * i,) * 3)
@@ -210,3 +278,27 @@ class CalibrationTest(unittest.TestCase):
             for f in frames:
                 f.paste(noisy[0].crop(box), box)
             self.assertIsNone(getattr(classify(self.model, frames), name))
+
+    def test_reserved_session_has_both_nap_contexts_and_abstention(self):
+        events = query(self.models, HOLDOUT, 139)
+        self.assertEqual(len(events), 128)
+        trial = comparison(events, REFERENCES[139])
+        metrics = trial["fused"]
+        self.assertEqual(metrics["sleep"]["matched"], 2)
+        self.assertEqual(metrics["sleep"]["missed_events"], 1)
+        self.assertGreater(metrics["sleep"]["extra_events"], 0)
+        self.assertGreater(metrics["feed"]["abstained"], 0)
+        self.assertEqual(metrics["feed"]["matched"], 3)
+        self.assertGreater(metrics["method_ticks"]["uncertain -> uncertain"], 0)
+        self.assertTrue(
+            any(
+                r["sleep"] == "asleep" and r["feed"] == "active"
+                for r in infer(events, as_of=639)["rows"]
+            )
+        )
+        for axis in ("sleep", "feed"):
+            self.assertEqual(trial["abstain"][axis]["wrong_or_unknown"], 64)
+            self.assertLess(
+                metrics[axis]["wrong_or_unknown"],
+                trial["always_negative"][axis]["wrong_or_unknown"],
+            )

@@ -4,7 +4,7 @@ One burst per view per tick. No association across unseen subjects or blind gaps
 Only in-process, closed-vocabulary observations enter this module.
 """
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable
 from typing import Literal, TypedDict
 
@@ -30,6 +30,7 @@ class Stamp(BaseModel):
 
 
 class Evidence(Stamp):
+    replay_bits: int | None = Field(default=None, exclude=True, repr=False, gt=0)
     burst_key: int | None = Field(default=None, exclude=True, repr=False)
     motion: float | None = Field(default=None, ge=0, le=1)
     relative_travel_px: float | None = Field(default=None, ge=0, le=15)
@@ -98,6 +99,7 @@ def _index(
             slot = slots[e.t]
             slot[e.view] = e if len(group) == 1 and e.view not in slot else None
     seen: set[tuple[str, int]] = set()
+    recent: dict[str, deque[int]] = defaultdict(lambda: deque(maxlen=6))
     high: dict[str, tuple[int, int]] = {}
     for t in sorted(slots):
         for view, record in slots[t].items():
@@ -114,6 +116,17 @@ def _index(
                     if key in seen:
                         slots[t][view] = e.model_copy(update={"status": "frozen"})
                     seen.add(key)
+                bits = e.replay_bits
+                if bits is not None:
+                    # Tolerate small perturbations to a replayed image burst.
+                    size = bits.bit_length()
+                    if any(
+                        old.bit_length() == size
+                        and (old ^ bits).bit_count() <= max(1, (size - 1) // 100)
+                        for old in recent[view]
+                    ):
+                        slots[t][view] = e.model_copy(update={"status": "frozen"})
+                    recent[view].append(bits)
     return slots
 
 

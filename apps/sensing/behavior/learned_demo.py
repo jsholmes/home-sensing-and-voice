@@ -130,13 +130,16 @@ def controls(model: Calibration) -> dict[str, int]:
     ]
     empty = [Image.new("L", model.layout.size, 128) for _ in TIMES]
     covers = [Image.new("L", model.layout.size, 128) for _ in TIMES]
+    overlay = [source[0].copy() for _ in TIMES]
     for i, f in enumerate(covers):
+        ImageDraw.Draw(overlay[i]).rectangle((i * 15, 0, i * 15 + 12, 10), fill=20)
         ImageDraw.Draw(f).rectangle((i * 15, 0, i * 15 + 12, 10), fill=20)
     counts = {}
     for name, frames in (
         ("unfamiliar_noise", noise),
         ("blank", empty),
         ("out_of_view", covers),
+        ("moving_overlay_on_freeze", overlay),
         ("frozen", [source[0]] * 9),
         ("alternating", [source[i % 2] for i in range(9)]),
     ):

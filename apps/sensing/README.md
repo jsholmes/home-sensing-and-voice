@@ -32,6 +32,8 @@ This example does not perform health or safety monitoring. The diary has no live
 
 Run `make demo-behavior` for the [standalone timeline and evidence inspector](../../docs/behavior.md). It uses invented mechanical motion. Its in-memory evidence API, local review and scoring are isolated from the joint demo, camera monitor, zones and shared contracts.
 
+Run `make demo-calibration` for the [learned cue trial](../../docs/calibration.md). The calibration API accepts already decoded bursts with explicit opt-in. No deployment is included.
+
 ## Camera commissioning
 
 Run `make demo-cameras` for the [synthetic monitor](../../docs/camera-bench.md). Run `make check-cameras` for a bounded recovery check. Both are independent of the diary and zone display.

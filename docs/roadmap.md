@@ -21,6 +21,8 @@ The [Voice PE commissioning helper](../apps/voice/README.md) covers server prepa
 
 **Behavioral replay.** [Test the private timeline](behavior.md) with `make demo-behavior` and the paired synthetic comparison with `make evaluate-behavior`. This tests logic for items 01 and 03. Keep the real perception and transfer validation gates open.
 
+**Local calibration.** [The textile trial](calibration.md) exercises learned image cues for item 03. Require independent review, consent, isolation and real validation before considering live inputs.
+
 **Camera bench.** The [offline monitor](camera-bench.md) covers the decoder and recovery portion of item 03. Run `make check-cameras` to verify the synthetic baseline. Optics, concurrent physical feeds and motion inference remain open.
 
 **Zone pilot.** [Rehearse the doorway trial](commissioning.md) with `make demo-zones`. Verify event coverage and source timestamps before private commissioning. Live adapters, timing calibration and held-out comparisons remain open.

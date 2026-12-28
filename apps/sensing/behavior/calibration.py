@@ -1,15 +1,17 @@
 """Opt-in, in-process learning from reviewed bursts. No media or model I/O."""
 
 import itertools
+import operator
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import reduce
 from math import dist, sqrt
 from statistics import fmean, median
 from types import MappingProxyType
 from typing import Literal, Never, TypeAlias
 
 import av
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageMath, ImageStat
 
 from .engine import Evidence, Stamp
 
@@ -72,11 +74,10 @@ class Layout:
             if key not in self.boxes:
                 continue
             x, y, r, b = self.boxes[key]
-            for context in ("held", "in_crib", "crossing"):
-                if context in self.boxes:
-                    l, t, u, v = self.boxes[context]
-                    if max(x, l) < min(r, u) and max(y, t) < min(b, v):
-                        raise ValueError("separate object and support regions")
+            for context in self.boxes.keys() - set(OBJECTS):
+                left, top, right, bottom = self.boxes[context]
+                if max(x, left) < min(r, right) and max(y, top) < min(b, bottom):
+                    raise ValueError("separate object and non-object regions")
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -121,6 +122,13 @@ def _describe(patches: list[Image.Image]) -> tuple[Vector, Vector] | None:
                 contrast,
             )
         )
+    # Require actual change within this region after gain normalization.
+    # A changing overlay elsewhere cannot establish freshness here.
+    if (
+        len(set(grids)) < 8
+        or median(dist(a, b) / 10 for a, b in itertools.pairwise(grids)) < 0.025
+    ):
+        return None
     mean = tuple(fmean(col) for col in zip(*grids, strict=True))
     edges = tuple(
         abs(mean[i] - mean[i + offset])
@@ -139,7 +147,10 @@ def _describe(patches: list[Image.Image]) -> tuple[Vector, Vector] | None:
 
 
 def _extract(
-    layout: Layout, frames: Sequence[Frame], frame_ms: tuple[int, ...]
+    layout: Layout,
+    frames: Sequence[Frame],
+    frame_ms: tuple[int, ...],
+    known: Sequence[Vector],
 ) -> _Features | None:
     if (
         type(frames) not in (list, tuple)
@@ -150,8 +161,7 @@ def _extract(
     ):
         return None
     crops: dict[Box, list[Image.Image]] = {box: [] for box in layout.boxes.values()}
-    hashes = []
-    previous = None
+    times = []
     for frame in frames:
         if (
             not isinstance(frame, (av.VideoFrame, Image.Image))
@@ -159,21 +169,22 @@ def _extract(
         ):
             return None
         if isinstance(frame, av.VideoFrame):
+            if frame.pts is not None:
+                if frame.time_base is None or frame.time_base <= 0:
+                    return None
+                times.append(frame.pts * frame.time_base * 1000)
             frame = frame.to_image()
         if frame.mode not in ("L", "RGB"):
             return None
         gray = frame.convert("L")
-        # Reject freezes, tiny flicker and short repeated loops before inference.
-        if (
-            previous is not None
-            and ImageStat.Stat(ImageChops.difference(gray, previous)).mean[0] < 0.25
-        ):
-            return None
-        previous = gray
-        hashes.append(hash(gray.tobytes()))
         for box, parts in crops.items():
             parts.append(gray.crop(box))
-    if len(set(hashes)) < 8:
+    if times and (
+        len(times) != len(frames)
+        or any(
+            abs(t - times[0] - ms) > 1 for t, ms in zip(times, frame_ms, strict=True)
+        )
+    ):
         return None
     descriptors = {box: _describe(parts) for box, parts in crops.items()}
     features = {}
@@ -189,18 +200,39 @@ def _extract(
             )
     if "present" not in features:
         return None
-    # Comparison is restricted to calibrated regions, never file or clock data.
-    signature = tuple(
-        value
-        for box in sorted(crops)
-        for i in (0, 4, 8)
-        for value in _normalize(tuple(crops[box][i].resize((8, 8)).tobytes()))
+    # Average before comparing so temporal rotation cannot bypass the
+    # session guard. Only normalized descriptors survive extraction.
+    averages = [_average(crops[box]) for box in sorted(crops)]
+    signature = _signature(averages, 0, 0)
+    if known:
+        for dx, dy in itertools.product(range(-2, 3), repeat=2):
+            shifted = signature if dx == dy == 0 else _signature(averages, dx, dy)
+            if any(dist(shifted, v) <= 0.075 * sqrt(len(v)) for v in known):
+                return None
+    key = hash(tuple(hash(f.tobytes()) for box in sorted(crops) for f in crops[box]))
+    return _Features(features, signature, key)
+
+
+def _average(parts: list[Image.Image]) -> Image.Image:
+    keys = "abcdefghi"
+    average: Image.Image = ImageMath.lambda_eval(
+        lambda m: reduce(operator.add, (m[k] for k in keys)) / 9,
+        **dict(zip(keys, parts, strict=True)),
+    ).convert("L")
+    return average
+
+
+def _signature(averages: list[Image.Image], dx: int, dy: int) -> Vector:
+    # Inset leaves room to align copies without reading outside the ROI.
+    return _normalize(
+        tuple(
+            value
+            for f in averages
+            for value in f.crop((2 + dx, 2 + dy, f.width - 2 + dx, f.height - 2 + dy))
+            .resize((8, 8))
+            .tobytes()
+        )
     )
-    return _Features(features, signature, hash(tuple(hashes)))
-
-
-def _near(a: Vector, b: Vector) -> bool:
-    return dist(a, b) <= 0.10 * sqrt(len(a))
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -298,8 +330,8 @@ def fit(
             or type(ex.cues.get("present")) is not bool
         ):
             raise ValueError("invalid or excessive reviewed examples")
-        f = _extract(cfg, ex.frames, ex.frame_ms)
-        if f is None or any(_near(f.signature, sig) for sig in signatures):
+        f = _extract(cfg, ex.frames, ex.frame_ms, signatures)
+        if f is None:
             raise ValueError("unusable or duplicate reviewed example")
         signatures.append(f.signature)
         sessions.add(ex.session)
@@ -311,7 +343,7 @@ def fit(
                     ambiguous[cue].append(f.by_cue[cue])
                 continue
             if cue not in f.by_cue:
-                raise ValueError("labeled region has insufficient contrast")
+                raise ValueError("unusable labeled region")
             classes = training[cue].setdefault(ex.session, {True: [], False: []})
             classes[value].append(f.by_cue[cue])
     models = {
@@ -344,10 +376,14 @@ def predict(
         or stamp.session in model._sessions
     ):
         return Evidence(**fields, status="poor")
-    f = _extract(model.layout, frames, frame_ms)
-    if f is None or any(_near(f.signature, sig) for sig in model._signatures):
+    f = _extract(model.layout, frames, frame_ms, model._signatures)
+    if f is None:
         return Evidence(**fields, status="poor")
     fields["burst_key"] = f.key
+    # Leading sentinel records length, even on mostly dark regions.
+    fields["replay_bits"] = (1 << len(f.signature)) | sum(
+        1 << i for i, v in enumerate(f.signature) if v > 0
+    )
     fields["present"] = model._models["present"].predict(f.by_cue["present"])
     if fields["present"] is not True:
         return Evidence(**fields)

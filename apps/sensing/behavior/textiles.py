@@ -34,7 +34,7 @@ def layout(view: View) -> Layout:
         "eye_open": (70, 15, 123, 54),
         "relative_motion": (15, 66, 62, 104),
         "rhythm": (66, 63, 113, 102),
-        "contact": (112, 60, 146, 104),
+        "contact": (112, 60, 141, 104),
         "held": (21, 107, 124, 141),
         "in_crib": (21, 107, 124, 141),
         "bottle_shape": (141, 52, 188, 109),
@@ -51,6 +51,7 @@ def pictures(
 ) -> list[Image.Image]:
     """Jitter, weave, lighting, printed pattern and motion vary independently."""
     rng = Random(seed)
+    jitter = Random(seed ^ 0x1582)
     backdrop = Random(1009 * session + int(view == "B"))
     cloth = backdrop.randint(145, 193)
     ink = rng.randint(12, 50)
@@ -142,6 +143,15 @@ def pictures(
                 fill=ink,
             )
         f = f.filter(ImageFilter.GaussianBlur(blur))
+        # Subpixel vibration independent of labels, including when all props
+        # are still. A repeated crop is never an example of low motion.
+        f = f.transform(
+            SIZE,
+            Image.Transform.AFFINE,
+            (1, 0, jitter.uniform(-0.75, 0.75), 0, 1, jitter.uniform(-0.75, 0.75)),
+            resample=Image.Resampling.BILINEAR,
+            fillcolor=cloth,
+        )
         if view == "B":
             f = ImageOps.mirror(f)
         if obscure:

@@ -10,7 +10,9 @@ Only one turn runs at once. References expire in memory after 40 seconds. Plain 
 
 The [camera bench](docs/camera-bench.md) runs one supervised video decoder per view. A loopback dashboard serves short-lived previews and bounded metadata. Synthetic mode is the default. Private RTSP requires separate opt-in. No frames or measurements enter the diary or voice.
 
-The [behavioral replay](docs/behavior.md) consumes short decoded bursts in memory. Only a mechanical simulator supplies semantic cues. Independent rules fuse two aligned views and build a static, synthetic-only review file. No shared service, v1 schema, voice client, camera bench, home automation or network input participates.
+The [behavioral replay](docs/behavior.md) consumes short decoded bursts in memory. The original demo derives semantic cues from a mechanical simulation. Independent rules fuse two aligned views and build a static, synthetic-only review file. No shared service, v1 schema, voice client, camera bench, home automation or network input participates.
+
+The [calibration experiment](docs/calibration.md) fits per-view classifiers in memory and feeds observations into that same private temporal engine. It takes reviewed examples separately from unlabeled queries. Its textile trial has no deployment path.
 
 The separate [zone display](apps/sensing/README.md#zone-evidence-pilot) checks source timestamps, camera health and event completeness. Its private example payload has no path into the diary, authorization or device control. The [doorway scorer](docs/commissioning.md) consumes synthetic transitions independently.
 
