@@ -1,0 +1,23 @@
+apps/sensing/test_calibration.py
+  s_222cae30b6bf8e::t_0c695beff72bb5 8,150-214
+apps/sensing/behavior/calibration.py
+  s_222cae30b6bf8e::t_2e942683183f12 37,244,250-256,269-284,295,312-319,323,385
+docs/calibration.md
+  s_222cae30b6bf8e::t_37b03d81b99040 51,55,63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ad80ddf1d0dcdfc4c588084c779c84a5618dc9a5",
+  "prompts": {},
+  "sessions": {
+    "s_222cae30b6bf8e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bea3-91e5-7c92-8251-ad0cc5549056",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
