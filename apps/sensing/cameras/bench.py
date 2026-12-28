@@ -6,15 +6,18 @@ import json
 import math
 import os
 import re
+import signal
 import stat
 import sys
 import time
 from collections import deque
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 from urllib.parse import urlsplit
 
 from . import VIEWS
+from .transport import AUTH_FAILED, REDIRECT_BLOCKED
 from .worker import HEADER, MAX_JPEG
 
 FRESH = 2.0
@@ -217,6 +220,15 @@ class View:
 
 
 class Bench:
+    STARTUP = 8.0  # one deadline from launch through the first preview
+    STABLE = 5.0  # online time that earns a fresh retry backoff
+    BLOCK = 2.5
+    RECOVERY = 10.0
+    HALT: ClassVar[dict[int, str]] = {
+        AUTH_FAILED: "auth_failed",
+        REDIRECT_BLOCKED: "redirect_blocked",
+    }
+
     def __init__(self, urls: dict[str, str] | None = None):
         self.urls = urls
         self.started = time.monotonic()
@@ -225,13 +237,15 @@ class Bench:
             k: View(k, self.started) for k in VIEWS if urls is None or k in urls
         }
         self.processes: dict[str, asyncio.subprocess.Process] = {}
+        self.killed: set[asyncio.subprocess.Process] = set()
+        self.sessions = dict.fromkeys(self.views, 0)
         self.blocked_until: dict[str, float] = {}
         self.tasks: dict[str, asyncio.Task[None]] = {}
+        self.stopping: asyncio.Task[None] | None = None
         self.events: deque[dict[str, object]] = deque(maxlen=100)
         self.test: dict[str, object] = {"status": "idle"}
         self.exercise: asyncio.Task[None] | None = None
         self.paused = False
-        self.busy = False
 
     def switch(self, v: View, state: str) -> None:
         now = time.monotonic()
@@ -240,50 +254,135 @@ class Bench:
                 {"at": round(now - self.started, 2), "id": v.key, "state": state}
             )
 
+    def fail(self, v: View, error: Exception) -> None:
+        """Clear the preview and keep a fixed reason. Never expose error text."""
+        if self.paused:
+            return
+        v.reason = (
+            "timeout"
+            if isinstance(error, TimeoutError)
+            else "worker_exit"
+            if isinstance(error, EOFError)
+            else "invalid_frame"
+            if isinstance(error, ValueError)
+            else "worker_error"
+        )
+        self.switch(v, "offline")
+
     def start(self) -> None:
+        if self.tasks:  # already running, or still stopping
+            return
         self.paused = False
         for v in self.views.values():
+            v.reason = None
             self.switch(v, "connecting")
             self.tasks[v.key] = asyncio.create_task(self.supervise(v))
 
     async def stop(self) -> None:
-        self.paused = True
-        if self.exercise and not self.exercise.done():
-            self.exercise.cancel()
-            await asyncio.gather(self.exercise, return_exceptions=True)
-            self.test = {"status": "cancelled"}
-        for task in self.tasks.values():
-            task.cancel()
-        await asyncio.gather(*self.tasks.values(), return_exceptions=True)
+        """Hide every preview before the first await, then finish despite cancellation."""
+        if self.stopping is None or self.stopping.done():
+            self.paused = True
+            pending = list(self.tasks.values())
+            if self.exercise and not self.exercise.done():
+                self.test = {"status": "cancelled"}
+                pending.append(self.exercise)
+            for v in self.views.values():
+                v.reason = None
+                self.switch(v, "paused")
+            for process in self.processes.values():
+                self.kill(process)
+            for task in pending:
+                task.cancel()
+            self.stopping = asyncio.create_task(self.drain(pending))
+        await self.settle(self.stopping)
+
+    async def drain(self, pending: list[asyncio.Task[None]]) -> None:
+        await asyncio.gather(*pending, return_exceptions=True)
         self.tasks.clear()
         self.blocked_until.clear()
-        for v in self.views.values():
-            self.switch(v, "paused")
 
-    async def read_worker(self, v: View) -> None:
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "apps.sensing.cameras.worker",
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-            env={
-                k: os.environ[k]
-                for k in ("PATH", "LANG", "SYSTEMROOT")
-                if k in os.environ
-            },
+    @staticmethod
+    async def settle[T](task: asyncio.Task[T]) -> T:
+        """Wait for owned cleanup to end, then deliver any cancellation."""
+        cancelled = False
+        while not task.done():
+            try:
+                await asyncio.wait({task})
+            except asyncio.CancelledError:
+                cancelled = True
+        if cancelled:
+            raise asyncio.CancelledError
+        return task.result()
+
+    def kill(self, process: asyncio.subprocess.Process) -> None:
+        # Process.kill() polls waitpid and can steal the status from asyncio's
+        # child watcher, which loses the exit code. Signal at most once instead.
+        if process.returncode is None and process not in self.killed:
+            self.killed.add(process)
+            try:
+                os.kill(process.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    async def reap(
+        self, key: str, process: asyncio.subprocess.Process, grace: float = 0
+    ) -> int | None:
+        """Collect a worker. A grace period lets one that is exiting report why."""
+
+        async def finish() -> None:
+            output = asyncio.create_task(process.communicate())
+            if grace:
+                await asyncio.wait({output}, timeout=grace)
+            if not output.done():
+                self.kill(process)
+            await output
+
+        try:
+            await self.settle(asyncio.create_task(finish()))
+        finally:
+            self.processes.pop(key, None)
+            self.killed.discard(process)
+        return process.returncode
+
+    async def spawn(self, key: str) -> asyncio.subprocess.Process:
+        # Cancelling asyncio's own launch would orphan or double-reap the child.
+        launch = asyncio.create_task(
+            asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "apps.sensing.cameras.worker",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                env={
+                    k: os.environ[k]
+                    for k in ("PATH", "LANG", "SYSTEMROOT")
+                    if k in os.environ
+                },
+            )
         )
-        self.processes[v.key] = process
+        try:
+            process = await self.settle(launch)
+        except asyncio.CancelledError:
+            if not launch.cancelled() and launch.exception() is None:
+                await self.reap(key, launch.result())
+            raise
+        self.processes[key] = process
+        return process
+
+    async def read_worker(self, v: View) -> bool:
+        """Run one worker until it fails. Return whether it had been stable."""
+        process = await self.spawn(v.key)
+        online: float | None = None
+        last: float | None = None
         try:
             assert process.stdin and process.stdout
-            url = self.urls[v.key] if self.urls is not None else None
-            process.stdin.write(json.dumps([v.key, url]).encode() + b"\n")
-            await process.stdin.drain()
-            process.stdin.close()
-            timeout = 8.0
-            while True:
-                async with asyncio.timeout(timeout):
+            async with asyncio.timeout(self.STARTUP) as deadline:
+                url = self.urls[v.key] if self.urls is not None else None
+                process.stdin.write(json.dumps([v.key, url]).encode() + b"\n")
+                await process.stdin.drain()
+                process.stdin.close()
+                while True:
                     raw = await process.stdout.readexactly(HEADER.size)
                     n, w, h, count, packet_bytes, ms, ready, pts = HEADER.unpack(raw)
                     if (
@@ -295,101 +394,113 @@ class Bench:
                     ):
                         raise ValueError
                     data = await process.stdout.readexactly(n)
-                now = time.monotonic()
-                if now - ready >= FRESH or (v.state != "online" and count and not data):
-                    raise ValueError
-                if v.last is not None and v.state == "online" and now - v.last >= FRESH:
-                    raise TimeoutError
-                if data:
-                    v.preview_ms = round((now - ready) * 1000, 2)
-                v.accept(now, w, h, ms, data, count, packet_bytes, pts)
-                if not count:
-                    continue
-                self.switch(v, "online")
-                timeout = FRESH
-        finally:
-            self.processes.pop(v.key, None)
-            if process.returncode is None:
-                try:
-                    process.kill()
-                except ProcessLookupError:
-                    pass
-            await process.communicate()
+                    now = time.monotonic()
+                    if not 0 <= now - ready < FRESH or (
+                        v.state != "online" and count and not data
+                    ):
+                        raise ValueError
+                    if last is not None and now - last >= FRESH:
+                        raise TimeoutError
+                    if data:
+                        v.preview_ms = round((now - ready) * 1000, 2)
+                    v.accept(now, w, h, ms, data, count, packet_bytes, pts)
+                    if not count:
+                        continue
+                    v.reason = None
+                    self.switch(v, "online")
+                    if online is None:
+                        online = now
+                        self.sessions[v.key] += 1
+                    last = now
+                    deadline.reschedule(asyncio.get_running_loop().time() + FRESH)
+        except Exception as error:  # noqa: BLE001 - always reap and redact worker errors
+            self.fail(v, error)
+            grace = 1.0 if isinstance(error, EOFError) else 0
+            code = await self.reap(v.key, process, grace)
+            if code in self.HALT:
+                v.reason = self.HALT[code]
+        except asyncio.CancelledError:
+            await self.reap(v.key, process)
+            raise
+        return online is not None and time.monotonic() - online >= self.STABLE
 
     async def supervise(self, v: View) -> None:
         backoff = 0.5
         while True:
+            stable = False
             try:
-                if time.monotonic() < self.blocked_until.get(v.key, 0):
-                    raise OSError
-                await self.read_worker(v)
-            except (OSError, ValueError, EOFError):
-                if v.state == "online":
-                    backoff = 0.5
-                self.switch(v, "offline")
+                stable = await self.read_worker(v)
+            except Exception as error:  # noqa: BLE001 - keep supervising after failed launches
+                self.fail(v, error)
+            if v.reason in self.HALT.values():
+                return  # retrying cannot help until someone pauses and resumes
+            if stable:
+                backoff = 0.5
+            if self.blocked_until.get(v.key, 0) > time.monotonic():
+                backoff = 0.5
+                while (wait := self.blocked_until.get(v.key, 0) - time.monotonic()) > 0:
+                    await asyncio.sleep(wait)
+            else:
                 await asyncio.sleep(backoff)
-                v.retries += 1
                 backoff = min(backoff * 2, 8)
+            v.retries += 1
 
     async def recover(self, keys: list[str]) -> None:
-        # Stop the synthetic sources, then require newly decoded frames.
-        before = {k: self.views[k].outages for k in keys}
+        # Stop the synthetic sources, then require previews from new workers.
+        test = self.test
+        before = {k: self.sessions[k] for k in keys}
         for k in keys:
-            self.blocked_until[k] = time.monotonic() + 2.5
-            worker = self.processes.get(k)
-            if worker and worker.returncode is None:
-                try:
-                    worker.kill()
-                except ProcessLookupError:
-                    pass
+            self.blocked_until[k] = time.monotonic() + self.BLOCK
+            if worker := self.processes.get(k):
+                self.kill(worker)
+        passed = False
         try:
-            async with asyncio.timeout(10):
+            async with asyncio.timeout(self.RECOVERY):
                 while not all(
-                    self.views[k].state == "online"
-                    and self.views[k].outages > before[k]
+                    self.sessions[k] > before[k]
+                    and self.views[k].state == "online"
+                    and self.views[k].image
                     for k in keys
                 ):
                     await asyncio.sleep(0.05)
-            self.test["status"] = "passed"
+            passed = True
         except TimeoutError:
-            self.test["status"] = "failed"
+            pass
+        finally:
+            test["status"] = "passed" if passed else "failed"
 
     async def control(self, action: str) -> bool:
-        if self.busy:
-            return False
-        self.busy = True
-        try:
-            if action == "pause" and not self.paused:
-                await self.stop()
-            elif action == "resume" and self.paused:
-                self.start()
-            elif (
-                self.urls is None
-                and self.test["status"] != "running"
-                and not self.paused
-                and action in {"all", "e331", "c120", "c246d"}
-            ):
-                keys = {"all": list(VIEWS), "c246d": ["wide", "tele"]}.get(
-                    action, [action]
-                )
-                if any(self.views[k].state != "online" for k in keys):
-                    return False
-                self.test = {
-                    "status": "running",
-                    "views": keys,
-                    "at": round(time.monotonic() - self.started, 2),
-                }
-                self.exercise = asyncio.create_task(self.recover(keys))
-            else:
-                return False
+        if action == "pause":
+            await self.stop()
             return True
-        finally:
-            self.busy = False
+        if action == "resume":
+            if not self.paused or self.tasks:
+                return False
+            self.start()
+            return True
+        keys = {"all": list(self.views), "c246d": ["wide", "tele"]}.get(
+            action, [action]
+        )
+        if (
+            self.urls is not None
+            or self.paused
+            or self.test["status"] == "running"
+            or any(k not in self.views or self.views[k].state != "online" for k in keys)
+        ):
+            return False
+        self.test = {
+            "status": "running",
+            "views": keys,
+            "at": round(time.monotonic() - self.started, 2),
+        }
+        self.exercise = asyncio.create_task(self.recover(keys))
+        return True
 
     def snapshot(self) -> dict[str, object]:
         now = time.monotonic()
         for v in self.views.values():
             if v.state == "online" and v.last is not None and now - v.last >= FRESH:
+                v.reason = "timeout"
                 self.switch(v, "offline")
         views = [v.snapshot(now) for v in self.views.values()]
         for view in views:
