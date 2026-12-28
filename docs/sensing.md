@@ -4,6 +4,8 @@
 
 Routine use should require **zero manual start/stop entries**. Make optional corrections easy. This is a behavioral diary. It cannot establish sleep stages, airway status or safety. Never use it to make decisions about breathing, apnea, SIDS or supervision.
 
+The [behavioral replay](behavior.md) adds an independent pixel and interval experiment with apparent feeding activity and method separate from support. It uses synthetic mechanical shapes. The legacy fixture below remains separate.
+
 **First replay fixture** — synthetic local times
 
 | Time | Observation | Expected interpretation |
@@ -22,7 +24,7 @@ Add counterexamples with a clearly awake interval during transfer, an empty bass
 **Inference plan**
 
 1. Start with a fixed bassinet region, empty-scene reference, foreground motion and optical flow. Disable auto-tracking during calibration. Use a visibility score for the eyes. A hidden face is missing evidence.
-2. Estimate physical context independently — bassinet, held, carried, feeding, transfer or out of view. Estimate behavior — awake, drowsy, likely asleep, asleep, stirring or unknown. Keep a separate sensor-health state.
+2. Estimate physical context independently — bassinet, held, carried, transfer or out of view. Estimate apparent feeding separately. Estimate behavior — awake, drowsy, likely asleep, asleep, stirring or unknown. Keep a separate sensor-health state.
 3. During rocking, track the caregiver's torso and subtract its estimated movement from visible infant landmarks. Compare relative motion with raw flow. Treat head movement, parallax, swaddling and occlusion as error sources.
 4. Start with interpretable rules and hysteresis. Compare with a duration-aware probabilistic model using short observation windows and a provisional 1–2 minute confirmation period. Backdate transitions to supported bounds. Track the delay between the event and its confirmation.
 5. Only then test heavier models. Candidates include YOLO or RT-DETR for detection, SAM 2 for segmentation, RAFT for flow, YAMNet or BEATs for audio and a temporal video model if enough labels exist. Check infant performance and licensing. Keep generative models out of authoritative timestamps and device control decisions.

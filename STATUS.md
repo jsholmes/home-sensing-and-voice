@@ -21,6 +21,7 @@ The [commissioning helper](apps/voice/README.md) prepares a separate local speec
 
 | Reproduce after setup | What it tests | What is still absent |
 |---|---|---|
+| `make demo-behavior` and `make evaluate-behavior` | [Private synthetic timeline](docs/behavior.md), simultaneous estimates, coverage and interval errors | Recognition of infants, actual sleep or feeding from camera images and consented validation |
 | `make demo-cameras` and `make check-cameras` | [Four generated previews](docs/camera-bench.md), decoder timings and recovery | Physical camera compatibility, lens skew and capture latency |
 | `make demo-voice` | A synthetic round trip through the [bridge](apps/voice/REALTIME.md) | Physical playback and confirmation of the local error cue |
 | `make demo-sensing` | [A private diary query](apps/sensing/README.md), uncertain transfer, explicit outage and independent facts | Live sensors, real authentication and a persistent diary |
