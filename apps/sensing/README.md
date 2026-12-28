@@ -28,6 +28,10 @@ Voice uses a 200 ms total deadline, reads at most 8 KiB of response body, checks
 
 This example does not perform health or safety monitoring. The diary has no live inputs, stored history, correction API or device control. The [design](../../docs/architecture.md) covers future deployment requirements. Stop the demo or revert this change to roll back. The normal speech bridge never imports the diary.
 
+## Camera commissioning
+
+Run `make demo-cameras` for the [synthetic monitor](../../docs/camera-bench.md). Run `make check-cameras` for a bounded recovery check. Both are independent of the diary and zone display.
+
 ## Zone evidence pilot
 
 Run `make demo-zones` for the synthetic doorway comparison and `make test` for

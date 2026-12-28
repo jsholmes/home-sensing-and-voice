@@ -5,6 +5,8 @@ occlusion? Start with the [commissioning sequence](commissioning.md) and a
 moving target. Sleep and wake comparisons require separate approval and
 reviewed labels. All physical results remain to be measured.
 
+First run the [synthetic camera bench](camera-bench.md) and inspect its report. Its timings describe local processing. Keep all physical checks below open until measured.
+
 ## Candidates
 
 Use one of each camera. These are advertised limits. Measure each local feed
