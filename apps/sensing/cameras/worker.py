@@ -11,10 +11,11 @@ import av
 from PIL import Image
 
 from .targets import animate, target
+from .transport import AUTH_FAILED, pinned_stream
 
 HEADER = struct.Struct(
-    "!IIIdd"
-)  # length, width, height, decode ms, packet ready (monotonic)
+    "!IIIIIddd"
+)  # JPEG length, width, height, frame count, packet bytes, decode ms, ready, PTS
 MAX_JPEG = 1_500_000
 
 
@@ -24,7 +25,10 @@ def jpeg(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def frames(key: str, url: str | None) -> Iterator[tuple[av.VideoFrame, float, float]]:
+def batches(
+    key: str, url: str | None
+) -> Iterator[tuple[list[av.VideoFrame], int, float, float]]:
+    """One sample per decode call, including buffered packets with no output."""
     if url is None:
         base = target(key)
         decoder = av.CodecContext.create("mjpeg", "r")
@@ -33,30 +37,36 @@ def frames(key: str, url: str | None) -> Iterator[tuple[av.VideoFrame, float, fl
             packet = av.Packet(jpeg(animate(base, time.monotonic())))
             start = time.monotonic()
             decoded = decoder.decode(packet)
-            yield decoded[0], (time.monotonic() - start) * 1000, start
+            yield decoded, packet.size, (time.monotonic() - start) * 1000, start
             time.sleep(max(0, deadline - time.monotonic()))
     else:
         options = {
             "rtsp_transport": "tcp",
             "allowed_media_types": "video",
             "protocol_whitelist": "rtsp,tcp",
+            "codec_whitelist": "h264",
         }
-        with av.open(url, format="rtsp", options=options, timeout=(5, 3)) as source:
+        with av.open(
+            pinned_stream(url), format="rtsp", options=options, timeout=(5, 3)
+        ) as source:
             for pkt in source.demux(source.streams.video[0]):
+                if not pkt.size:  # Skip the flush sentinel at end of stream.
+                    break
                 start = time.monotonic()
                 result = pkt.decode()
                 elapsed = (time.monotonic() - start) * 1000
-                for frame in result:
-                    yield frame, elapsed, start
+                yield result, pkt.size, elapsed, start
 
 
 def main() -> None:
     av.logging.set_level(av.logging.PANIC)
     key, url = json.loads(sys.stdin.buffer.readline())
     last = -1.0
-    for frame, ms, ready in frames(key, url):
+    for decoded, size, ms, ready in batches(key, url):
+        frame = decoded[-1] if decoded else None
+        pts = frame.time if frame is not None else None
         data = b""
-        if time.monotonic() - last >= 0.15:
+        if frame is not None and time.monotonic() - last >= 0.15:
             width = min(frame.width, 960)
             height = max(1, round(frame.height * width / frame.width))
             if height > 1200:
@@ -68,10 +78,26 @@ def main() -> None:
                 raise ValueError("preview too large")
             last = time.monotonic()
         sys.stdout.buffer.write(
-            HEADER.pack(len(data), frame.width, frame.height, ms, ready) + data
+            HEADER.pack(
+                len(data),
+                frame.width if frame else 0,
+                frame.height if frame else 0,
+                len(decoded),
+                size,
+                ms,
+                ready,
+                pts if pts is not None else float("nan"),
+            )
+            + data
         )
         sys.stdout.buffer.flush()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (av.error.HTTPUnauthorizedError, av.error.HTTPForbiddenError):
+        sys.exit(AUTH_FAILED)
+    except Exception:  # noqa: BLE001
+        # Do not let FFmpeg exceptions containing input URLs escape.
+        sys.exit(1)

@@ -5,7 +5,9 @@ import asyncio
 import hmac
 import json
 import secrets
-import sys
+import signal
+import tempfile
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -89,11 +91,18 @@ async def serve(bench: Bench, port: int = 0) -> AsyncIterator[tuple[int, str]]:
                     and (view := bench.views.get(path[7:]))
                 ):
                     if (
-                        view.image
-                        and view.last is not None
-                        and asyncio.get_running_loop().time() - view.last < FRESH
+                        not bench.paused
+                        and view.state == "online"
+                        and view.image
+                        and view.image_at is not None
+                        and (age := time.monotonic() - view.image_at) < FRESH
                     ):
-                        reply(200, view.image, "image/jpeg")
+                        reply(
+                            200,
+                            view.image,
+                            "image/jpeg",
+                            f"X-Preview-Age-Ms: {round(age * 1000)}\r\n",
+                        )
                     else:
                         reply(204)
                 elif method == "POST" and path.startswith("/control/"):
@@ -116,8 +125,33 @@ async def serve(bench: Bench, port: int = 0) -> AsyncIterator[tuple[int, str]]:
             await bench.stop()
 
 
+async def check(bench: Bench) -> None:
+    async with asyncio.timeout(35):
+        while not all(v.image for v in bench.views.values()):
+            await asyncio.sleep(0.05)
+        for action in ("c246d", "all"):
+            if not await bench.control(action) or not bench.exercise:
+                raise SystemExit("Synthetic inputs unavailable")
+            await bench.exercise
+            if bench.test["status"] != "passed":
+                raise SystemExit("Synthetic recovery failed")
+        await asyncio.sleep(1)
+        report = bench.snapshot()
+        for key, v in bench.views.items():
+            expected = 2 if key in {"wide", "tele"} else 1
+            if (
+                v.state != "online"
+                or not v.image
+                or v.outages != expected
+                or v.reconnects != expected
+                or v.snapshot(time.monotonic())["fps"] is None
+            ):
+                raise SystemExit("Incomplete synthetic recovery")
+        print(json.dumps(report, indent=2))
+
+
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--live", type=Path, metavar="PRIVATE_JSON")
     parser.add_argument("--allow-live-video", action="store_true")
@@ -135,35 +169,42 @@ async def main() -> None:
         parser.error(
             "Invalid private configuration. Check file location, permissions, view IDs and local RTSP endpoints."
         )
+    stopped = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stopped.set)
     async with serve(bench, 0 if args.check else args.port) as (port, token):
         if args.check:
-            async with asyncio.timeout(25):
-                while not all(v.state == "online" for v in bench.views.values()):
-                    await asyncio.sleep(0.1)
-                if not await bench.control("all"):
-                    raise RuntimeError("not ready")
-                assert bench.exercise
-                await bench.exercise
-                await asyncio.sleep(1)
-                print(json.dumps(bench.snapshot(), indent=2))
-                if bench.test["status"] != "passed" or any(
-                    v.state != "online" for v in bench.views.values()
-                ):
-                    sys.exit(1)
+            await check(bench)
             return
         link = f"http://127.0.0.1:{port}/"
         if args.live:
-            link += "#" + token
-        print(
-            "Private live video" if args.live else "Synthetic inputs only",
-            link,
-            flush=True,
-        )
-        await asyncio.Event().wait()
+            # A bearer link must never enter stdout, logs or the command line.
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                dir=args.live.resolve().parent,
+                prefix=".camera-session-",
+                suffix=".txt",
+            ) as access:
+                access.write(link + "#" + token + "\n")
+                access.flush()
+                print(
+                    "Private link beside configuration in",
+                    Path(access.name).name,
+                    flush=True,
+                )
+                await stopped.wait()
+        else:
+            print("Synthetic inputs only", link, flush=True)
+            await stopped.wait()
 
 
 if __name__ == "__main__":
     try:
         asyncio.run(main())
+    except TimeoutError:
+        raise SystemExit("Camera check timed out") from None
+    except OSError:
+        raise SystemExit(
+            "Cannot start camera bench. Check local port and file permissions."
+        ) from None
     except KeyboardInterrupt:
         pass

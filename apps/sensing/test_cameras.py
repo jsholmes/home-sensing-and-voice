@@ -60,13 +60,35 @@ class CameraTest(unittest.TestCase):
         v.switch("offline", 13)
         self.assertFalse(v.image)
         self.assertIsNone(v.snapshot(15)["fps"])
-        self.assertEqual(v.snapshot(15)["outage_s"], 2)
+        self.assertEqual(v.snapshot(15)["outage_s"], 3)
         v.switch("online", 17)
-        self.assertEqual(v.snapshot(17)["recovery_ms"], 4000)
+        self.assertEqual(v.snapshot(17)["recovery_ms"], 5000)
         for i in range(300):
             v.switch("paused", 18 + i)
             v.switch("connecting", 18 + i)
         self.assertLessEqual(len(v.history), 256)
+
+    def test_buffering_and_source_timing(self) -> None:
+        view = View("e331", 0)
+        view.switch("offline", 1)
+        self.assertEqual(view.outages, 0)
+        view.accept(2, 0, 0, 99, b"", 0, 500)
+        self.assertIsNone(view.last)
+        view.accept(2.5, 320, 240, 1, b"new", 2, 500, 0)
+        view.switch("online", 2.5)
+        view.accept(3, 320, 240, 2, b"", 1, 500, 0.5)
+        self.assertEqual(view.pts_status, "advancing")
+        sample = view.snapshot(3)
+        self.assertEqual(sample["decode_calls"], 3)
+        self.assertEqual(sample["decode_p95_ms"], 99)
+        self.assertEqual(sample["frames"], 3)
+        self.assertEqual(sample["video_kbps"], 8)
+        self.assertEqual(sample["reconnects"], 0)
+        for now, pts in [(3.1, 0.5), (4, 0.25), (7, 0.7)]:
+            view.accept(now, 320, 240, 3, b"", pts=pts)
+            self.assertEqual(view.pts_status, "discontinuity")
+        view.switch("paused", 8)
+        self.assertEqual(view.pts_status, "unknown")
 
     def test_stale_frame_cleared(self) -> None:
         b = Bench()
@@ -153,9 +175,20 @@ class CameraHTTPTest(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.05)
         self.assertFalse(b.processes)
 
+    async def test_preview_expires_independently(self) -> None:
+        b = Bench()
+        with patch.object(b, "start"):
+            async with serve(b) as (port, _):
+                v = b.views["wide"]
+                v.accept(b.started - 3, 320, 240, 1, b"stale")
+                b.switch(v, "online")
+                v.accept(b.started, 320, 240, 1, b"")
+                self.assertEqual((await request(port, "/frame/wide"))[0], 204)
+
     async def test_rtsp_loopback(self) -> None:
         units = nals()
         plays = 0
+        setups: list[bytes] = []
 
         async def camera(
             reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -176,8 +209,10 @@ class CameraHTTPTest(unittest.IsolatedAsyncioTestCase):
                             "m=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\n"
                             "a=fmtp:96 packetization-mode=1\r\na=control:trackID=0\r\n"
                         )
+                        body += "m=audio 0 RTP/AVP 0\r\na=control:trackID=1\r\n"
                         response += f"Content-Type: application/sdp\r\nContent-Length: {len(body)}\r\n"
                     if method == b"SETUP":
+                        setups.append(header.split()[1].split(b"/")[-1])
                         response += "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n"
                     if method in (b"SETUP", b"PLAY"):
                         response += "Session: abc123\r\n"
@@ -224,6 +259,15 @@ class CameraHTTPTest(unittest.IsolatedAsyncioTestCase):
             while v.recovery is None:
                 await asyncio.sleep(0.05)
             self.assertGreaterEqual(plays, 2)
+            self.assertEqual(set(setups), {b"trackID=0"})
             report = (await request(port, "/report", token))[1]
-            for private in [b"rtsp:", b"private", b"127.0.0.1", token.encode()]:
+            for private in [
+                b"rtsp:",
+                b"private",
+                b"127.0.0.1",
+                b"sample",
+                b"jpeg",
+                b"base64",
+                token.encode(),
+            ]:
                 self.assertNotIn(private, report)

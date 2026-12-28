@@ -48,7 +48,14 @@ def configuration(path: Path) -> dict[str, str]:
     data = json.loads(path.read_bytes(), object_pairs_hook=unique)
     if not isinstance(data, dict) or not data or not data.keys() <= VIEWS.keys():
         raise ValueError("invalid views")
-    for url in data.values():
+    paths = {
+        "e331": {"/Preview_01_main", "/Preview_01_sub"},
+        "c120": {"/stream1", "/stream2"},
+        "wide": {"/stream1", "/stream2"},
+        "tele": {"/stream6", "/stream7"},
+    }
+    devices: dict[str, tuple[str, int]] = {}
+    for key, url in data.items():
         if (
             not isinstance(url, str)
             or not re.fullmatch(r"rtsp://[!-~]+", url)
@@ -61,11 +68,16 @@ def configuration(path: Path) -> dict[str, str]:
             not any(address in network for network in NETWORKS)
             or parts.netloc.count("@") > 1
             or parts.port == 0
-            or not parts.path
+            or "?" in url
+            or parts.path not in paths[key]
         ):
             raise ValueError("invalid endpoint")
-    if len(set(data.values())) != len(data):
-        raise ValueError("duplicate URL")
+        endpoint = (str(address), parts.port or 554)
+        device = VIEWS[key][0]
+        if devices.setdefault(device, endpoint) != endpoint:
+            raise ValueError("mismatched lens hosts")
+    if len(set(devices.values())) != len(devices):
+        raise ValueError("duplicate device")
     return data
 
 
@@ -78,6 +90,14 @@ class View:
         self.image = b""
         self.last: float | None = None
         self.preview_ms: float | None = None
+        self.image_at: float | None = None
+        self.reason: str | None = None
+        self.gap: float | None = None
+        self.reconnects = 0
+        self.pts: float | None = None
+        self.pts_status = "unknown"
+        self.pts_origin: float | None = None
+        self.transitions = 0
         self.frames = 0
         self.size = (0, 0)
         self.retries = 0
@@ -85,51 +105,94 @@ class View:
         self.downtime = 0.0
         self.recovery: float | None = None
         self.first: float | None = None
-        self.samples: deque[tuple[float, float]] = deque(maxlen=600)
+        self.samples: deque[tuple[float, float, int, int]] = deque(maxlen=600)
         self.history: deque[tuple[float, str]] = deque([(now, self.state)], maxlen=256)
 
     def switch(self, state: str, now: float) -> bool:
         if self.state == state:
             return False
-        if self.state == "offline":
-            self.downtime += now - self.since
+        if self.gap is not None:
+            self.downtime += now - self.gap
             if state == "online":
-                self.recovery = now - self.since
-        if state == "offline":
+                self.recovery = now - self.gap
+                self.reconnects += 1
+            self.gap = None
+        if state == "offline" and self.state == "online":
             self.outages += 1
+            self.gap = self.last
         if state != "online":
             self.image = b""
+            self.image_at = None
             self.samples.clear()
-            self.preview_ms = None
+            self.preview_ms = self.pts = self.pts_origin = None
+            self.pts_status = "unknown"
+            self.size = (0, 0)
+        self.transitions += 1
         self.state = state
         self.since = now
         self.history.append((now, state))
         return True
 
     def accept(
-        self, now: float, width: int, height: int, decode: float, data: bytes
+        self,
+        now: float,
+        width: int,
+        height: int,
+        decode: float,
+        data: bytes,
+        count: int = 1,
+        packet_bytes: int = 0,
+        pts: float | None = None,
     ) -> None:
-        self.frames += 1
+        self.samples.append((now, decode, count, packet_bytes))
+        if not count:
+            return
+        self.frames += count
         self.last = now
-        self.samples.append((now, decode))
         if self.first is None:
             self.first = now - self.started
         self.size = (width, height)
         if data:
             self.image = data
+            self.image_at = now
+        # A relative presentation clock cannot establish capture time. Flag
+        # discontinuities until reconnect, including a growing playback lag.
+        if pts is None or not math.isfinite(pts):
+            self.pts_status = "unknown"
+            self.pts = self.pts_origin = None
+        elif self.pts_status != "discontinuity":
+            if self.pts_origin is None:
+                self.pts_origin = now - pts
+            elif (
+                self.pts is None
+                or pts <= self.pts
+                or now - pts - self.pts_origin >= FRESH
+            ):
+                self.pts_status = "discontinuity"
+            else:
+                self.pts_status = "advancing"
+            self.pts = pts
 
     def snapshot(self, now: float) -> dict[str, object]:
-        samples = [(t, d) for t, d in self.samples if now - t <= 5]
-        fps = decode = None
-        if samples:
-            costs = sorted(d for _, d in samples)
+        samples = [s for s in self.samples if now - s[0] <= 5]
+        fps = decode = bitrate = None
+        if samples and self.state == "online":
+            costs = sorted(s[1] for s in samples)
             decode = round(costs[math.ceil(len(costs) * 0.95) - 1], 2)
             span = samples[-1][0] - samples[0][0]
             if span >= 0.5:
-                fps = round((len(samples) - 1) / span, 1)
+                fps = round(sum(s[2] for s in samples[1:]) / span, 1)
+                bitrate = round(sum(s[3] for s in samples[1:]) * 8 / span / 1000, 1)
         name, role = VIEWS[self.key]
         return {
             "id": self.key,
+            "device": name,
+            "reason": self.reason,
+            "reconnects": self.reconnects,
+            "pts_status": self.pts_status,
+            "video_kbps": bitrate,
+            "decode_calls": len(samples),
+            "history_truncated": self.transitions + 1 > len(self.history),
             "name": name,
             "role": role,
             "state": self.state,
@@ -144,7 +207,7 @@ class View:
             "outages": self.outages,
             "retries": self.retries,
             "outage_s": round(
-                self.downtime + (now - self.since if self.state == "offline" else 0), 2
+                self.downtime + (now - self.gap if self.gap is not None else 0), 2
             ),
             "recovery_ms": None
             if self.recovery is None

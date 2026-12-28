@@ -19,3 +19,4 @@ jobs:
       - run: make replay-voice
       - run: make demo-sensing
       - run: make demo-zones
+      - run: make check-cameras
