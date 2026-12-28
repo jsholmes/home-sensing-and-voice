@@ -256,3 +256,28 @@ class MeasurementTests(unittest.TestCase):
                     frames, stamps[0], enabled=True, simulation=True, frame_ms=times
                 ).present
             )
+
+    def test_obscured_tools_do_not_identify_method_or_exclude_pacifier(self):
+        for kind, width in (("bottle", 30), ("breast", 25), ("pacifier", 18)):
+            for view in (0, 1):
+                original = burst(
+                    object_kind=kind, touching=True, rhythm=True, view=view
+                )
+                for visible in range(1, width):
+                    frames = []
+                    for image in original:
+                        f = ImageOps.mirror(image) if view else image.copy()
+                        mask = f.point(lambda v: 255 if v < 120 else 0)
+                        top = next(
+                            i for i in range(15, 80) if mask.getprojection()[1][i]
+                        )
+                        right = mask.crop((0, top, f.width, top + 1)).getbbox()[2]
+                        ImageDraw.Draw(f).rectangle(
+                            (right + visible, top, f.width - 1, top + 48),
+                            fill=f.getpixel((0, 0)),
+                        )
+                        frames.append(ImageOps.mirror(f) if view else f)
+                    result = inspect_shapes(frames, enabled=True)
+                    self.assertTrue(result["rhythm"])
+                    for key in ("pacifier", "bottle_shape", "breast_shape"):
+                        self.assertIsNone(result[key], (kind, visible, view, key))

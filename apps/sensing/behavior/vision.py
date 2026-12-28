@@ -165,23 +165,59 @@ def _contact(strip: Image.Image, left: int, right: int) -> str | None:
                 continue
             if gap or not tip or not (26 <= tip[1] <= 30 and 29 <= tip[3] <= 33):
                 return None
-            sides.append(side.crop(box))
+            # Normalize the contacting end to the left for both viewpoints.
+            body = side.crop(box)
+            sides.append(
+                body
+                if start == right
+                else body.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            )
     if not sides:
         return "none"
     if len(sides) != 1:
         return None
     obj = sides[0]
+    # At the rig's fixed scale require a complete body and distal contour.
+    # A connector alone is common to every tool. A cut edge can otherwise
+    # turn a long cylinder into a dense, roughly square silhouette.
     aspect = obj.width / obj.height
     density = obj.histogram()[255] / (obj.width * obj.height)
     middle = obj.height // 2
     sections = _runs(obj.crop((0, middle, obj.width, middle + 1)).getprojection()[0])
-    if len(sections) == 2 and density < 0.55:
-        return "pacifier"  # loop
-    if len(sections) == 1 and aspect > 1.7 and density > 0.65:
-        return "bottle"  # elongated solid body
-    if len(sections) == 1 and 0.9 < aspect < 1.4 and density > 0.6:
-        return "breast"  # rounded solid body
-    return "other"
+    distal = obj.crop((obj.width - 1, 0, obj.width, obj.height))
+    end_fill = distal.histogram()[255] / obj.height
+    if (
+        len(sections) == 2
+        and 15 <= obj.height <= 19
+        and 1 <= aspect < 1.2
+        and density < 0.55
+        and end_fill < 0.4
+    ):
+        return "pacifier"  # complete loop
+    if len(sections) != 1:
+        return None
+    if (
+        12 <= obj.height <= 15
+        and 2.0 < aspect < 2.6
+        and density > 0.65
+        and 0.5 < end_fill < 0.8
+    ):
+        return "bottle"  # elongated solid with rounded corners
+    if (
+        19 <= obj.height <= 23
+        and 1.1 < aspect < 1.35
+        and density > 0.6
+        and 0.2 < end_fill < 0.45
+    ):
+        return "breast"  # rounded body narrowing toward the far edge
+    if (
+        10 <= obj.height <= 12
+        and 1.2 < aspect < 1.4
+        and end_fill > 0.9
+        and density < 0.6
+    ):
+        return "other"  # intact wedge, unresolved method
+    return None
 
 
 def _sample(frame: Frame) -> _Sample | None:

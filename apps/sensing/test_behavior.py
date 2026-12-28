@@ -203,8 +203,67 @@ class ReplayTest(unittest.TestCase):
                 infer([sample(0, status=status)], as_of=0)["rows"][0]["health"],
                 "degraded",
             )
-        events = [sample(i, contact=i > 0, uncertainty_ms=200) for i in range(3)]
+        events = [sample(i, contact=i < 2, uncertainty_ms=200) for i in range(4)]
         feed = next(
-            e for e in infer(events, as_of=20)["intervals"] if e["axis"] == "feed"
+            e for e in infer(events, as_of=30)["intervals"] if e["axis"] == "feed"
         )
-        self.assertEqual(feed["onset"], [0, 11])
+        self.assertEqual(feed["offset"], [9, 21])
+        self.assertEqual(feed["onset"], [None, 1])
+
+    def test_confirmation_uses_receipt_not_observation_time(self):
+        events = [sample(i, received=i * 10 + 9) for i in range(3)]
+        for now, expected in [
+            (18, {}),
+            (19, {"feed": 19}),
+            (28, {"feed": 19}),
+            (29, {"feed": 19, "sleep": 29}),
+        ]:
+            report = infer(events, as_of=now)
+            self.assertEqual(
+                {x["axis"]: x["confirmed"] for x in report["intervals"]}, expected
+            )
+            for interval in report["intervals"]:
+                self.assertEqual(interval["onset"], [None, 0])
+                self.assertLessEqual(interval["confirmed"], now)
+        self.assertEqual(infer(events, as_of=28)["rows"][-1]["sleep"], "unknown")
+
+    def test_mixed_views_wait_for_contributing_receipt(self):
+        # B at t=20 arrives first, but only A overlaps the previous view.
+        events = [sample(i, received=10 * i + 9) for i in range(3)] + [
+            sample(2, view="B")
+        ]
+        self.assertFalse(
+            any(e["axis"] == "sleep" for e in infer(events, as_of=28)["intervals"])
+        )
+        self.assertEqual(infer(events, as_of=29)["intervals"][0]["confirmed"], 29)
+        # When both views bridge the handoff, B can confirm earlier.
+        events.append(sample(1, view="B", received=15))
+        at_20 = infer(events, as_of=20)
+        self.assertEqual(
+            {e["axis"]: e["confirmed"] for e in at_20["intervals"]},
+            {"sleep": 20, "feed": 19},
+        )
+        self.assertEqual(infer(events, as_of=29)["intervals"], at_20["intervals"])
+
+    def test_unconfirmed_opposite_cannot_bound_either_axis(self):
+        events = [sample(i, eye_open=i == 3, contact=i != 3) for i in range(7)]
+        for axis in ("sleep", "feed"):
+            left, right = [
+                e for e in infer(events, as_of=60)["intervals"] if e["axis"] == axis
+            ]
+            self.assertIsNone(left["offset"][1])
+            self.assertIsNone(right["onset"][0])
+            self.assertEqual(infer(events, as_of=30)["rows"][3][axis], "unknown")
+
+    def test_conflict_breaks_method_confirmation(self):
+        events = [sample(i) for i in range(5)]
+        events.extend(
+            [
+                sample(i, view="B", breast_shape=True, bottle_shape=None, rhythm=None)
+                for i in (1, 3)
+            ]
+        )
+        rows = infer(events, as_of=40)["rows"]
+        self.assertTrue(
+            all(r["feed"] == "active" and r["method"] == "uncertain" for r in rows)
+        )

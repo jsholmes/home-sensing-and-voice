@@ -303,7 +303,7 @@ def infer(events: Iterable[Evidence], *, as_of: int) -> Report:
         ]
         for start, end in zip(breaks, breaks[1:] + [len(rows)]):
             state = rows[start][axis]
-            if state in (UNKNOWN, "uncertain", "none"):
+            if state in (UNKNOWN, "uncertain"):
                 continue
             needed = 2 if state == "awake" else count
             if end - start < needed:
@@ -322,6 +322,8 @@ def infer(events: Iterable[Evidence], *, as_of: int) -> Report:
             end < len(rows) and connected(end, target) and rows[end][target] != UNKNOWN
         )
         at = (start + needed - 1) * STEP
+        # Valid deliveries cannot cross a tick boundary. The first receipt
+        # in the final tick that overlaps the previous one completes the run.
         received = min(
             e.received
             for e in slots[at].values()
