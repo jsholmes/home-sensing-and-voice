@@ -1,0 +1,19 @@
+apps/sensing/cameras/browser.cjs
+  s_222cae30b6bf8e::t_3669474360695f 202-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2893fba993aa7cc617354a08569b854e3e8bf80",
+  "prompts": {},
+  "sessions": {
+    "s_222cae30b6bf8e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bea3-91e5-7c92-8251-ad0cc5549056",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}

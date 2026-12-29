@@ -1,0 +1,23 @@
+apps/sensing/cameras/package.json
+  s_ddd5454428a93a::t_12e1ec959d8c6e 1-6
+.github/workflows/test.yml
+  s_ddd5454428a93a::t_9753b7193c8115 23-28
+apps/sensing/cameras/package-lock.json
+  s_ddd5454428a93a::t_c25bd66d00d3b0 1-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c71dc7fe569b93796fc2870586f0054a9460cd78",
+  "prompts": {},
+  "sessions": {
+    "s_ddd5454428a93a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bd98-b04b-71d1-a828-9a168b53893b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}

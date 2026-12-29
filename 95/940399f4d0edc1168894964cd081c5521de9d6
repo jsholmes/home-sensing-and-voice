@@ -1,0 +1,38 @@
+apps/sensing/behavior/vision.py
+  s_222cae30b6bf8e::t_9082e2e507fa3d 23,108-111,214-216,288-290
+apps/sensing/behavior/evaluate.py
+  s_222cae30b6bf8e::t_9082e2e507fa3d 41-44,126,132-134
+  s_222cae30b6bf8e::t_ae7c86f6c7b9fa 135-136,144,146,148-149
+apps/sensing/behavior/engine.py
+  s_222cae30b6bf8e::t_9082e2e507fa3d 33,87,89-94,97,100,108,112-116,150,152-157,180-181,237-238,285-287,325,328-333
+apps/sensing/test_behavior_pipeline.py
+  s_222cae30b6bf8e::t_9082e2e507fa3d 76,99-101
+apps/sensing/behavior/adapter.py
+  s_222cae30b6bf8e::t_9082e2e507fa3d 5-6,17,33,38-51
+apps/sensing/behavior/scenes.py
+  s_222cae30b6bf8e::t_9082e2e507fa3d 79-85
+apps/sensing/test_behavior.py
+  s_222cae30b6bf8e::t_9082e2e507fa3d 42,176-183,186-198,201-210
+  s_222cae30b6bf8e::t_10d94eb27da03b 174-175,184-185,199-200
+apps/sensing/test_behavior_vision.py
+  s_222cae30b6bf8e::t_9082e2e507fa3d 120-125,223,225-229,235-249,251-258
+  s_222cae30b6bf8e::t_10d94eb27da03b 221-222,224,230-234,250
+docs/behavior.md
+  s_222cae30b6bf8e::t_1e909e45752c0b 32,54-56,62,64,70,74-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "95940399f4d0edc1168894964cd081c5521de9d6",
+  "prompts": {},
+  "sessions": {
+    "s_222cae30b6bf8e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bea3-91e5-7c92-8251-ad0cc5549056",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}

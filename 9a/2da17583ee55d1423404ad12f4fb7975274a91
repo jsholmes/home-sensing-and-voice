@@ -1,0 +1,43 @@
+apps/voice/BENCHMARK.md
+  s_c8c2215b65f758::t_077387136896bc 1-95
+.github/workflows/test.yml
+  s_c8c2215b65f758::t_1d44b1d649cb43 19
+Makefile
+  s_c8c2215b65f758::t_87f5affe9d71c7 2,10-14
+README.md
+  s_c8c2215b65f758::t_88249cc8ae09d1 15,18
+STATUS.md
+  s_c8c2215b65f758::t_c32e461b1994b9 10
+apps/voice/benchmark.py
+  s_c8c2215b65f758::t_2aa914cf6bd8a7 1-497
+apps/voice/fixtures/example-report.md
+  s_c8c2215b65f758::t_2788d6e873486d 1-69
+apps/voice/fixtures/synthetic-trace.jsonl
+  s_c8c2215b65f758::t_0b87b7975b0610 1-406
+apps/voice/test_benchmark.py
+  s_c8c2215b65f758::t_31159682aa186f 1-275
+apps/voice/voice_trace.py
+  s_c8c2215b65f758::t_a8a56e780f57b3 1-287
+contracts/v1/voice-trace.schema.json
+  s_c8c2215b65f758::t_3d77c12712f6d5 1-379
+requirements.in
+  s_c8c2215b65f758::t_c188ac6b64fe57 1
+requirements.lock
+  s_c8c2215b65f758::t_2c22900259ee2a 1-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9a2da17583ee55d1423404ad12f4fb7975274a91",
+  "prompts": {},
+  "sessions": {
+    "s_c8c2215b65f758": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59bcd3fe-2115-4c2c-85a4-ffa6fda200a8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

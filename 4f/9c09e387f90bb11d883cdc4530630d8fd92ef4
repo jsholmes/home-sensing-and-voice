@@ -1,0 +1,42 @@
+apps/sensing/cameras/bench.py
+  s_ddd5454428a93a::t_5b8b7a2b6c16eb 17,47,327
+  s_ddd5454428a93a::t_8e9749edb7c4be 132-133,137,232-233
+apps/sensing/cameras/__main__.py
+  s_ddd5454428a93a::t_8e9749edb7c4be 29,65-67,100,129
+  s_ddd5454428a93a::t_569c9036de043a 14,159-166,168,171-175,180-181
+apps/sensing/test_cameras.py
+  s_ddd5454428a93a::t_297973da50b23a 90-91,95-106,192-210,215,224-233
+  s_ddd5454428a93a::t_8e9749edb7c4be 211-214,216-223
+  s_ddd5454428a93a::t_5b8b7a2b6c16eb 309-311
+  s_ddd5454428a93a::t_e6abcb5f895314 234,244-246
+apps/sensing/cameras/worker.py
+  s_ddd5454428a93a::t_5b8b7a2b6c16eb 43,69-70
+apps/sensing/cameras/transport.py
+  s_ddd5454428a93a::t_5b8b7a2b6c16eb 3,5,16-50,97,99,109
+apps/sensing/cameras/browser.cjs
+  s_ddd5454428a93a::t_65deba89e45a7b 111,201
+apps/sensing/cameras/static/app.js
+  s_ddd5454428a93a::t_8844613a07dd1a 25-31,118,131,151-152,279,357
+apps/sensing/cameras/static/style.css
+  s_ddd5454428a93a::t_650f9f079afb58 548-554,649-654
+apps/sensing/test_camera_access.py
+  s_ddd5454428a93a::t_5dbdb61fef2470 107
+docs/camera-bench.md
+  s_ddd5454428a93a::t_6fd83c6872d6a4 51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f9c09e387f90bb11d883cdc4530630d8fd92ef4",
+  "prompts": {},
+  "sessions": {
+    "s_ddd5454428a93a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bd98-b04b-71d1-a828-9a168b53893b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}

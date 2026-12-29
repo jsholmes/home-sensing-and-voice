@@ -1,0 +1,33 @@
+STATUS.md
+  s_6cf5b9998f878d::t_4d05bbcc1a08cb 11-12,18
+apps/voice/REALTIME.md
+  s_6cf5b9998f878d::t_97e5906c00fc98 43-46
+apps/voice/STREAMING.md
+  s_6cf5b9998f878d::t_e982a220f6fccc 1-33
+apps/voice/realtime.py
+  s_6cf5b9998f878d::t_b79f4e15c34ba7 10,34-35,37-38,102-126,128-172,184-202,253-260,298-299,399-403
+apps/voice/stream_trial.py
+  s_6cf5b9998f878d::t_49225562b107c2 1-320
+apps/voice/test_preconnect.py
+  s_6cf5b9998f878d::t_14d17633428662 1-132
+apps/voice/test_streaming.py
+  s_6cf5b9998f878d::t_ad0f79436568dd 1-94
+apps/voice/turn.py
+  s_6cf5b9998f878d::t_5fdfc03c0cf2eb 1-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e087de9a853239f5cb8ec91d7b1fec1c57498265",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

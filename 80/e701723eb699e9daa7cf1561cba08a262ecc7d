@@ -1,0 +1,27 @@
+docs/camera-trial.md
+  s_b8455609f46d52::t_b699c34dc54156 3-6,10-11,13-17,19-21,34-38
+docs/commissioning.md
+  s_b8455609f46d52::t_b699c34dc54156 1-22,75-110,116,125,136-153
+README.md
+  s_b8455609f46d52::t_b699c34dc54156 41
+docs/hardware.md
+  s_b8455609f46d52::t_b699c34dc54156 18,28,32-33,35-40
+docs/roadmap.md
+  s_b8455609f46d52::t_b699c34dc54156 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "80e701723eb699e9daa7cf1561cba08a262ecc7d",
+  "prompts": {},
+  "sessions": {
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}

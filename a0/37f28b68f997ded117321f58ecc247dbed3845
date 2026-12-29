@@ -1,0 +1,27 @@
+ARCHITECTURE.md
+  s_6cf5b9998f878d::t_5fb4a55c8edfda 11-12
+STATUS.md
+  s_6cf5b9998f878d::t_5fb4a55c8edfda 16-18,36
+apps/voice/REALTIME.md
+  s_6cf5b9998f878d::t_7b1e2168551da7 3-4,38
+apps/voice/PAIRED.md
+  s_6cf5b9998f878d::t_7b1e2168551da7 1-80
+apps/voice/STREAMING.md
+  s_6cf5b9998f878d::t_7b1e2168551da7 3-4,29,35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a037f28b68f997ded117321f58ecc247dbed3845",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

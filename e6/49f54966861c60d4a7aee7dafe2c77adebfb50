@@ -1,0 +1,31 @@
+apps/voice/COMPARISON.md
+  s_6cf5b9998f878d::t_ddb7099d357757 24-27,40
+  s_6cf5b9998f878d::t_ca5c3fce53c2f6 41
+apps/voice/comparison.py
+  s_6cf5b9998f878d::t_37f0fdc1acf8d7 11-12,153-167,246-251,255,264,266
+  s_6cf5b9998f878d::t_ddb7099d357757 227-228,315-316
+apps/voice/paid_trial.py
+  s_6cf5b9998f878d::t_37f0fdc1acf8d7 16,113,116-119,131
+apps/voice/test_comparison.py
+  s_6cf5b9998f878d::t_ddb7099d357757 207
+  s_6cf5b9998f878d::t_fab976c8d756ed 125-128
+  s_6cf5b9998f878d::t_c8076c6f9185fe 129-134
+  s_6cf5b9998f878d::t_c244abb00ac62a 90-124,208-212,214-220,222-234,236-241
+  s_6cf5b9998f878d::t_8764f41114d051 213,221,235,242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e649f54966861c60d4a7aee7dafe2c77adebfb50",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

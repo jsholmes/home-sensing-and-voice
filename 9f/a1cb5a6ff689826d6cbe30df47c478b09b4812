@@ -1,0 +1,19 @@
+STATUS.md
+  s_c8c2215b65f758::t_339747103351d1 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9fa1cb5a6ff689826d6cbe30df47c478b09b4812",
+  "prompts": {},
+  "sessions": {
+    "s_c8c2215b65f758": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59bcd3fe-2115-4c2c-85a4-ffa6fda200a8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

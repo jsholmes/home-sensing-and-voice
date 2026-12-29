@@ -1,0 +1,27 @@
+.gitignore
+  s_6cf5b9998f878d::t_16324c7e4c0703 25-27
+apps/voice/RECALL.md
+  s_6cf5b9998f878d::t_e29e86da59520d 1-17
+apps/voice/demo_recall.py
+  s_6cf5b9998f878d::t_20533f7826eea1 1-65
+apps/voice/recall.py
+  s_6cf5b9998f878d::t_1675d70cb898d9 1-216
+apps/voice/test_recall.py
+  s_6cf5b9998f878d::t_bee18186b754fd 1-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "598afa2810231b321ba15d63f4edc21f5af8be12",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

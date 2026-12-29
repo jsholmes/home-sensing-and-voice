@@ -1,0 +1,31 @@
+apps/voice/BENCHMARK.md
+  s_6cf5b9998f878d::t_4d736cf641afc4 34
+apps/voice/COMPARISON.md
+  s_6cf5b9998f878d::t_175909d5f17a1c 1-36
+apps/voice/comparison.py
+  s_6cf5b9998f878d::t_453ab5593fb63f 1-302
+apps/voice/paid_trial.py
+  s_6cf5b9998f878d::t_16f2409aa69dfd 1-172
+apps/voice/test_comparison.py
+  s_6cf5b9998f878d::t_dcc071b1f38a9f 1-184
+apps/voice/voice_trace.py
+  s_6cf5b9998f878d::t_c396087a113737 10,30-35,50,233-234
+contracts/v1/voice-trace.schema.json
+  s_6cf5b9998f878d::t_e7783da8387851 62-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9004daa45f4028b9bccc09558dba7e9546514d1d",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+apps/voice/BENCHMARK.md
+  s_c8c2215b65f758::t_4d63e716378ef9 7,20,30,41,45,48,75
+apps/voice/benchmark.py
+  s_c8c2215b65f758::t_eda386f11daf04 14,19,32-37,69,140-146,149-150,154-157,176-181,200-210,222,227,250-252,298,300-303,320,349-350,352,355-359,367,431,435-443,457-458,462-463,466,469-472,475,477-479,483-492,504,507,511-514,519-524,531-534
+apps/voice/fixtures/example-report.md
+  s_c8c2215b65f758::t_84d5b813a7881f 30-32,54,56-63,69
+apps/voice/test_benchmark.py
+  s_c8c2215b65f758::t_ae7a5eee885faf 11,16,83,106,121-123,222-286,322-349,375
+apps/voice/voice_trace.py
+  s_c8c2215b65f758::t_676d9188a4be9d 41,50,82-85,215-218,281-282,289-290,294
+contracts/v1/voice-trace.schema.json
+  s_c8c2215b65f758::t_a95d05decf46e5 70,99,150,231,234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "468d7b2ddf23c36b7568df68b2178fc142de9cc2",
+  "prompts": {},
+  "sessions": {
+    "s_c8c2215b65f758": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "59bcd3fe-2115-4c2c-85a4-ffa6fda200a8",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "jsholmes <288824+jsholmes@users.noreply.github.com>"
+    }
+  }
+}

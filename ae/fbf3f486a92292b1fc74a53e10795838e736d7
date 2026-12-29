@@ -1,0 +1,22 @@
+apps/voice/check_assist_core.py
+  s_6cf5b9998f878d::t_845c1fbcf24115 1-168
+  s_6cf5b9998f878d::t_baf5e70ebea3b4 169-291
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_a416e8c66ecce6 46-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aefbf3f486a92292b1fc74a53e10795838e736d7",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

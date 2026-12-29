@@ -1,0 +1,23 @@
+apps/sensing/cameras/bench.py
+  s_ddd5454428a93a::t_09164e321ba06a 16,20,223-231,240-241,244,257-271,273-274,277,282-300,304-362,364-377,380-385,397-425,430,432-433
+  s_ddd5454428a93a::t_8c7861a52ac8bf 9,434-443,446,449-451,453-456,458,460-462,466,468-470,473-477,479,481-497,503
+apps/sensing/test_camera_supervision.py
+  s_ddd5454428a93a::t_09164e321ba06a 138-184
+  s_ddd5454428a93a::t_b8a3e990e0d694 1-137,185-232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2c6bbcdaf71fec294288d58048f72e2410ca4371",
+  "prompts": {},
+  "sessions": {
+    "s_ddd5454428a93a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bd98-b04b-71d1-a828-9a168b53893b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}

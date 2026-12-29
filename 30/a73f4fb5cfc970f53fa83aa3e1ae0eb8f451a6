@@ -1,0 +1,25 @@
+apps/voice/mac/Jarvis.swift
+  s_6cf5b9998f878d::t_1598a231090238 1-214
+apps/voice/mac/README.md
+  s_6cf5b9998f878d::t_94779aa81871f6 1-16
+apps/voice/mac/build.sh
+  s_6cf5b9998f878d::t_b77bde11815e10 1-12
+apps/voice/mac/demo.py
+  s_6cf5b9998f878d::t_60b6ba42f29111 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "30a73f4fb5cfc970f53fa83aa3e1ae0eb8f451a6",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+apps/voice/test_realtime.py
+  s_6cf5b9998f878d::t_0dcabe9a5ea16d 6,31
+apps/voice/realtime.py
+  s_6cf5b9998f878d::t_0dcabe9a5ea16d 13,33-38,111-119,234-241,245-246,260,282-285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3db05066a6d41165518d01850afc14d8806a1788",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <john@hudson-trading.com>"
+    }
+  }
+}

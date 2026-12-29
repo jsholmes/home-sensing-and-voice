@@ -1,0 +1,25 @@
+apps/sensing/README.md
+  s_6122e3340036b6::t_2b2449479df3e4 30-92
+apps/sensing/test_zones.py
+  s_6122e3340036b6::t_476f3f7cfafd28 1-26
+apps/sensing/zones.jinja
+  s_6122e3340036b6::t_c47cf5a08dd571 1-21
+apps/sensing/zones.py
+  s_6122e3340036b6::t_b993cbe2353e5e 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c728b258de8763db62454bbfbb7323c25dadb0b",
+  "prompts": {},
+  "sessions": {
+    "s_6122e3340036b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b3e3-b160-7dc1-9b6a-55b18c9dd9e0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}

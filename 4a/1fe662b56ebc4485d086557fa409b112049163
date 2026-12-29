@@ -1,0 +1,33 @@
+apps/voice/review_turns.py
+  s_6cf5b9998f878d::t_9f82dd9b43c085 243-253
+  s_e3e47db058e8b5::t_721aa7bccb6b28 254
+apps/voice/test_review_repairs.py
+  s_6cf5b9998f878d::t_1a1e270c429f1f 98,106-119
+  s_e3e47db058e8b5::t_aeca8feb0b06e2 120
+apps/voice/REVIEW.md
+  s_6cf5b9998f878d::t_9f82dd9b43c085 23-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4a1fe662b56ebc4485d086557fa409b112049163",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_e3e47db058e8b5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5a57d37-7498-4692-830c-fe0c56a5ac18",
+        "model": "unknown"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
