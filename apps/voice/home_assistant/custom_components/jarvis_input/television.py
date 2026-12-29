@@ -1,0 +1,170 @@
+"""A private room-to-device allowlist for paired Apple TVs. Never accept URLs or raw keys."""
+
+import asyncio
+import re
+import unicodedata
+
+from . import video
+from .home_model import HERE, OFFLINE, WORLD, Refusal, normalize, string
+
+
+def entities(hass, device_id, room):
+    from homeassistant.helpers import area_registry as ar
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    device = dr.async_get(hass).async_get(device_id)
+    if not device or device.disabled_by:
+        raise Refusal("unavailable")
+    areas = ar.async_get(hass)
+    registry = er.async_get(hass)
+    found = {}
+    configs = set()
+    for entry in er.async_entries_for_device(registry, device_id):
+        domain = entry.entity_id.partition(".")[0]
+        if domain not in ("remote", "media_player") or entry.platform != "apple_tv":
+            continue
+        if domain in found:
+            raise Refusal("ambiguous")
+        area_id = entry.area_id or device.area_id
+        area = areas.async_get_area(area_id) if area_id else None
+        if entry.disabled_by or not area or normalize(area.name) != normalize(room):
+            raise Refusal("unavailable")
+        found[domain] = entry.entity_id
+        configs.add(entry.config_entry_id)
+    if len(found) != 2 or len(configs) != 1 or None in configs:
+        raise Refusal("unavailable")
+    return found["media_player"], found["remote"]
+
+
+def app_key(name):
+    text = unicodedata.normalize("NFKC", name).casefold().replace("+", " plus ")
+    return "".join(c for c in text if c.isalnum())
+
+
+def resolve_app(request, sources):
+    if not string(request) or re.search(r"[:/\\]", request):
+        raise Refusal("invalid")
+    if not isinstance(sources, (list, tuple)) or not sources:
+        raise Refusal("catalog_unavailable")
+    matches = [s for s in sources if string(s) and app_key(s) == app_key(request)]
+    if len(matches) != 1:
+        raise Refusal("ambiguous" if matches else "not_found")
+    return matches[0]
+
+
+async def television(house, args, context, check):
+    action, room = args.get("action"), args.get("room")
+    if action not in (
+        "status",
+        "pause",
+        "resume",
+        "skip_forward",
+        "skip_backward",
+        "open_app",
+        "video_apps",
+        "show_search",
+        "launch_title",
+    ):
+        raise Refusal("invalid")
+    expected = {"room", "action"}
+    if action == "open_app":
+        expected.add("app")
+    elif action == "show_search":
+        expected.add("query")
+    elif action == "launch_title":
+        expected.update(("app", "path", "title", "year"))
+    if (
+        action in {"show_search", "launch_title", "video_apps"}
+        and house.policy.get("video_enabled") is not True
+    ):
+        raise Refusal("not_configured")
+    if house.policy.get("follow_device_area") is True and string(room):
+        from .home_graph import canonical
+
+        if normalize(room) in HERE:
+            room = house.here
+            if not room:
+                raise Refusal("need_room")
+        room = canonical(room, house.aliases)
+    if args.keys() != expected or not string(room) or normalize(room) in HERE | WORLD:
+        raise Refusal("invalid")
+    devices = house.policy.get("apple_tvs", {})
+    matches = [key for key in devices if normalize(key) == normalize(room)]
+    if len(matches) != 1 or house.policy.get("playback") is not True:
+        raise Refusal("not_configured")
+    target = matches[0]
+    hass = house.hass
+    player_id, remote_id = entities(hass, devices[target], target)
+    with house.reserve((player_id, remote_id)):
+        player = hass.states.get(player_id)
+        remote = hass.states.get(remote_id)
+        if not player or player.state in OFFLINE or player.attributes.get("restored"):
+            raise Refusal("unavailable")
+        if action == "status":
+            result = {"status": "ok", "room": target, "state": player.state}
+            if string(app := player.attributes.get("app_name")):
+                result["app"] = app
+            return result
+        if (
+            not remote
+            or remote.state != "on"
+            or remote.attributes.get("restored")
+            or player.state == "off"
+        ):
+            raise Refusal("unavailable")
+        if action == "video_apps":
+            sources = player.attributes.get("source_list")
+            if not isinstance(sources, (list, tuple)) or not sources:
+                raise Refusal("catalog_unavailable")
+            return {
+                "status": "ok",
+                "apps": [
+                    app
+                    for app in video.ROUTES
+                    if sum(video.matches(app, s) for s in sources) == 1
+                ],
+            }
+        if action == "show_search":
+            return await video.search(house, player_id, args["query"], context, check)
+        if action == "launch_title":
+            return await video.launch(house, player_id, args, context, check)
+        domain, data = "media_player", {"entity_id": player_id}
+        if action == "open_app":
+            service = "select_source"
+            data["source"] = resolve_app(
+                args["app"], player.attributes.get("source_list")
+            )
+
+            def confirmed(state):
+                return state.attributes.get("app_name") == data["source"]
+        elif action in ("skip_forward", "skip_backward"):
+            domain, service = "remote", "send_command"
+            data = {"entity_id": remote_id, "command": [action]}
+            confirmed = None
+        else:
+            service, desired = (
+                ("media_pause", "paused")
+                if action == "pause"
+                else ("media_play", "playing")
+            )
+
+            def confirmed(state):
+                return state.state == desired
+
+        if confirmed and confirmed(player):
+            return {"status": "ok", "already": True}
+        if not hass.services.has_service(domain, service):
+            raise Refusal("not_configured")
+        check()
+        house.verify()
+        await hass.services.async_call(
+            domain, service, data, blocking=True, context=context
+        )
+        if confirmed:
+            for _ in range(9):
+                current = hass.states.get(player_id)
+                if current and current.state not in OFFLINE and confirmed(current):
+                    return {"status": "ok"}
+                await asyncio.sleep(0.1)
+        return {"status": "sent"}

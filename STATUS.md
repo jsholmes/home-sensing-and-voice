@@ -1,5 +1,7 @@
 # Engineering handoff
 
+For Jarvis work start with the [voice engineering handoff](JARVIS.md).
+
 Use [open issues](https://github.com/jsholmes/home-sensing-and-voice/issues?q=is%3Aissue%20is%3Aopen) for current ownership and priorities. Read [AGENTS.md](AGENTS.md) before starting. From the repository root with Python 3.12, run
 
 ```sh
@@ -13,7 +15,19 @@ Setup downloads locked dependencies. After that these four targets require no ac
 
 ## What runs together
 
-The [single-satellite pilot](apps/voice/REALTIME.md) connects a paired Wyoming turn to a frontier voice provider. It can request measured room temperatures and host time. Busy, partial and failed turns have a local failure cue where the reply path survives. A cue still counts as a failed task. The default path buffers the utterance and validated response. An optional connection can open early without uploading speech before pairing. Neither the preconnection nor any experiment below turns on a new household service.
+[Apple TV discovery and title playback](apps/voice/NATIVE_ASSIST.md#video-search-and-title-playback) is opt-in on both ends. Local tests cover a simulated player and the paired connection. Physical title playback, search focus and live provider results remain separate acceptance checks.
+
+The optional [phone intercom](apps/voice/INTERCOM.md) adds a private panel for one commissioned satellite or all enabled rooms. It uses incoming voice messages and one speech-gated response per room. Track physical acceptance independently of browser and Core simulation in [#39](https://github.com/jsholmes/home-sensing-and-voice/issues/39).
+
+The [paired recovery experiment](apps/voice/DIAGNOSTICS.md) delays the playback signal until audio exists, carries bounded context through interruption and supports a separate, local 24-hour transcript when explicitly enabled. Track acoustic acceptance and context checks in [#35](https://github.com/jsholmes/home-sensing-and-voice/issues/35).
+
+The [single-satellite reference](apps/voice/REALTIME.md) connects a paired Wyoming turn to a frontier voice provider. It can request measured room temperatures and host time. The default path buffers the utterance and validated response. An optional connection can open early without uploading speech before pairing.
+
+The separate [paired streaming experiment](apps/voice/PAIRED.md) adds early input checks in Home Assistant, progressive Wyoming output, a per-turn spoken clock and bounded session reuse. Supplying fresh room temperatures with each turn requires an explicit allowlist. Interrupted or incomplete output can leave partial audio. A cue still counts as a failed task. All deployment steps are opt-in.
+
+The optional [paired tools extension](apps/voice/PAIRED_TOOLS.md) adds speech-gated follow-ups, on-demand light status and scoped music requests. Playback needs independent enablement on both endpoints. Test it with the offline suite before any approved physical trial.
+
+The [household tools extension](apps/voice/NATIVE_ASSIST.md) adds room discovery, live queries, recent history with coverage checks, native Assist plans, HA admin review, timers and a shopping list. The local adapter verifies each target and keeps the full registry local. Track supervised device trials in [#33](https://github.com/jsholmes/home-sensing-and-voice/issues/33).
 
 The [commissioning helper](apps/voice/README.md) prepares a separate local speech pipeline. The [historical Mac pilot](apps/voice/mac/README.md) is a separate text experiment. Do not assume a merged change has reached a running installation.
 
@@ -36,7 +50,7 @@ The [zone pilot](apps/sensing/README.md#zone-evidence-pilot) validates decoded c
 
 ## Next engineering decisions
 
-1. [#5 Streaming](https://github.com/jsholmes/home-sensing-and-voice/issues/5) — run `.venv/bin/python apps/voice/stream_trial.py --attempts 30 --stream`. The [direct preview](apps/voice/STREAMING.md) uses a fake sink. Test real interruption through the playback queue before enabling it. Never equate first client bytes with first useful sound.
+1. [#5 Streaming](https://github.com/jsholmes/home-sensing-and-voice/issues/5) — run `.venv/bin/python -m unittest discover -s apps/voice -p test_live.py -v` for the paired bridge and `.venv/bin/python apps/voice/stream_trial.py --attempts 30 --stream` for the [offline comparison](apps/voice/STREAMING.md). The next check needs matched first useful sound and interruption measurements through the physical playback queue.
 2. [#6 Architecture comparison](https://github.com/jsholmes/home-sensing-and-voice/issues/6) — inspect the [matched cases](apps/voice/COMPARISON.md) with `.venv/bin/python apps/voice/comparison.py --cases`. Only the native path has an optional paid adapter. The duplex and modular paths still need equivalent trials. Compare actual costs, failures, speech timing and blind ratings before selecting a provider.
 3. [#12 Hardware](https://github.com/jsholmes/home-sensing-and-voice/issues/12) — keep the stock reference. Read [recovery instructions](apps/voice/HARDWARE.md) before any opt-in test. Use the [acoustic protocol](apps/voice/BENCHMARK.md#physical-test-protocol) with consent and matched conditions. No evidence justifies buying or flashing a replacement yet.
 

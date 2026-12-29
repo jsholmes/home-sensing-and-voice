@@ -1,5 +1,7 @@
 # Home sensing and voice
 
+For Jarvis work start with the [voice engineering handoff](JARVIS.md).
+
 A local-first design for a multiroom voice assistant and a sensing service that can explain what it observed, when it lost sight of an event and how much uncertainty remains.
 
 **Start here** · [Agent guide](AGENTS.md) · [Current status](STATUS.md) · [Vision and targets](VISION.md) · [Implementation map](ARCHITECTURE.md) · [Ready tasks](https://github.com/jsholmes/home-sensing-and-voice/issues?q=is%3Aissue%20is%3Aopen%20label%3Aready)

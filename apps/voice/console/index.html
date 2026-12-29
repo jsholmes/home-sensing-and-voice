@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>Jarvis · Conversations</title>
+    <link rel="icon" type="image/svg+xml" href="/mark.svg" />
+    <link rel="stylesheet" href="/desk.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#conversations" aria-label="Jarvis conversations">
+        <img src="/mark.svg" alt="" width="35" height="35" />Jarvis
+      </a>
+      <nav aria-label="Views" id="views"></nav>
+      <div class="connection">
+        <button id="connection" data-action="system"><i></i><span>Connecting</span></button>
+        <button
+          id="refresh"
+          data-action="refresh"
+          class="square"
+          title="Refresh"
+          aria-label="Refresh"
+        ></button>
+      </div>
+    </header>
+    <div id="notice" role="status" hidden></div>
+    <main id="workspace">
+      <aside id="history" aria-label="History">
+        <div class="controls">
+          <div class="section-title">
+            <h1>History</h1>
+            <span id="total"></span>
+          </div>
+          <div class="search-row">
+            <label class="search"
+              ><span id="magnifier"></span>
+              <input
+                id="query"
+                type="search"
+                maxlength="150"
+                placeholder="Search transcripts"
+                aria-label="Search transcripts"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+              />
+              <kbd>/</kbd>
+            </label>
+            <label class="square filter" title="Filter turns"
+              ><span id="sliders"></span>
+              <select id="filter" aria-label="Filter turns">
+                <option value="all">All accepted turns</option>
+                <option value="flagged">Review suggested</option>
+                <option value="audio">Has audio</option>
+                <option value="tools">Used tools</option>
+                <option value="missing">Incomplete transcript</option>
+                <option value="archive">Older transcripts</option>
+              </select>
+            </label>
+          </div>
+          <div id="scope"></div>
+        </div>
+        <div id="inbox" class="scroller"></div>
+        <div class="rail-foot" id="retention"></div>
+      </aside>
+      <article id="detail" aria-label="Selected turn" tabindex="-1" class="scroller">
+        <p class="blank">Opening private history…</p>
+      </article>
+    </main>
+    <main id="page" class="scroller" hidden></main>
+    <dialog id="inspect" aria-labelledby="inspect-title">
+      <div class="dialog-header">
+        <h2 id="inspect-title">Record</h2>
+        <button class="square" data-action="close" aria-label="Close" id="close"></button>
+      </div>
+      <div id="inspect-body" class="scroller"></div>
+    </dialog>
+    <noscript>Enable JavaScript to view your private Jarvis history.</noscript>
+  </body>
+</html>

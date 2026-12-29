@@ -1,5 +1,7 @@
 # Agent instructions
 
+For Jarvis work start with the [voice engineering handoff](JARVIS.md).
+
 Read [README.md](README.md) before implementation. Start with [roadmap](docs/roadmap.md) and [architecture](docs/architecture.md). The [voice](docs/voice.md), [sensing](docs/sensing.md) and [hardware](docs/hardware.md) documents describe proposals. Verify actual implementation before assuming an interface exists.
 
 ## Architecture and ownership
