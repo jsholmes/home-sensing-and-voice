@@ -128,6 +128,7 @@ class PairedInput(stt.SpeechToTextEntity):
                             and self.policy.get("followups") is True,
                             playback=self.policy.get("playback") is True,
                             native_assist=self.house is not None,
+                            video_enabled=self.policy.get("video_enabled") is True,
                             rolling_followups=self.policy.get("rolling_followups")
                             is True,
                         )

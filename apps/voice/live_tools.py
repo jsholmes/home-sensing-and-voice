@@ -117,14 +117,19 @@ def server_context(folder):
 
 
 class Tools:
-    def __init__(self, reader, writer, turn, playback, catalog, *, native=False):
+    def __init__(
+        self, reader, writer, turn, playback, catalog, *, native=False, video=None
+    ):
         self.reader, self.writer, self.turn = reader, writer, turn
         self.playback = playback
         self.catalog = catalog
         self.native = native
+        self.video = video if native and playback else None
+        self.video_lookups = 0
         self.specs = [
             *(home_tools.SPECS if native else [LIGHTS]),
             music_tool(playback, catalog is not None),
+            *([home_tools.VIDEO] if self.video else []),
         ]
         self.sequence = 0
         self.used = False
@@ -182,6 +187,11 @@ class Tools:
             if self.used:
                 return {"status": "blocked"}
             self.used = True
+        if name == "video":
+            if self.video_lookups or self.sequence > 3:
+                return {"status": "blocked"}
+            self.video_lookups += 1
+            return await self.video.perform(args, self._exchange, self.turn.trace)
         if name == "music":
             action = args["action"]
             write = action not in {"status", "stations"}

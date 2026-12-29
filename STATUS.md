@@ -13,6 +13,8 @@ Setup downloads locked dependencies. After that these four targets require no ac
 
 ## What runs together
 
+[Apple TV discovery and title playback](apps/voice/NATIVE_ASSIST.md#video-search-and-title-playback) is opt-in on both ends. Local tests cover a simulated player and the paired connection. Physical title playback, search focus and live provider results remain separate acceptance checks.
+
 The optional [phone intercom](apps/voice/INTERCOM.md) adds a private panel for one commissioned satellite or all enabled rooms. It uses incoming voice messages and one speech-gated response per room. Track physical acceptance independently of browser and Core simulation in [#39](https://github.com/jsholmes/home-sensing-and-voice/issues/39).
 
 The [paired recovery experiment](apps/voice/DIAGNOSTICS.md) delays the playback signal until audio exists, carries bounded context through interruption and supports a separate, local 24-hour transcript when explicitly enabled. Track acoustic acceptance and context checks in [#35](https://github.com/jsholmes/home-sensing-and-voice/issues/35).

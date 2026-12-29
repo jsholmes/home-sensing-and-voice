@@ -36,6 +36,7 @@ if __package__:
     from .live_tools import Tools, server_context
     from .music_catalog import Catalog
     from .realtime import CUE, MODEL, Bridge, info
+    from .video_catalog import VideoCatalog
     from .voice_level import SpeechLevel, checked_gain
 else:
     from diagnostics import Dialog, Journal, complete_input, timestamp
@@ -50,6 +51,7 @@ else:
     from live_tools import Tools, server_context
     from music_catalog import Catalog
     from realtime import CUE, MODEL, Bridge, info
+    from video_catalog import VideoCatalog
     from voice_level import SpeechLevel, checked_gain
 
 LIVE_INFO = copy.deepcopy(info)
@@ -204,6 +206,7 @@ class LiveBridge(Bridge):
             else:
                 from turn_assessment import Assessor
             self.assessor = Assessor(key, cfg["assessment_model"])
+        self.video = VideoCatalog.configured(key, cfg)
         self.catalog = (
             Catalog(key, cfg["catalog_model"]) if cfg.get("catalog_model") else None
         )
@@ -398,7 +401,13 @@ class LiveBridge(Bridge):
                     and self.cfg.get("native_assist") is True
                 )
                 turn.tools = Tools(
-                    reader, writer, turn, playback, self.catalog, native=native
+                    reader,
+                    writer,
+                    turn,
+                    playback,
+                    self.catalog,
+                    native=native,
+                    video=self.video if ctx.get("video_enabled") is True else None,
                 )
             converter = AudioChunkConverter(rate=24000, width=2, channels=1)
             size = 0

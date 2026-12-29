@@ -27,8 +27,7 @@ in Home Assistant within two minutes. Never claim an action happened unless ok.
 For sent, partial or unconfirmed distinguish exactly what was confirmed. Unknown isn't off.
 Only for an explicit TV request in a named room use television, never music.
 Ask which room if missing. Do not infer TV commands from dialogue or background media.
-Use open_app only to launch a requested installed app by name. No titles, purchases,
-URLs, power, navigation or typing. If ambiguous ask for the exact app name.
+Use open_app only to open an installed app by name. No purchases, PIN entry, power or raw keys.
 Skip is one standard step. Report sent as sent, not verified. Never retry a write.
 Use music for Sonos playback or what's playing on speakers. “Play music” means play without a query.
 On grouped, no command was sent. Say why and report playback.state if available.
@@ -103,6 +102,34 @@ STEP = obj(
     "kind",
     "action",
     "room",
+)
+VIDEO = tool(
+    "video",
+    "Find or recommend movies/shows, search a streaming catalog or play an exact title. Explicit named TV room required for play_title and show_search. Never pass URLs or personal information.",
+    obj(
+        {
+            "action": choices("find", "play_title", "show_search"),
+            "query": {
+                "type": "string",
+                "description": "Public title only for play_title. For find use a title, genre or viewing criteria. Omit household names.",
+            },
+            "app": {
+                "type": "string",
+                "description": "Only a streaming app requested by name, for find or play_title.",
+            },
+            "year": {
+                "type": "integer",
+                "description": "Only when a release year was specified.",
+            },
+            "room": {"type": "string", "description": "Named TV room. Omit for find."},
+            "unseen_only": {
+                "type": "boolean",
+                "description": "For find only. Exclude known household titles when asked for something new.",
+            },
+        },
+        "action",
+        "query",
+    ),
 )
 SPECS = [
     tool(
@@ -229,9 +256,28 @@ def writes(name, args):
     if not isinstance(args, dict):
         return False
     return (
-        (name == "music" and args.get("action") not in ("stations", "status"))
+        (name == "video" and args.get("action") != "find")
+        or (name == "music" and args.get("action") not in ("stations", "status"))
         or (name == "television" and args.get("action") != "status")
         or (name == "timer" and args.get("action") != "status")
         or (name == "shopping" and args.get("action") != "list")
         or (name == "home_control" and args.get("preview") is not True)
     )
+
+
+VIDEO_RULES = """
+For movies or shows use video if available.
+video find is read-only. Use it for recommendations and app-specific catalog searches.
+For a direct request to play a named movie or show on a named TV call play_title once.
+Never route movie titles to music. Ask which TV if room is missing. Supply a year or
+app only if specified. For on-screen Apple TV search use show_search and the public query.
+For suggestions use the audience and tastes the speaker provides. Wait for their choice.
+Set unseen_only for something new. History is partial. Never claim to know who watched it.
+Do not include anyone's name, conversation history or viewing history in a search.
+Only playing=true proves playback. app_active alone does not. A listing is not proof
+of subscription or availability. Offer a returned alternative if playback is unconfirmed,
+never switch apps automatically after a launch. For ambiguous titles ask the year or service.
+search_sent means a query was entered, never claim to see results. focus_unconfirmed means
+no typing. If no listing matches, offer on-screen Apple TV search. No rental, purchase,
+PIN entry, arbitrary navigation, or power. Do not suggest that an unverified title is playing.
+"""

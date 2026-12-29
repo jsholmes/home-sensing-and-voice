@@ -329,6 +329,69 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             p.answer.clear()
             self.assertNotIn("Synthetic sensitive label", self.log.getvalue())
 
+    async def test_video_over_paired_connection(self):
+        from video_catalog import Match, VideoCatalog
+
+        cfg, tls = self.enable()
+        self.bridge.cfg["native_assist"] = True
+        self.bridge.video = VideoCatalog("unused", "offline", [])
+        path = "us/movie/snow-clock/umc.cmc.1234567890abcd"
+        self.bridge.video.find = AsyncMock(
+            return_value=[Match("Snow Clock", 1996, "Apple TV", path, "listing_only")]
+        )
+        ch = Channel()
+        await ch.open(cfg, tls)
+        ctx = dict(
+            test_live.CTX,
+            native_assist=True,
+            playback=True,
+            depth=0,
+            video_enabled=True,
+        )
+        for item in (
+            Transcribe(context=ctx),
+            AudioStart(16000, 2, 1),
+            AudioChunk(16000, 2, 1, test_live.PCM),
+            AudioStop(),
+        ):
+            await ch.write(item.event())
+        receipt = Transcript.from_event(await ch.read())
+        fake = AsyncMock(
+            side_effect=[
+                {"status": "ok", "apps": ["Apple TV", "Netflix"]},
+                {"status": "ok", "playing": True},
+            ]
+        )
+        worker = asyncio.create_task(ch.serve(receipt.text, fake))
+        async with self.client() as client:
+            await client.write_event(
+                Transcript(receipt.text, context=test_live.CTX).event()
+            )
+            reply = Handled.from_event(await client.read_event())
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        request = peer.sent[-1]["response"]
+        self.assertIn("video", {s["name"] for s in request["tools"]})
+        peer.done(
+            [
+                call(
+                    "video",
+                    args={"action": "play_title", "query": "Snow Clock", "room": "Den"},
+                )
+            ]
+        )
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(reply.text), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        self.assertEqual(
+            [c.args[1]["action"] for c in fake.await_args_list],
+            ["video_apps", "launch_title"],
+        )
+        self.assertEqual(fake.await_args_list[-1].args[1]["path"], path)
+        self.assertNotIn(path, str(peer.sent))
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
+
     async def test_plaintext_downgrade_denied(self):
         self.enable()
         async with self.client() as c:

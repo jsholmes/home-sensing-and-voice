@@ -101,7 +101,7 @@ async def recent(hass, points, args, here, aliases):
 
 def is_write(name, args):
     if name == "television":
-        return args.get("action") != "status"
+        return args.get("action") not in ("status", "video_apps")
     if name == "home_control":
         return args.get("preview") is not True
     if name == "music":
@@ -261,10 +261,11 @@ class HouseholdTurn:
         self.house, self.legacy, self.check = house, legacy, check
         self.assist = Assist(house.hass, context, house.policy["device_id"])
         self.used = False
+        self.video_started = False
 
     @property
     def suppress_listening(self):
-        return self.legacy.suppress_listening
+        return self.video_started or self.legacy.suppress_listening
 
     async def call(self, name, args):
         if not isinstance(args, dict):
@@ -285,9 +286,15 @@ class HouseholdTurn:
                     args = {**args, "room": canonical(args["room"], house.aliases)}
                 return await self.legacy.call(name, args)
             if name == "television":
-                return await television(
+                result = await television(
                     house, args, self.assist.context.context, self.check
                 )
+                if args.get("action") == "launch_title" and result.get("status") in (
+                    "ok",
+                    "sent",
+                ):
+                    self.video_started = True
+                return result
             if name == "home_status":
                 return inspect_house(house.points(), args, house.here, house.aliases)
             if name == "home_history":

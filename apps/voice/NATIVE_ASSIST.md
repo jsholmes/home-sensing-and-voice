@@ -70,5 +70,58 @@ Ask “Is the Den Apple TV playing?”, “Pause the Den TV”, “Resume the De
 “Skip forward on the Den Apple TV” or “Open Stream Plus on the Den Apple TV”.
 Skip moves one step forward or backward. App launch uses one matching installed
 source, ignoring punctuation and treating + as plus. A sent command might still
-be pending. No wake, raw remote keys, deep links or purchases are offered.
+be pending. This basic mode excludes title links, power, raw remote keys and purchases.
 Test with synthetic services via `python -m unittest test_television`.
+
+### Video search and title playback
+
+Use matching versions of the bridge, including `video_catalog.py`, and the entire
+paired component, including `video.py`. Keep both sides disabled until ready
+to commission. Preserve the rest of each private configuration. For the bridge,
+merge these fields into the existing paired profile.
+
+```json
+{
+  "video_enabled": true,
+  "catalog_model": "gpt-5.4-mini",
+  "video_services": ["Apple TV", "Netflix"],
+  "video_seen_titles": []
+}
+```
+
+In the private adapter policy set `video_enabled` to true alongside existing
+`native_assist`, `playback` and `apple_tvs`. Either endpoint can withhold video.
+Roll back by disabling the bridge flag and reloading it, then restoring the
+matched versions and policy as above. Preserve the previous catalog model if
+one is already configured for music.
+
+* “Find a winter comedy we haven't seen.” Discovery makes no player calls.
+  It can skip locally configured titles and the last 64 confirmed starts in
+  this bridge process. That is partial household history. It cannot identify
+  viewers or read individual streaming profiles.
+* “Search Netflix for detective shows.” Jarvis reads out catalog matches.
+  “Show search results for Snow Clock on the Den TV” instead requires the
+  installed Search app, initial keyboard focus off, then Search foreground
+  and new focus on the paired device. Other apps never receive typed text.
+* “Play Snow Clock on the Den TV.” The bridge narrows the US search to supported
+  installed apps and ranks Apple TV ahead of Netflix by default. Naming an app
+  restricts the lookup to that service. Public listings do not establish rights
+  on the viewer's account. Remakes can require a year. A single lookup can use
+  up to two web searches with the configured provider key. The provider sees
+  public search terms, year and catalog names. Keep personal details out of
+  queries. The bridge caches up to 48 successful lookups for reuse within ten
+  minutes. Usual private turn diagnostics apply.
+* The model cannot submit a URL. Only search-sourced paths can reach the
+  adapter, which reconstructs a provider-specific title link and rechecks
+  the target and installed app. It sends at most one launch. It may resume
+  a newly observed paused session with matching app and title. It never
+  presses Select, rents, buys, signs in or switches providers after a launch.
+  Missing or mismatched player metadata leaves playback unconfirmed.
+  Provider-specific routing and automatic start depend on the app.
+
+Run `make test` from the repository root. The catalog and HA services are
+doubles. The paired test uses a local TLS socket. Before physical acceptance,
+check catalog-only results and provider latency separately. With an idle TV
+and the viewer's permission, check each provider, a title page, playback
+state, wrong-title rejection and Search focus separately. Leave uncertain
+results unconfirmed. Verify that normal transport controls still work.

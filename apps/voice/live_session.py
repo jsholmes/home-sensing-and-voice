@@ -542,6 +542,8 @@ async def generate(
             READ_ONLY, home_tools.RULES if native else RULES
         )
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
+        if getattr(tools, "video", None) is not None:
+            request["instructions"] += home_tools.VIDEO_RULES
         if can_flag(tools, trace):
             request["tools"].append(REVIEW)
             request["instructions"] += REVIEW_RULES

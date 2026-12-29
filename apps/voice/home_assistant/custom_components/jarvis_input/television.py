@@ -4,6 +4,7 @@ import asyncio
 import re
 import unicodedata
 
+from . import video
 from .home_model import HERE, OFFLINE, WORLD, Refusal, normalize, string
 
 
@@ -61,11 +62,23 @@ async def television(house, args, context, check):
         "skip_forward",
         "skip_backward",
         "open_app",
+        "video_apps",
+        "show_search",
+        "launch_title",
     ):
         raise Refusal("invalid")
     expected = {"room", "action"}
     if action == "open_app":
         expected.add("app")
+    elif action == "show_search":
+        expected.add("query")
+    elif action == "launch_title":
+        expected.update(("app", "path", "title", "year"))
+    if (
+        action in {"show_search", "launch_title", "video_apps"}
+        and house.policy.get("video_enabled") is not True
+    ):
+        raise Refusal("not_configured")
     if args.keys() != expected or not string(room) or normalize(room) in HERE | WORLD:
         raise Refusal("invalid")
     devices = house.policy.get("apple_tvs", {})
@@ -94,6 +107,22 @@ async def television(house, args, context, check):
             or player.state == "off"
         ):
             raise Refusal("unavailable")
+        if action == "video_apps":
+            sources = player.attributes.get("source_list")
+            if not isinstance(sources, (list, tuple)) or not sources:
+                raise Refusal("catalog_unavailable")
+            return {
+                "status": "ok",
+                "apps": [
+                    app
+                    for app in video.ROUTES
+                    if sum(video.matches(app, s) for s in sources) == 1
+                ],
+            }
+        if action == "show_search":
+            return await video.search(house, player_id, args["query"], context, check)
+        if action == "launch_title":
+            return await video.launch(house, player_id, args, context, check)
         domain, data = "media_player", {"entity_id": player_id}
         if action == "open_app":
             service = "select_source"
