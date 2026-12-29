@@ -124,6 +124,12 @@ class House:
         self.busy = asyncio.Lock()
         self.active = True
 
+    def for_origin(self, policy, check):
+        # Share the physical write lock and pending approval, never the room.
+        scoped = copy.copy(self)
+        scoped.policy, scoped.here, scoped.check = policy, policy["room"], check
+        return scoped
+
     def verify(self):
         if not self.active:
             raise Refusal("expired")
@@ -149,6 +155,15 @@ class House:
         ):
             raise Refusal("invalid")
         requests = args.get("steps")
+        if self.policy.get("follow_device_area") is True and isinstance(requests, list):
+            requests = [
+                dict(s, room="here")
+                if isinstance(s, dict)
+                and s.get("kind") in ("light", "speaker")
+                and "room" not in s
+                else s
+                for s in requests
+            ]
         if isinstance(requests, list) and any(
             isinstance(step, dict) and "room" not in step for step in requests
         ):
@@ -279,6 +294,15 @@ class HouseholdTurn:
         try:
             self.check()
             house.verify()
+            if house.policy.get("follow_device_area") is True:
+                if name == "television" and "room" not in args:
+                    args = dict(args, room="here")
+                if (
+                    name == "home_status"
+                    and args.get("topic") in ("light", "speaker")
+                    and "room" not in args
+                ):
+                    args = dict(args, room="here")
             if name in ("light_status", "music"):
                 if name == "music" and isinstance(args.get("room"), str):
                     from .home_graph import canonical

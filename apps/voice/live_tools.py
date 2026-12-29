@@ -1,6 +1,7 @@
 """Short-lived capability connection to one paired adapter, never a generic HA client."""
 
 import asyncio
+import copy
 import json
 import re
 import ssl
@@ -118,7 +119,17 @@ def server_context(folder):
 
 class Tools:
     def __init__(
-        self, reader, writer, turn, playback, catalog, *, native=False, video=None
+        self,
+        reader,
+        writer,
+        turn,
+        playback,
+        catalog,
+        *,
+        native=False,
+        video=None,
+        area=None,
+        temperature_area=None,
     ):
         self.reader, self.writer, self.turn = reader, writer, turn
         self.playback = playback
@@ -131,6 +142,24 @@ class Tools:
             music_tool(playback, catalog is not None),
             *([home_tools.VIDEO] if self.video else []),
         ]
+        self.area = area if native else None
+        self.temperature_area = temperature_area
+        if self.area is not None:
+            self.specs = copy.deepcopy(self.specs)
+            for spec in self.specs:
+                if spec["name"] not in ("television", "video"):
+                    continue
+                spec["description"] = (
+                    "Find or recommend movies or shows, search a streaming catalog or play an exact title. Never pass URLs or personal information."
+                    if spec["name"] == "video"
+                    else "Paired Apple TV status, playback, one skip or open an installed app."
+                )
+                params = spec["parameters"]
+                params["properties"]["room"]["description"] = (
+                    "Omit for the speaking device's room or specify another room explicitly. Never all. Omit for find."
+                )
+                if "room" in params["required"]:
+                    params["required"].remove("room")
         self.sequence = 0
         self.used = False
         self.searched = False
@@ -170,6 +199,22 @@ class Tools:
     async def invoke(self, name, args):
         if self.broken or self.sequence >= 5 or not isinstance(args, dict):
             return {"status": "unavailable"}
+        if (
+            self.area is not None
+            and name == "home_control"
+            and isinstance(args.get("steps"), list)
+        ):
+            args = {
+                **args,
+                "steps": [
+                    dict(step, room="here")
+                    if isinstance(step, dict)
+                    and step.get("kind") in ("light", "speaker")
+                    and "room" not in step
+                    else step
+                    for step in args["steps"]
+                ],
+            }
         spec = next((s["parameters"] for s in self.specs if s["name"] == name), None)
         if (
             not spec
@@ -178,6 +223,10 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if self.area is not None and (
+            name == "television" or (name == "video" and args["action"] != "find")
+        ):
+            args.setdefault("room", "here")
         if not self.native and self.domain is not None and self.domain != name:
             return {"status": "one_topic_per_turn"}
         self.domain = name

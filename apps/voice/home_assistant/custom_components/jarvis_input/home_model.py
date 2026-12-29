@@ -151,6 +151,8 @@ def canonical_room(name, here, aliases):
     raw = normalize(name)
     if raw in HERE:
         raw = normalize(here)
+        if not raw or raw in WORLD | HERE:
+            raise Refusal("need_room")
     if raw in WORLD:
         return "all"
     return {normalize(k): normalize(v) for k, v in aliases.items()}.get(raw, raw)

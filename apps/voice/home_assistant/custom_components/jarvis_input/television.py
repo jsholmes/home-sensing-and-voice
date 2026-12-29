@@ -79,6 +79,14 @@ async def television(house, args, context, check):
         and house.policy.get("video_enabled") is not True
     ):
         raise Refusal("not_configured")
+    if house.policy.get("follow_device_area") is True and string(room):
+        from .home_graph import canonical
+
+        if normalize(room) in HERE:
+            room = house.here
+            if not room:
+                raise Refusal("need_room")
+        room = canonical(room, house.aliases)
     if args.keys() != expected or not string(room) or normalize(room) in HERE | WORLD:
         raise Refusal("invalid")
     devices = house.policy.get("apple_tvs", {})

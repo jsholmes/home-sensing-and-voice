@@ -206,7 +206,22 @@ class Intercom:
             except (KeyError, AttributeError, ValueError, RuntimeError) as err:
                 _LOGGER.warning("Intercom room check failed (%s)", type(err).__name__)
                 state = "unavailable"
-            yield Room(key, r["name"], state)
+            title = r["name"]
+            if self.paired.policy.get("follow_device_area") is True:
+                from .voice_area import area_name
+
+                try:
+                    title = area_name(
+                        self.hass,
+                        r["device"],
+                        r["satellite"],
+                        self.paired.policy.get("room_aliases", {}),
+                    )
+                except ValueError:
+                    title = ""
+                if not title:
+                    title, state = "Unassigned", "unavailable"
+            yield Room(key, title, state)
 
     async def accept(self, leg, r):
         """Never turn an ordinary single press into intercom audio."""

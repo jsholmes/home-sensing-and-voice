@@ -125,3 +125,31 @@ check catalog-only results and provider latency separately. With an idle TV
 and the viewer's permission, check each provider, a title page, playback
 state, wrong-title rejection and Search focus separately. Leave uncertain
 results unconfirmed. Verify that normal transport controls still work.
+## Follow a Voice PE's area
+
+After pairing, enable `follow_device_area` on both the bridge and the private
+adapter policy to resolve local requests from the registered device area.
+Keep the existing device and satellite IDs, TLS pairing and destination lists.
+With this option on, an unnamed music request targets the room's configured
+Sonos, a movie targets the paired Apple TV there, and “here” targets the
+current area. A named room takes precedence. Only a fresh approved reading
+with one matching label or alias can supply the local temperature.
+
+To admit additional Voice PEs also enable `assigned_voice_pe` on both sides.
+Commission the Nabu Casa Voice PE in ESPHome, give the device a single area
+and explicitly select the same Jarvis assistant. That selection grants the
+same voice tools, cloud processing and configured retention as the original PE.
+Merely discovering a device or using the default assistant does not enroll it.
+An intercom endpoint must still be configured separately. Keep destination
+registrations current when moving a speaker, TV or sensor.
+
+One source can talk to the bridge at a time. A new source or changed area
+resets conversation continuity. Each active turn checks the pairing and
+area again before dispatch. New private traces include the room label.
+Changing the device's area in HA takes effect on the next request. A missing
+or conflicting assignment never routes to the old room.
+
+Verify with the synthetic area and paired channel tests in `make test`.
+After rollout ask what room the device is in. To roll back to a single
+pinned satellite, disable both flags on both ends and restore the static room
+before reloading the adapter and bridge.

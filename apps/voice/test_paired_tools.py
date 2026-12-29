@@ -392,6 +392,49 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(path, str(peer.sent))
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
+    async def test_origin_change_isolates_voice_sessions(self):
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            follow_device_area=True, assigned_voice_pe=True, native_assist=True
+        )
+        for i, room in enumerate(("Den", "Office", "Study")):
+            identity = (
+                test_live.CTX
+                if i < 2
+                else {"device_id": "a" * 32, "satellite_id": "assist_satellite.extra"}
+            )
+            ch = Channel()
+            await ch.open(cfg, tls)
+            ctx = dict(
+                identity, voice_area=room, depth=0, native_assist=True, playback=True
+            )
+            for item in (
+                Transcribe(context=ctx),
+                AudioStart(16000, 2, 1),
+                AudioChunk(16000, 2, 1, test_live.PCM),
+                AudioStop(),
+            ):
+                await ch.write(item.event())
+            receipt = Transcript.from_event(await ch.read())
+            fake = AsyncMock(return_value={"status": "ok", "state": "idle"})
+            worker = asyncio.create_task(ch.serve(receipt.text, fake))
+            async with self.client() as c:
+                await c.write_event(Transcript(receipt.text, context=identity).event())
+                reply = Handled.from_event(await c.read_event())
+            peer = self.peers[i]
+            await asyncio.wait_for(peer.answer.wait(), 1)
+            self.assertIn(
+                '"area": "' + room + '"', peer.sent[-1]["response"]["instructions"]
+            )
+            peer.done([call("television", args={"action": "status"})])
+            peer.delta()
+            peer.done()
+            self.assertEqual(await self.read(reply.text), test_live.PCM)
+            await asyncio.wait_for(worker, 2)
+            fake.assert_awaited_once_with(
+                "television", {"action": "status", "room": "here"}
+            )
+
     async def test_plaintext_downgrade_denied(self):
         self.enable()
         async with self.client() as c:

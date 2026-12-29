@@ -1,9 +1,10 @@
-"""Opt-in progressive Wyoming bridge. Only one paired satellite per process."""
+"""Opt-in progressive Wyoming bridge. One active turn per process, bound to its paired satellite."""
 
 import argparse
 import asyncio
 import copy
 import json
+import re
 import secrets
 import time
 from contextlib import suppress
@@ -68,6 +69,7 @@ class Turn:
     def __init__(self, sequence: int, early: bool, enabled: bool):
         self.sequence = sequence
         self.early = early
+        self.source = None
         self.enabled = enabled
         self.input_ref = "turn" + secrets.token_hex(16)
         self.reply_ref = "reply" + secrets.token_hex(16)
@@ -211,6 +213,7 @@ class LiveBridge(Bridge):
             Catalog(key, cfg["catalog_model"]) if cfg.get("catalog_model") else None
         )
         self.current: Turn | None = None
+        self.last_origin = None
         self.jobs: set[asyncio.Task] = set()
 
     def verified(self, ctx) -> bool:
@@ -219,6 +222,34 @@ class LiveBridge(Bridge):
             and ctx.get("device_id") == self.cfg["device"]
             and ctx.get("satellite_id") == self.cfg["satellite"]
         )
+
+    def routed_origin(self, ctx, secure):
+        # Additional sources require the mutually authenticated HA adapter.
+        if not (
+            secure
+            and self.tls
+            and self.cfg.get("follow_device_area") is True
+            and isinstance(ctx, dict)
+            and ctx.get("native_assist") is True
+            and "voice_area" in ctx
+        ):
+            return None
+        room = ctx["voice_area"]
+        if not isinstance(room, str) or (
+            room and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 '-]{0,47}", room)
+        ):
+            raise ValueError("invalid voice area")
+        device, satellite = ctx.get("device_id"), ctx.get("satellite_id")
+        if not self.verified(ctx) and not (
+            self.cfg.get("assigned_voice_pe") is True
+            and room
+            and isinstance(device, str)
+            and re.fullmatch("[a-f0-9]{32}", device)
+            and isinstance(satellite, str)
+            and re.fullmatch(r"assist_satellite\.[a-z0-9_]{1,200}", satellite)
+        ):
+            raise ValueError("unverified microphone")
+        return (device, satellite, room)
 
     def finish(self, turn: Turn, result: str) -> None:
         if self.current is not turn:
@@ -350,17 +381,30 @@ class LiveBridge(Bridge):
     ) -> None:
         # Legacy STT has no device identity. Keep those frames local until
         # the conversation service verifies both IDs. Reject a mismatched claim.
-        if transcribe.context is not None and not self.verified(transcribe.context):
+        origin = self.routed_origin(transcribe.context, secure)
+        if (
+            transcribe.context is not None
+            and not origin
+            and not self.verified(transcribe.context)
+        ):
             raise ValueError("wrong microphone")
-        early = self.verified(transcribe.context)
+        early = bool(origin) or self.verified(transcribe.context)
         if secure and not early or self.tls and not secure:
             raise ValueError("paired transport required")
         if secure:
             depth = transcribe.context.get("depth")
             if type(depth) is not int or not 0 <= depth <= 2:
                 raise ValueError("invalid continuation")
+        if self.current and self.current.source != origin:
+            raise ValueError("another satellite is busy")
         turn = self.begin(early)
+        turn.source = origin
         try:
+            if self.last_origin != origin:
+                self.provider.discard()
+                if self.dialog:
+                    self.dialog.reset()
+                self.last_origin = origin
             gate = None
             if secure:
                 ctx = transcribe.context
@@ -408,6 +452,8 @@ class LiveBridge(Bridge):
                     self.catalog,
                     native=native,
                     video=self.video if ctx.get("video_enabled") is True else None,
+                    area=origin[2] if origin else None,
+                    temperature_area=ctx.get("temperature_area") if origin else None,
                 )
             converter = AudioChunkConverter(rate=24000, width=2, channels=1)
             size = 0
@@ -518,7 +564,16 @@ class LiveBridge(Bridge):
             or not turn.ended
             or turn.paired.is_set()
             or request.text != turn.input_ref
-            or not self.verified(request.context)
+            or not (
+                self.verified(request.context)
+                if turn.source is None
+                else isinstance(request.context, dict)
+                and (
+                    request.context.get("device_id"),
+                    request.context.get("satellite_id"),
+                )
+                == turn.source[:2]
+            )
         ):
             if (
                 turn
@@ -540,6 +595,8 @@ class LiveBridge(Bridge):
                 ASR,
                 followup="followup" in turn.times,
             )
+            if turn.source:
+                turn.trace.data["voice_area"] = turn.source[2] or "Unassigned"
             if turn.rolling and "followup" in turn.times:
                 turn.trace.data["followup_decision"] = "pending"
             capabilities = None

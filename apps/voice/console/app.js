@@ -563,7 +563,7 @@ function turnFacts(t, r) {
   const d = t.record;
   return `<section class="turn-facts"><h3>Turn details</h3>
  ${facts([
-   ["Room", sys().title],
+   ["Room", d.voice_area || sys().title],
    ["Source", d.followup ? "Follow-up" : "Wake word"],
    ["Delivery", label(d.outcome)],
    ["Voice model", d.model],
@@ -610,7 +610,7 @@ function renderTurn(t) {
   $("#detail").innerHTML = `
  <header class="turn-header">
   <button class="mobile-back" data-action="list">${icon("previous")} History</button>
-  <div class="location">${icon("device", 19)}<strong>${esc(sys().title)}</strong><span>/</span>${d.followup ? "Follow-up" : "Wake word"}</div>
+  <div class="location">${icon("device", 19)}<strong>${esc(d.voice_area || sys().title)}</strong><span>/</span>${d.followup ? "Follow-up" : "Wake word"}</div>
   <div class="stepper">${
     !r.archived && session.length > 1
       ? `<span>Turn ${i + 1} of ${session.length}</span>
