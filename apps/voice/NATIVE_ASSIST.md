@@ -58,3 +58,17 @@ The check exercises installed intent matching, service arguments, percentage con
 From the repository root run `make setup`, `make test`, `make demo-voice` and `make replay-voice`. Tests exercise simulated targets, a real loopback TLS exchange, missing scope, ambiguity, inactivity gaps, stale approvals, duplicate effects and false success reports. Live checks require explicit authorization and isolated doubles first. Check real readbacks against HA, then supervise one reversible fixture change, restore it and verify. Measure time to first useful sound at the satellite separately from bridge time. Keep normal logs free of audio, transcripts, names and service data.
 
 For rollback select the verified local assistant on this satellite first. Stop the correct idle bridge, restore its previous launcher and runtime, restore the previous component and policy as a matched pair, check Core configuration and restart. Preserve original certificates and other settings. Verify the local assistant, affected assistant and protected configuration independently. Revoking an in-memory request does not undo an action already sent.
+
+## Paired Apple TV
+
+With native Assist and playback enabled, configure the optional private policy
+field `apple_tvs` as a map of room names to paired Home Assistant device IDs.
+Keep the IDs out of source control. The Apple TV remote and player must be
+enabled on the same integration entry and assigned to the named room.
+
+Ask “Is the Den Apple TV playing?”, “Pause the Den TV”, “Resume the Den TV”,
+“Skip forward on the Den Apple TV” or “Open Stream Plus on the Den Apple TV”.
+Skip moves one step forward or backward. App launch uses one matching installed
+source, ignoring punctuation and treating + as plus. A sent command might still
+be pending. No wake, raw remote keys, deep links or purchases are offered.
+Test with synthetic services via `python -m unittest test_television`.

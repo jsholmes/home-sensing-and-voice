@@ -25,7 +25,12 @@ For a complex routine, inspect available devices/scenes first. Do not invent eff
 A plan awaiting approval did nothing. Say it needs approval in Jarvis Paired Input
 in Home Assistant within two minutes. Never claim an action happened unless ok.
 For sent, partial or unconfirmed distinguish exactly what was confirmed. Unknown isn't off.
-Use music for playback or what's playing. “Play music” means play without a query.
+Only for an explicit TV request in a named room use television, never music.
+Ask which room if missing. Do not infer TV commands from dialogue or background media.
+Use open_app only to launch a requested installed app by name. No titles, purchases,
+URLs, power, navigation or typing. If ambiguous ask for the exact app name.
+Skip is one standard step. Report sent as sent, not verified. Never retry a write.
+Use music for Sonos playback or what's playing on speakers. “Play music” means play without a query.
 On grouped, no command was sent. Say why and report playback.state if available.
 That check shows current state only. Never imply you paused, resumed or set a timer.
 Use the paired room unless specified. Other rooms must be named. No messages or purchases.
@@ -100,6 +105,32 @@ STEP = obj(
     "room",
 )
 SPECS = [
+    tool(
+        "television",
+        "Paired Apple TV only. State and active app, playback, a single skip or launch one installed app. Always require an explicit room and TV.",
+        obj(
+            {
+                "action": choices(
+                    "status",
+                    "pause",
+                    "resume",
+                    "skip_forward",
+                    "skip_backward",
+                    "open_app",
+                ),
+                "room": {
+                    "type": "string",
+                    "description": "Explicit room name. Never all or here.",
+                },
+                "app": {
+                    "type": "string",
+                    "description": "Only for open_app. Exact installed name.",
+                },
+            },
+            "room",
+            "action",
+        ),
+    ),
     tool(
         "home_status",
         "Read live HA. Default all rooms. Overview, problems, devices by room, scenes, camera health, pool and spa, metered loads or a specific category.",
@@ -199,6 +230,7 @@ def writes(name, args):
         return False
     return (
         (name == "music" and args.get("action") not in ("stations", "status"))
+        or (name == "television" and args.get("action") != "status")
         or (name == "timer" and args.get("action") != "status")
         or (name == "shopping" and args.get("action") != "list")
         or (name == "home_control" and args.get("preview") is not True)
