@@ -392,6 +392,113 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(path, str(peer.sent))
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
+    async def overlap_input(self, cfg, tls, identity, room, depth=0):
+        ch = Channel()
+        await ch.open(cfg, tls)
+        self.addCleanup(ch.close)
+        ctx = dict(
+            identity,
+            voice_area=room,
+            depth=depth,
+            native_assist=True,
+            playback=True,
+            can_listen=True,
+        )
+        for item in (
+            Transcribe(context=ctx),
+            AudioStart(16000, 2, 1),
+            AudioChunk(16000, 2, 1, test_live.PCM),
+            AudioStop(),
+        ):
+            await ch.write(item.event())
+        event = await ch.read()
+        self.assertTrue(Transcript.is_type(event.type), event.type)
+        receipt = Transcript.from_event(event)
+        fake = AsyncMock(return_value={"status": "ok", "state": "idle"})
+        worker = asyncio.create_task(ch.serve(receipt.text, fake))
+        self.addCleanup(worker.cancel)
+        return receipt.text, fake, worker
+
+    async def test_simultaneous_devices(self):
+        import base64
+
+        from diagnostics import Dialog
+
+        cfg, tls = self.enable()
+        first = test_live.CTX
+        other = {"device_id": "a" * 32, "satellite_id": "assist_satellite.other"}
+        self.bridge.cfg.update(
+            follow_device_area=True,
+            assigned_voice_pe=True,
+            native_assist=True,
+            recover_context=True,
+        )
+        self.bridge.dialog = Dialog(60, None, True)
+        a, fa, wa = await self.overlap_input(cfg, tls, first, "Den")
+        b, fb, wb = await self.overlap_input(cfg, tls, other, "Loft")
+        pair = test_live.LiveTests.pair
+        rb = await pair(self, b, other)
+        ra = await pair(self, a, first)
+        self.assertNotEqual(ra, rb)
+        p, q = self.peers
+        for peer, room in [(p, "Den"), (q, "Loft")]:
+            await asyncio.wait_for(peer.answer.wait(), 1)
+            self.assertIn(
+                '"area": "' + room + '"', peer.sent[-1]["response"]["instructions"]
+            )
+        self.assertNotEqual(
+            self.bridge.current.trace.data["session"],
+            self.bridge.sessions[other["device_id"]].current.trace.data["session"],
+        )
+        q.done([call("television", args={"action": "status"})])
+        distinct = b"\x20\x00" * 2400
+        q.queue.put_nowait(
+            dict(
+                type="response.output_audio.delta",
+                delta=base64.b64encode(distinct).decode(),
+            )
+        )
+        q.done()
+        self.assertEqual(await self.read(rb), distinct)
+        await asyncio.wait_for(wb, 1)
+        fb.assert_awaited_once_with("television", {"action": "status", "room": "here"})
+        fa.assert_not_awaited()
+        self.assertFalse(wa.done())
+        q.answer.clear()
+        b2, _, w2 = await self.overlap_input(cfg, tls, other, "Loft", 1)
+        r2 = await pair(self, b2, other)
+        await asyncio.wait_for(q.answer.wait(), 1)
+        self.assertEqual(len(self.peers), 2)
+        self.assertTrue(self.bridge.sessions[other["device_id"]].current.reused)
+        p.delta()
+        p.done()
+        self.assertEqual(await self.read(ra), test_live.PCM)
+        await asyncio.wait_for(wa, 1)
+        q.delta()
+        q.done()
+        self.assertEqual(await self.read(r2), test_live.PCM)
+        await asyncio.wait_for(w2, 1)
+        self.assertEqual(len(self.bridge.calls), 3)
+        self.assertEqual(self.bridge.sequence, 3)
+
+    async def test_overlap_rejects_wrong_identity_and_preserves_other_device(self):
+        cfg, tls = self.enable()
+        other = {"device_id": "a" * 32, "satellite_id": "assist_satellite.other"}
+        self.bridge.cfg.update(
+            follow_device_area=True, assigned_voice_pe=True, native_assist=True
+        )
+        a, _, wa = await self.overlap_input(cfg, tls, test_live.CTX, "Den")
+        b, _, wb = await self.overlap_input(cfg, tls, other, "Den")
+        pair = test_live.LiveTests.pair
+        self.assertIsNone(await pair(self, b, test_live.CTX))
+        await asyncio.wait_for(wb, 1)
+        ra = await pair(self, a, test_live.CTX)
+        self.peers[0].delta()
+        self.peers[0].done()
+        self.assertEqual(await self.read(ra), test_live.PCM)
+        await asyncio.wait_for(wa, 1)
+        self.assertIsNone(await pair(self, b, other))
+
     async def test_origin_change_isolates_voice_sessions(self):
         cfg, tls = self.enable()
         self.bridge.cfg.update(

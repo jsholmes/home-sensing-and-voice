@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+from contextlib import contextmanager
 from datetime import timedelta
 from functools import partial
 
@@ -121,8 +122,22 @@ class House:
         self.here = policy["room"]
         self.aliases = policy.get("room_aliases", {})
         self.review = Review()
-        self.busy = asyncio.Lock()
+        self.busy = set()
         self.active = True
+
+    @contextmanager
+    def reserve(self, entities, *, scene=False):
+        """Reserve a plan atomically. Scenes can also affect unnamed entities."""
+        keys = set(entities)
+        if scene:
+            keys.add("*")
+        if "*" in self.busy or (scene and self.busy) or self.busy.intersection(keys):
+            raise Refusal("busy")
+        self.busy.update(keys)
+        try:
+            yield
+        finally:
+            self.busy.difference_update(keys)
 
     def for_origin(self, policy, check):
         # Share the physical write lock and pending approval, never the room.
@@ -204,9 +219,10 @@ class House:
 
     async def execute(self, assist, steps, requests, check):
         """Preflight all steps before one pass. No retries, including after a timeout."""
-        if self.busy.locked():
-            raise Refusal("busy")
-        async with self.busy:
+        with self.reserve(
+            (p.eid for s in steps for p in s.targets),
+            scene=any(s.kind == "scene" for s in steps),
+        ):
             commands = self.compile(steps)
             if any(c.intent and all(p.exposed for p in c.targets) for c in commands):
                 try:

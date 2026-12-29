@@ -226,6 +226,31 @@ class Location(unittest.IsolatedAsyncioTestCase):
             "invalid",
         )
 
+    def test_parallel_writes_only_for_independent_targets(self):
+        from fixture_house.home_model import Refusal
+
+        other = self.base.for_origin(dict(self.policy, room="Hall"), lambda: None)
+        with self.base.reserve(["light.desk", "media_player.study"]):
+            with other.reserve(["light.hall"]):
+                self.assertEqual(len(self.base.busy), 3)
+            with (
+                self.assertRaisesRegex(Refusal, "busy"),
+                other.reserve(["media_player.study", "light.hall"]),
+            ):
+                pass
+            with (
+                self.assertRaisesRegex(Refusal, "busy"),
+                other.reserve(["scene.test"], scene=True),
+            ):
+                pass
+        with other.reserve(["scene.test"], scene=True):
+            with (
+                self.assertRaisesRegex(Refusal, "busy"),
+                self.base.reserve(["light.desk"]),
+            ):
+                pass
+        self.assertFalse(self.base.busy)
+
     def test_non_primary_source_requires_paired_channel(self):
         bridge = object.__new__(LiveBridge)
         bridge.tls = True

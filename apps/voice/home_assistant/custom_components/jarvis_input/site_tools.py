@@ -78,8 +78,14 @@ def observed(before, after, service):
     )
 
 
-def tool_set(hass, policy, check):
+def tool_set(hass, policy, check, reserve=None):
     async def act(eid, service, data):
+        if reserve is None:
+            return await perform(eid, service, data)
+        with reserve((eid,)):
+            return await perform(eid, service, data)
+
+    async def perform(eid, service, data):
         check()
         before = hass.states.get(eid)
         # A radio start can look paused for several seconds. Leave headroom

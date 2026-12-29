@@ -1,4 +1,4 @@
-"""Opt-in progressive Wyoming bridge. One active turn per process, bound to its paired satellite."""
+"""Opt-in progressive Wyoming bridge. One independent conversation per authenticated satellite."""
 
 import argparse
 import asyncio
@@ -136,6 +136,30 @@ class Turn:
         )
 
 
+class DeviceSession:
+    """Never share a live model socket, video choices or history between microphones."""
+
+    def __init__(self, cfg, key, journal):
+        recover = cfg.get("recover_context") is True
+        idle = cfg.get("idle_seconds", 600)
+        self.dialog = Dialog(idle, journal, recover) if journal or recover else None
+        self.provider = RealtimeSession(
+            key,
+            idle,
+            transcribe=self.dialog is not None,
+            voice=cfg.get("voice", "marin"),
+            voice_style=cfg.get("voice_style", "default"),
+        )
+        self.video = VideoCatalog.configured(key, cfg)
+        self.current: Turn | None = None
+        self.last_origin = None
+
+    def reset(self):
+        self.provider.discard()
+        if self.dialog:
+            self.dialog.reset()
+
+
 class LiveBridge(Bridge):
     def __init__(self, cfg, key):
         super().__init__(cfg, key)
@@ -161,18 +185,8 @@ class LiveBridge(Bridge):
             if cfg.get("transcript_dir")
             else None
         )
-        recover = cfg.get("recover_context") is True
-        idle = cfg.get("idle_seconds", 600)
-        self.dialog = (
-            Dialog(idle, self.journal, recover) if self.journal or recover else None
-        )
-        self.provider = RealtimeSession(
-            key,
-            idle,
-            transcribe=self.dialog is not None,
-            voice=cfg.get("voice", "marin"),
-            voice_style=cfg.get("voice_style", "default"),
-        )
+        self.primary = DeviceSession(cfg, key, self.journal)
+        self.sessions = {cfg["device"]: self.primary}
         self.info = copy.deepcopy(LIVE_INFO)
         # Home Assistant shows the voice description in its selector.
         voice = self.info.tts[0].voices[0]
@@ -208,13 +222,79 @@ class LiveBridge(Bridge):
             else:
                 from turn_assessment import Assessor
             self.assessor = Assessor(key, cfg["assessment_model"])
-        self.video = VideoCatalog.configured(key, cfg)
         self.catalog = (
             Catalog(key, cfg["catalog_model"]) if cfg.get("catalog_model") else None
         )
-        self.current: Turn | None = None
-        self.last_origin = None
         self.jobs: set[asyncio.Task] = set()
+
+    @property
+    def current(self):
+        return self.primary.current
+
+    @property
+    def provider(self):
+        return self.primary.provider
+
+    @property
+    def dialog(self):
+        return self.primary.dialog
+
+    @dialog.setter
+    def dialog(self, value):
+        self.primary.dialog = value
+
+    @property
+    def video(self):
+        return self.primary.video
+
+    @video.setter
+    def video(self, value):
+        self.primary.video = value
+
+    def session_for(self, origin):
+        device = origin[0] if origin else self.cfg["device"]
+        if device in self.sessions:
+            session = self.sessions.pop(device)
+        else:
+            if len(self.sessions) >= 16:
+                # Evict only the oldest inactive secondary device. The primary
+                # is also used for legacy calls and is never evicted.
+                victim = next(
+                    (
+                        k
+                        for k, v in self.sessions.items()
+                        if v is not self.primary and v.current is None
+                    ),
+                    None,
+                )
+                if victim is None:
+                    raise ValueError("busy")
+                old = self.sessions.pop(victim)
+                old.reset()
+                job = asyncio.create_task(old.provider.close())
+                self.jobs.add(job)
+                job.add_done_callback(self.jobs.discard)
+            session = DeviceSession(self.cfg, self.key, self.journal)
+        self.sessions[device] = session
+        if session.last_origin != origin:
+            if session.current:
+                raise ValueError("source changed while active")
+            session.reset()
+            if session.last_origin is not None:
+                session.video = VideoCatalog.configured(self.key, self.cfg)
+            session.last_origin = origin
+        return session
+
+    def lookup(self, token, field):
+        # The Wyoming conversation and TTS stages arrive on fresh connections.
+        return next(
+            (
+                s.current
+                for s in self.sessions.values()
+                if s.current and getattr(s.current, field) == token
+            ),
+            None,
+        )
 
     def verified(self, ctx) -> bool:
         return (
@@ -252,9 +332,9 @@ class LiveBridge(Bridge):
         return (device, satellite, room)
 
     def finish(self, turn: Turn, result: str) -> None:
-        if self.current is not turn:
+        if turn.session.current is not turn:
             return
-        self.current = None
+        turn.session.current = None
         turn.finished.set()
         turn.backup.clear()
         turn.playable.set()
@@ -268,7 +348,7 @@ class LiveBridge(Bridge):
                 turn.outgoing.get_nowait()
             turn.outgoing.put_nowait(None)
         if result != "answer_written" and turn.worker:
-            self.provider.discard(
+            turn.session.provider.discard(
                 cancel=turn.paired.is_set()
                 and not turn.ignored
                 and "validated" not in turn.times
@@ -297,32 +377,36 @@ class LiveBridge(Bridge):
         )
 
     async def close(self):
-        if self.current:
-            self.finish(self.current, "aborted")
+        for session in self.sessions.values():
+            if session.current:
+                self.finish(session.current, "aborted")
+            if session.dialog:
+                session.dialog.reset()
         if self.jobs:
             await asyncio.gather(*tuple(self.jobs), return_exceptions=True)
-        await self.provider.close()
-        if self.dialog:
-            self.dialog.reset()
+        await asyncio.gather(*(s.provider.close() for s in self.sessions.values()))
         if self.journal:
             await self.journal.close()
 
-    def begin(self, early: bool) -> Turn:
+    def begin(self, early: bool, origin=None) -> Turn:
+        session = self.session_for(origin)
         if (
-            self.current
+            session.current
             and early
-            and self.current.paired.is_set()
-            and (self.current.claimed or self.cfg.get("defer_playback") is True)
+            and session.current.paired.is_set()
+            and (session.current.claimed or self.cfg.get("defer_playback") is True)
         ):
-            self.finish(self.current, "interrupted")
-        if self.current is not None:
+            self.finish(session.current, "interrupted")
+        if session.current is not None:
             raise ValueError("busy")
         now = time.monotonic()
         self.calls = [t for t in self.calls if now - t < 3600]
         self.sequence += 1
-        self.current = turn = Turn(
+        session.current = turn = Turn(
             self.sequence, early, self.cfg.get("stage_timings") is True
         )
+        turn.session = session
+        turn.source = origin
         if len(self.calls) >= 30:
             turn.failure = "limited"
         return turn
@@ -330,7 +414,14 @@ class LiveBridge(Bridge):
     def start(self, turn: Turn) -> None:
         if turn.worker is not None or turn.failure:
             return
-        self.calls.append(time.monotonic())
+        # Two microphones can be waiting for speech at the quota boundary.
+        now = time.monotonic()
+        self.calls = [t for t in self.calls if now - t < 3600]
+        if len(self.calls) >= 30:
+            turn.failure = "limited"
+            turn.listen_again = False
+            return
+        self.calls.append(now)
         turn.worker = task = asyncio.create_task(self.produce(turn))
         self.jobs.add(task)
         task.add_done_callback(self.jobs.discard)
@@ -338,14 +429,14 @@ class LiveBridge(Bridge):
     async def produce(self, turn: Turn) -> None:
         try:
             async with asyncio.timeout(32):
-                ws, turn.reused = await self.provider.borrow()
+                ws, turn.reused = await turn.session.provider.borrow()
                 turn.mark("session_ready")
                 await upload(ws, turn.frames(), turn.mark)
                 await turn.paired.wait()
             async with asyncio.timeout(PROVIDER_TIMEOUT):
                 background = None
-                if self.dialog and turn.trace and not turn.reused:
-                    background = await self.dialog.background(turn.trace)
+                if turn.session.dialog and turn.trace and not turn.reused:
+                    background = await turn.session.dialog.background(turn.trace)
                 answered = await generate(
                     ws,
                     turn.readings if self.paired_readings else self.rooms,
@@ -355,11 +446,11 @@ class LiveBridge(Bridge):
                     tools=turn.tools,
                     trace=turn.trace,
                     background=background,
-                    voice_style=self.provider.voice_style,
+                    voice_style=turn.session.provider.voice_style,
                     screen_followup=turn.rolling and "followup" in turn.times,
                 )
             if answered:
-                self.provider.release()
+                turn.session.provider.release()
             else:
                 # Throw away the entire socket, including the ignored input.
                 # finish() handles the async drain and local trace.
@@ -371,8 +462,8 @@ class LiveBridge(Bridge):
             # Never print provider text, requests, audio or credentials.
             turn.failure = type(exc).__name__
             turn.mark("failed")
-            if self.current is turn:
-                self.provider.discard(cancel=turn.paired.is_set())
+            if turn.session.current is turn:
+                turn.session.provider.discard(cancel=turn.paired.is_set())
         await turn.outgoing.put(None)
         turn.playable.set()
 
@@ -395,16 +486,8 @@ class LiveBridge(Bridge):
             depth = transcribe.context.get("depth")
             if type(depth) is not int or not 0 <= depth <= 2:
                 raise ValueError("invalid continuation")
-        if self.current and self.current.source != origin:
-            raise ValueError("another satellite is busy")
-        turn = self.begin(early)
-        turn.source = origin
+        turn = self.begin(early, origin)
         try:
-            if self.last_origin != origin:
-                self.provider.discard()
-                if self.dialog:
-                    self.dialog.reset()
-                self.last_origin = origin
             gate = None
             if secure:
                 ctx = transcribe.context
@@ -451,7 +534,9 @@ class LiveBridge(Bridge):
                     playback,
                     self.catalog,
                     native=native,
-                    video=self.video if ctx.get("video_enabled") is True else None,
+                    video=turn.session.video
+                    if ctx.get("video_enabled") is True
+                    else None,
                     area=origin[2] if origin else None,
                     temperature_area=ctx.get("temperature_area") if origin else None,
                 )
@@ -549,7 +634,7 @@ class LiveBridge(Bridge):
     async def finish_text(self, trace, pcm, finished, prior, capabilities):
         """Finish the paired transcript without delaying playback or a new turn."""
         if pcm:
-            await complete_input(trace, self.provider.key, pcm)
+            await complete_input(trace, self.key, pcm)
         if self.assessor and capabilities:
             await finished.wait()
             if not trace.user_ready.is_set():
@@ -558,7 +643,7 @@ class LiveBridge(Bridge):
             await self.assessor.assess(trace, prior, capabilities)
 
     async def pair(self, request: Transcript, writer, reader=None):
-        turn = self.current
+        turn = self.lookup(request.text, "input_ref")
         if (
             turn is None
             or not turn.ended
@@ -587,8 +672,8 @@ class LiveBridge(Bridge):
         if turn.ignored:
             await self.end_followup(turn, writer)
             return
-        if self.dialog:
-            turn.trace = self.dialog.add(
+        if turn.session.dialog:
+            turn.trace = turn.session.dialog.add(
                 turn.sequence,
                 turn.start,
                 MODEL,
@@ -603,8 +688,8 @@ class LiveBridge(Bridge):
             prior = None
             if self.assessor and turn.tools and not turn.failure:
                 capabilities = self.assessor.capabilities(turn.tools)
-                if turn.trace.data["followup"] and len(self.dialog.recent) > 1:
-                    prior = tuple(self.dialog.recent)[:-1]
+                if turn.trace.data["followup"] and len(turn.session.dialog.recent) > 1:
+                    prior = tuple(turn.session.dialog.recent)[:-1]
             if (turn.backup or capabilities) and not turn.failure:
                 job = asyncio.create_task(
                     self.finish_text(
@@ -631,13 +716,13 @@ class LiveBridge(Bridge):
                     timeout=FIRST_AUDIO_TIMEOUT,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
-                if self.current is not turn or closed in done:
+                if turn.session.current is not turn or closed in done:
                     raise EOFError
                 if not done:
                     turn.failure = "FirstAudioTimeout"
                     turn.mark("failed")
                     turn.worker.cancel()
-                    self.provider.discard(cancel=True)
+                    turn.session.provider.discard(cancel=True)
                     turn.worker = None
             except BaseException:
                 self.finish(turn, "aborted")
@@ -646,7 +731,7 @@ class LiveBridge(Bridge):
                 for waiter in waiters:
                     waiter.cancel()
                 await asyncio.gather(*waiters, return_exceptions=True)
-            if self.current is not turn:
+            if turn.session.current is not turn:
                 raise EOFError
         if turn.ignored:
             await self.end_followup(turn, writer)
@@ -668,7 +753,7 @@ class LiveBridge(Bridge):
         )
 
     async def play(self, token: str, streaming: bool, reader, writer) -> None:
-        turn = self.current
+        turn = self.lookup(token, "reply_ref")
         if (
             turn is None
             or not turn.paired.is_set()
@@ -702,14 +787,14 @@ class LiveBridge(Bridge):
                 finally:
                     if not next_frame.done():
                         next_frame.cancel()
-                if self.current is not turn:
+                if turn.session.current is not turn:
                     break
                 final = audio is None
                 if not final and source_rate != 24000:
                     audio = convert.convert(AudioChunk(source_rate, 2, 1, audio)).audio
                 audio = level.process(audio or b"", final=final)
                 for i in range(0, len(audio), 8192):
-                    if self.current is not turn:
+                    if turn.session.current is not turn:
                         break
                     await async_write_event(
                         AudioChunk(24000, 2, 1, audio[i : i + 8192]).event(), writer
@@ -720,7 +805,7 @@ class LiveBridge(Bridge):
                     sent = True
                 if final:
                     break
-            if self.current is not turn:
+            if turn.session.current is not turn:
                 result = "interrupted"
             elif turn.failure or not sent:
                 await async_write_event(AudioChunk(24000, 2, 1, CUE).event(), writer)

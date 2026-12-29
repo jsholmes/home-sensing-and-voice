@@ -95,10 +95,8 @@ async def television(house, args, context, check):
         raise Refusal("not_configured")
     target = matches[0]
     hass = house.hass
-    if house.busy.locked():
-        raise Refusal("busy")
-    async with house.busy:
-        player_id, remote_id = entities(hass, devices[target], target)
+    player_id, remote_id = entities(hass, devices[target], target)
+    with house.reserve((player_id, remote_id)):
         player = hass.states.get(player_id)
         remote = hass.states.get(remote_id)
         if not player or player.state in OFFLINE or player.attributes.get("restored"):

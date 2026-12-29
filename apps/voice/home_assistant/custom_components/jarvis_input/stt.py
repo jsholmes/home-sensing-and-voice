@@ -1,9 +1,10 @@
-"""STT transport for a single paired, local-wake satellite."""
+"""STT transport for independently verified local-wake satellites."""
 
 import asyncio
 import logging
 import re
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from homeassistant.components import stt
@@ -16,7 +17,7 @@ from wyoming.asr import Transcribe, Transcript
 from wyoming.audio import AudioChunk, AudioStart, AudioStop
 
 from . import DOMAIN, voice_area
-from .gate import PairError, paired_frames
+from .gate import PairError, identify, paired_frames
 from .home_runtime import House, HouseholdTurn
 from .household import speech_gate
 from .link import Channel, load_policy
@@ -54,6 +55,18 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities([paired])
 
 
+@dataclass
+class Conversation:
+    current: object = None
+    pending: tuple | None = None
+
+
+async def prepend(first, source):
+    yield first
+    async for frame in source:
+        yield frame
+
+
 class PairedInput(stt.SpeechToTextEntity):
     _attr_name = "Jarvis Paired Input"
     supported_languages = ["en"]
@@ -66,8 +79,7 @@ class PairedInput(stt.SpeechToTextEntity):
     def __init__(self, entry, setup=None):
         self.entry = entry
         self.policy, self.tls = setup or ({}, None)
-        self.pending = None
-        self.current = None
+        self.conversations = {}
         self.house = None
         self.intercom = None
         self.config = entry.data
@@ -96,25 +108,33 @@ class PairedInput(stt.SpeechToTextEntity):
         try:
             cfg = self.config
             runtime = self.hass.data[KEY_ASSIST_PIPELINE]
-            if self.intercom and self.intercom.replies.open:
-                # The satellite's ask_question turn must end at STT. Keep its
-                # entire stream outside the assistant, including on failure.
-                self.pending = self.current = None
-                self._check_site()
-                await self.intercom.replies.capture(stream)
-                return stt.SpeechResult("intercom", stt.SpeechResultState.SUCCESS)
             routed = (
                 self.tls
                 and self.house
                 and self.policy.get("follow_device_area") is True
             )
+            selected = first = None
             if routed:
-                active = runtime.pipeline_runs._pipeline_runs.get(
-                    cfg["pipeline_id"], {}
+                stream = aiter(stream)
+                selected, first = await identify(
+                    runtime, cfg, self.entity_id, DeviceAudioQueue, stream
                 )
-                if len(active) != 1:
-                    raise PairError("ambiguous source")
-                run = next(iter(active.values()))
+            if selected is None and self.intercom and self.intercom.replies.open:
+                # Never send STT-only replies to the model. The intercom has
+                # its own separate per-device frame witness.
+                for invited in self.intercom.replies.open:
+                    state = self.conversations.pop(invited, None)
+                    if state:
+                        state.current = state.pending = None
+                self._check_site()
+                await self.intercom.replies.capture(
+                    prepend(first, stream) if routed else stream
+                )
+                return stt.SpeechResult("intercom", stt.SpeechResultState.SUCCESS)
+            if routed:
+                if selected is None:
+                    raise PairError("unwitnessed source")
+                run = selected
                 origin = voice_area.source(self.hass, run, cfg, self.policy)
                 device, satellite, room = origin
                 cfg = {**cfg, "device_id": device, "satellite_id": satellite}
@@ -139,15 +159,19 @@ class PairedInput(stt.SpeechToTextEntity):
                 )
             async with asyncio.timeout(25):
                 with paired_frames(
-                    runtime, cfg, self.entity_id, DeviceAudioQueue
+                    runtime, cfg, self.entity_id, DeviceAudioQueue, selected
                 ) as check:
                     active = runtime.pipeline_runs._pipeline_runs[cfg["pipeline_id"]]
-                    run = next(iter(active.values()))
+                    run = selected or next(iter(active.values()))
+                    state = self.conversations.setdefault(
+                        cfg["device_id"], Conversation()
+                    )
                     debug = runtime.pipeline_debug.get(cfg["pipeline_id"], {}).get(
                         run.id
                     )
+                    state.current = None
                     depth = 0
-                    pending, self.pending = self.pending, None
+                    pending, state.pending = state.pending, None
                     if (
                         pending
                         and time.monotonic() < pending[0]
@@ -157,7 +181,6 @@ class PairedInput(stt.SpeechToTextEntity):
                         # Music may have started after HA was given the continuation flag.
                         if previous.suppress_listening or not debug:
                             return stt.SpeechResult("", stt.SpeechResultState.SUCCESS)
-                    self.current = None
                     if self.tls:
                         ctx.update(
                             depth=depth,
@@ -171,6 +194,8 @@ class PairedInput(stt.SpeechToTextEntity):
                         )
 
                     async def verified():
+                        if routed:
+                            yield first
                         async for frame in stream:
                             check(frame)
                             yield frame
@@ -225,11 +250,16 @@ class PairedInput(stt.SpeechToTextEntity):
                         if routed
                         else self.policy
                     )
-                    tools = tool_set(self.hass, policy, check_origin)
+                    tools = tool_set(
+                        self.hass,
+                        policy,
+                        check_origin,
+                        self.house.reserve if self.house else None,
+                    )
                     if self.house:
 
                         def check_current():
-                            if self.current is not tools:
+                            if state.current is not tools:
                                 raise PairError("turn expired")
                             check_origin()
 
@@ -240,7 +270,7 @@ class PairedInput(stt.SpeechToTextEntity):
                         )
                         tools = HouseholdTurn(house, tools, run.context, check_current)
                         tools.origin = origin
-                    self.current = tools
+                    state.current = tools
                     rolling = (
                         ctx["can_listen"]
                         and ctx["rolling_followups"]
@@ -252,19 +282,19 @@ class PairedInput(stt.SpeechToTextEntity):
                         and ctx["can_listen"]
                         and depth < 2
                     ):
-                        self.pending = time.monotonic() + 90, depth + 1, tools
+                        state.pending = time.monotonic() + 90, depth + 1, tools
 
                     def arm():
-                        if self.current is not tools or tools.suppress_listening:
+                        if state.current is not tools or tools.suppress_listening:
                             return False
                         check_origin()
                         # Depth 2 represents any subsequent continuation. It
                         # never wraps back to a fresh (ungated) wake.
-                        self.pending = time.monotonic() + 90, min(depth + 1, 2), tools
+                        state.pending = time.monotonic() + 90, min(depth + 1, 2), tools
                         return True
 
                     async def dispatch(name, args):
-                        if self.current is not tools:
+                        if state.current is not tools:
                             return {"status": "expired"}
                         check_origin()
                         return await tools.call(name, args)

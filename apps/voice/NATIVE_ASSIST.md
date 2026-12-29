@@ -143,9 +143,19 @@ Merely discovering a device or using the default assistant does not enroll it.
 An intercom endpoint must still be configured separately. Keep destination
 registrations current when moving a speaker, TV or sensor.
 
-One source can talk to the bridge at a time. A new source or changed area
-resets conversation continuity. Each active turn checks the pairing and
-area again before dispatch. New private traces include the room label.
+Each assigned device has its own conversation, provider connection, follow-up
+window, tool channel and reply audio. Changing its area resets its context.
+On each turn the adapter verifies the first audio frame against the device's
+capture queue and consuming task, then checks subsequent frames and rechecks
+the source before dispatch. Ambiguous streams are rejected. New private traces
+include the room label.
+
+The bridge keeps up to 16 device sessions including the original satellite,
+evicting only inactive secondary sessions. All devices share the existing
+30 requests per hour. Unrelated controls can run together. Competing writes
+to the same targets return busy. Scenes require exclusive access and the
+administrator approval queue remains shared. Two microphones hearing the
+same wake can still start two turns. This does not select the closest speaker.
 Changing the device's area in HA takes effect on the next request. A missing
 or conflicting assignment never routes to the old room.
 

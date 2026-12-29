@@ -43,7 +43,7 @@ from homeassistant.helpers import (
 sys.path.insert(
     0, str(Path(__file__).resolve().parent / "home_assistant" / "custom_components")
 )
-from jarvis_input import (  # noqa: E402
+from jarvis_input import (
     DOMAIN,
     config_flow,
     home_actions,
@@ -352,7 +352,7 @@ async def verify_continuation(hass):
         assert result.result == stt.stt.SpeechResultState.SUCCESS
         assert not runtime.device_audio_queues
         assert result.text == (ref if voice and not late_start else "")
-        assert entity.pending is None
+        assert entity.conversations["fixture"].pending is None
         return count
 
     with (
@@ -411,7 +411,9 @@ async def verify_continuation(hass):
         ):
             await capture()
             assert sent[-1] == 0 and not arms[-2]()
-            result = await entity.current.call("music", {"action": "play"})
+            result = await entity.conversations["fixture"].current.call(
+                "music", {"action": "play"}
+            )
             assert result == {
                 "status": "failed",
                 "room": "Study",
@@ -430,7 +432,9 @@ async def verify_continuation(hass):
             assert arms[-1]()
             await capture()
             assert sent[-1] == 1
-            result = await entity.current.call("music", {"action": "play"})
+            result = await entity.conversations["fixture"].current.call(
+                "music", {"action": "play"}
+            )
             assert result["status"] == "failed" and arms[-1]()
             count = len(sent)
             await capture(late_start=start_music)
@@ -439,12 +443,141 @@ async def verify_continuation(hass):
             hass.states.async_set(eid, player.state, player.attributes)
             service.side_effect = play
             await capture()
-            result = await entity.current.call("music", {"action": "play"})
+            result = await entity.conversations["fixture"].current.call(
+                "music", {"action": "play"}
+            )
             assert result["status"] == "ok" and service.await_count == 3
-            assert not arms[-1]() and entity.pending is None
+            assert not arms[-1]() and entity.conversations["fixture"].pending is None
             print("Sonos radio, rejected-play follow-up, late start and success passed")
     print(
         "Rolling STT, four seconds of local silence, new wake and music suppression passed"
+    )
+
+
+async def verify_overlap(hass):
+    """Overlap actual HA capture callbacks on synthetic independent STT runs."""
+    from homeassistant.components.assist_pipeline.run import PipelineRun
+
+    ns = SimpleNamespace
+    rooms = {"first": "Study", "second": "Den"}
+    jobs = []
+    seen = []
+    bound = {}
+    cfg = {
+        "pipeline_id": "demo",
+        "device_id": "first",
+        "satellite_id": "assist_satellite.first",
+    }
+    policy = {
+        **cfg,
+        "follow_device_area": True,
+        "assigned_voice_pe": True,
+        "room": "Study",
+        "rolling_followups": True,
+        "followups": True,
+    }
+
+    def schedule(core, coro, label):
+        jobs.append(asyncio.create_task(coro))
+
+    entry = ns(data=cfg, entry_id="demo", async_create_background_task=schedule)
+    entity = stt.PairedInput(entry, (policy, True))
+    entity.hass = hass
+    entity.entity_id = "stt.demo"
+    entity.house = home_runtime.House(hass, policy, lambda: None)
+    pipeline = ns(
+        stt_engine=entity.entity_id,
+        tts_engine="tts.jarvis_voice",
+        conversation_engine="conversation.jarvis_realtime",
+        prefer_local_intents=False,
+    )
+    runs = {
+        d: ns(
+            id=d,
+            device_id=d,
+            _device_id=d,
+            satellite_id="assist_satellite." + d,
+            hass=hass,
+            context=Context(),
+            debug_recording_queue=None,
+            start_stage="stt",
+            end_stage="tts",
+            pipeline=pipeline,
+        )
+        for d in rooms
+    }
+    runtime = ns(
+        device_audio_queues={},
+        pipeline_runs=ns(_pipeline_runs={"demo": runs}),
+        pipeline_debug={
+            "demo": {d: ns(events=[ns(type="stt-vad-start")]) for d in rooms}
+        },
+    )
+
+    def source(h, run, config, pol):
+        return run.device_id, run.satellite_id, rooms[run.device_id]
+
+    class Peer:
+        async def open(self, config, tls):
+            self.device = config["device_id"]
+            self.frames = []
+
+        async def write(self, event):
+            if event.type == "transcribe":
+                ctx = stt.Transcribe.from_event(event).context
+                assert ctx["voice_area"] == rooms[self.device]
+                seen.append((self.device, ctx["depth"]))
+            if event.type == "audio-chunk":
+                self.frames.append(stt.AudioChunk.from_event(event).audio)
+
+        async def read(self):
+            assert self.frames == [self.device.encode()[:1] * 640] * 12
+            return stt.Transcript(
+                "turn" + self.device[0] * 32
+                if self.device == "first"
+                else "turn" + "a" * 32,
+                context={"rolling_followups": True},
+            ).event()
+
+        async def serve(self, ref, dispatch, arm):
+            bound[self.device] = dispatch, arm
+
+        def close(self):
+            pass
+
+    async def speak(d, barrier):
+        async def frames():
+            for _ in range(12):
+                if barrier:
+                    await barrier.wait()
+                frame = d.encode()[:1] * 640
+                PipelineRun.capture_audio(runs[d], frame)
+                yield frame
+
+        result = await entity.async_process_audio_stream(None, frames())
+        assert result.result == stt.stt.SpeechResultState.SUCCESS
+
+    with (
+        patch.dict(hass.data, {stt.KEY_ASSIST_PIPELINE: runtime}),
+        patch.object(entity, "_check_site", return_value=None),
+        patch.object(stt.voice_area, "source", source),
+        patch.object(stt, "Channel", Peer),
+    ):
+        barrier = asyncio.Barrier(2)
+        await asyncio.gather(*(speak(d, barrier) for d in rooms))
+        await asyncio.gather(*jobs)
+        assert sorted(seen) == [("first", 0), ("second", 0)]
+        assert not runtime.device_audio_queues
+        old = bound.copy()
+        assert all(arm() for _, arm in old.values())
+        await speak("second", None)
+        await asyncio.gather(*jobs)
+        assert seen[-1] == ("second", 1)
+        assert old["first"][1]() and not old["second"][1]()
+        assert await old["second"][0]("home_status", {}) == {"status": "expired"}
+        assert not runtime.device_audio_queues
+    print(
+        "Overlapping HA capture, independent follow-ups and stale tool rejection passed"
     )
 
 
@@ -452,6 +585,7 @@ async def run(folder):
     assert stt.PairedInput.supported_languages == ["en"]
     hass = await empty_home(folder)
     await verify_continuation(hass)
+    await verify_overlap(hass)
     house = home_runtime.House(
         hass,
         {
