@@ -1,0 +1,610 @@
+"""Standalone compatibility check inside a Core Python environment.
+
+Run as its own process. No existing configuration, HTTP server, provider, microphone
+or live devices. This is deliberately separate from the standard offline suite.
+"""
+
+import asyncio
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+
+from homeassistant import loader
+from homeassistant.components import intent as intent_component
+from homeassistant.components import llm as llm_component
+from homeassistant.components.cover import intent as cover_intent
+from homeassistant.components.fan import intent as fan_intent
+from homeassistant.components.fan import llm as fan_tools
+from homeassistant.components.homeassistant import exposed_entities
+from homeassistant.components.http import current_request
+from homeassistant.components.intent import llm as intent_tools
+from homeassistant.components.intent import timers
+from homeassistant.components.light import intent as light_intent
+from homeassistant.components.light import llm as light_tools
+from homeassistant.components.media_player import intent as media_intent
+from homeassistant.components.media_player import llm as media_tools
+from homeassistant.components.todo import intent as todo_intent
+from homeassistant.components.todo import llm as todo_tools
+from homeassistant.config_entries import ConfigEntries
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import (
+    area_registry,
+    device_registry,
+    entity_registry,
+    floor_registry,
+    integration_platform,
+    label_registry,
+    llm,
+)
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parent / "home_assistant" / "custom_components")
+)
+from jarvis_input import (
+    DOMAIN,
+    config_flow,
+    home_actions,
+    home_assist,
+    home_runtime,
+    link,
+    site_tools,
+    stt,
+)
+
+
+async def empty_home(folder):
+    hass = HomeAssistant(folder)
+    hass.config.skip_pip = True
+    hass.config_entries = ConfigEntries(hass, {})
+    # Mark this process's empty registry ready without bootstrapping Core.
+    hass.config_entries._initialized.set()
+    loader.async_setup(hass)
+    device_registry.async_setup(hass)
+    for registry in (
+        floor_registry,
+        label_registry,
+        area_registry,
+        device_registry,
+        entity_registry,
+    ):
+        await registry.async_load(hass, load_empty=True)
+    area = area_registry.async_get(hass).async_create("Study")
+    entities = entity_registry.async_get(hass)
+    samples = [
+        ("light", "lutron", "Desk", "off", {"supported_color_modes": ["brightness"]}),
+        (
+            "light",
+            "lutron",
+            "Pendant",
+            "off",
+            {"supported_color_modes": ["brightness"]},
+        ),
+        (
+            "cover",
+            "lutron",
+            "Blind",
+            "open",
+            {"device_class": "shade", "supported_features": 15},
+        ),
+        (
+            "cover",
+            "intellicenter",
+            "Water",
+            "closed",
+            {"device_class": "shade", "supported_features": 15},
+        ),
+        ("fan", "lutron", "Vent", "off", {"supported_features": 57}),
+        (
+            "media_player",
+            "sonos",
+            "Audio",
+            "idle",
+            {
+                "supported_features": 16777215,
+                "volume_level": 0.3,
+                "is_volume_muted": False,
+            },
+        ),
+        ("todo", "shopping_list", "Shopping List", "0", {"supported_features": 7}),
+    ]
+    for domain, platform, label, state, attrs in samples:
+        entry = entities.async_get_or_create(
+            domain,
+            platform,
+            label,
+            suggested_object_id=label.lower(),
+            original_name=label,
+        )
+        entities.async_update_entity(entry.entity_id, area_id=area.id)
+        hass.states.async_set(entry.entity_id, state, {"friendly_name": label, **attrs})
+    exposure = MagicMock()
+    exposure.async_should_expose.return_value = True
+    hass.data[exposed_entities.DATA_EXPOSED_ENTITIES] = exposure
+    hass.http = MagicMock()
+    with patch.object(
+        integration_platform, "async_process_integration_platforms", AsyncMock()
+    ):
+        await intent_component.async_setup(hass, {})
+    for module in (light_intent, fan_intent, media_intent, todo_intent, cover_intent):
+        await module.async_setup_intents(hass)
+    hass.services.async_register("light", "turn_on", AsyncMock())
+    return hass
+
+
+def fixture_api(hass):
+    assist = home_assist.Assist(hass, Context(), "synthetic")
+    with patch.object(intent_tools, "async_device_supports_timers", return_value=True):
+        tools = []
+        for component in (
+            intent_tools,
+            light_tools,
+            fan_tools,
+            media_tools,
+            todo_tools,
+        ):
+            available = component.async_get_tools(
+                hass, assist.context, llm.LLM_API_ASSIST
+            )
+            if available:
+                tools.extend(available.tools)
+    for tool in tools:
+        tool.integration = "fixture"
+    assist.api = llm.APIInstance(
+        api=llm_component.AssistAPI(hass),
+        api_prompt="",
+        llm_context=assist.context,
+        tools=tools,
+    )
+    return assist
+
+
+async def verify_targets(hass, house, assist):
+    cases = [
+        ("fan", "set", 50, None, {"fan.vent"}),
+        ("speaker", "volume", 21, None, {"media_player.audio"}),
+        ("speaker", "mute", None, None, {"media_player.audio"}),
+        ("shade", "close", None, None, {"cover.blind"}),
+        ("shade", "set", 20, None, {"cover.blind"}),
+        ("light", "on", None, None, {"light.desk", "light.pendant"}),
+        ("light", "set", 37, "Desk", {"light.desk"}),
+    ]
+    for kind, action, value, name, expected in cases:
+        request = dict(kind=kind, action=action, room="here")
+        if value is not None:
+            request["value"] = value
+        if name is not None:
+            request["name"] = name
+        (step,) = house.prepare([request])
+        (cmd,) = home_actions.compile_step(step)
+        slots = assist.resolve(cmd)
+        assert slots is not None, (kind, action)
+        with patch.object(type(hass.services), "async_call", AsyncMock()) as calls:
+            await assist.invoke(cmd.intent, slots)
+            assert calls.await_count == len(expected)
+            assert {c.args[2]["entity_id"] for c in calls.await_args_list} == expected
+            if action == "volume":
+                assert calls.await_args.args[2]["volume_level"] == 0.21
+            if action == "set" and kind == "light":
+                assert calls.await_args.args[2]["brightness_pct"] == 37
+    print("Core target matching and converted values passed")
+
+
+async def verify_lists(hass, house, assist):
+    items = {"todo.shopping_list": {"items": [{"summary": "Sample", "uid": "redact"}]}}
+    with patch.object(type(hass.services), "async_call", AsyncMock(return_value=items)):
+        result = await assist.shopping({"action": "list"}, house.points(), lambda: None)
+        assert result == {"status": "ok", "total": 1, "items": ["Sample"]}
+    with patch.object(timers.TimerManager, "is_timer_device", return_value=True):
+        for action in ("start", "pause", "resume", "cancel"):
+            args = {"action": action, "name": "Sample"}
+            if action == "start":
+                args["seconds"] = 180
+            await assist.timer(args, lambda: None)
+            if action == "cancel":
+                break
+            result = await assist.timer({"action": "status"}, lambda: None)
+            timer = result["timers"][0]
+            assert timer["name"] == "Sample"
+            assert timer["running"] is (action != "pause")
+            assert 0 < timer["seconds_left"] <= 180
+    print("Synthetic list and timer lifecycle passed")
+
+
+async def verify_review(hass, house, assist):
+    hass.data[DOMAIN] = {"fixture": house}
+    result = await house.control(
+        {"steps": [{"kind": "light", "action": "on", "room": "all"}]},
+        assist,
+        lambda: None,
+    )
+    assert result["status"] == "approval_required"
+
+    def user(uid, admin):
+        return {"hass_user": SimpleNamespace(id=uid, is_admin=admin)}
+
+    token = current_request.set(user("visitor", False))
+    try:
+        with patch.object(
+            config_flow.ReviewFlow,
+            "config_entry",
+            new_callable=PropertyMock,
+            return_value=SimpleNamespace(entry_id="fixture"),
+        ):
+            flow = config_flow.ReviewFlow()
+            flow.hass = hass
+            flow.context = {}
+            flow.handler = flow.flow_id = "fixture"
+            assert (await flow.async_step_init())["reason"] == "admin_required"
+            current_request.set(user("operator", True))
+            proposal = await flow.async_step_init()
+            assert "Desk" in proposal["description_placeholders"]["summary"]
+            current_request.set(user("different", True))
+            assert (await flow.async_step_init({"approve": True}))[
+                "reason"
+            ] == "changed"
+            current_request.set(user("operator", True))
+
+            async def fake(domain, service, data, **kwargs):
+                assert (domain, service) == ("light", "turn_on")
+                assert set(data["entity_id"]) == {"light.desk", "light.pendant"}
+                assert kwargs["context"].user_id == "operator"
+                for eid in data["entity_id"]:
+                    hass.states.async_set(eid, "on", hass.states.get(eid).attributes)
+
+            with patch.object(
+                type(hass.services), "async_call", AsyncMock(side_effect=fake)
+            ) as calls:
+                assert (await flow.async_step_init({"approve": True}))["reason"] == "ok"
+                assert (await flow.async_step_init({"approve": True}))[
+                    "reason"
+                ] == "no_request"
+                calls.assert_awaited_once()
+    finally:
+        current_request.reset(token)
+    print("Admin review, readback and replay checks passed")
+
+
+async def verify_continuation(hass):
+    """Exercise the real STT adapter without any microphone, socket or HA action."""
+    ns = SimpleNamespace
+    cfg = dict(
+        pipeline_id="demo", device_id="fixture", satellite_id="assist_satellite.demo"
+    )
+    policy = dict(room="Study", followups=True, rolling_followups=True)
+    jobs = []
+
+    def schedule(core, coro, label):
+        jobs.append(asyncio.create_task(coro))
+
+    entry = ns(data=cfg, entry_id="synthetic", async_create_background_task=schedule)
+    entity = stt.PairedInput(entry, (policy, True))
+    entity.hass = hass
+    entity.entity_id = "stt.paired_demo"
+    run = ns(
+        id="run",
+        device_id=cfg["device_id"],
+        satellite_id=cfg["satellite_id"],
+        start_stage="stt",
+        end_stage="tts",
+        pipeline=ns(
+            stt_engine=entity.entity_id,
+            tts_engine="tts.jarvis_voice",
+            conversation_engine="conversation.jarvis_realtime",
+            prefer_local_intents=False,
+        ),
+    )
+    debug = ns(events=[])
+    runtime = ns(
+        device_audio_queues={},
+        pipeline_debug={"demo": {"run": debug}},
+        pipeline_runs=ns(_pipeline_runs={"demo": {"run": run}}),
+    )
+    sent = []
+    arms = []
+    ref = "turn" + "1" * 32
+
+    class Peer:
+        async def open(self, config, tls):
+            assert config == cfg and tls
+
+        async def write(self, event):
+            if event.type == "transcribe":
+                ctx = stt.Transcribe.from_event(event).context
+                assert ctx["rolling_followups"] and ctx["can_listen"]
+                sent.append(ctx["depth"])
+
+        async def read(self):
+            return stt.Transcript(
+                ref, context={"listen_again": False, "rolling_followups": True}
+            ).event()
+
+        async def serve(self, token, dispatch, arm):
+            assert token == ref
+            arms.append(arm)
+
+        def close(self):
+            pass
+
+    async def capture(voice=True, late_start=None):
+        count = 0
+        debug.events.clear()
+
+        async def frames():
+            nonlocal count
+            for _ in range(250):
+                frame = bytes(640)
+                count += 1
+                if voice and count == 3:
+                    if late_start:
+                        late_start()
+                    debug.events.append(ns(type="stt-vad-start"))
+                runtime.device_audio_queues["fixture"].queue.put_nowait(frame)
+                yield frame
+                if voice and count == 12:
+                    break
+
+        result = await entity.async_process_audio_stream(None, frames())
+        await asyncio.gather(*jobs)
+        jobs.clear()
+        assert result.result == stt.stt.SpeechResultState.SUCCESS
+        assert not runtime.device_audio_queues
+        assert result.text == (ref if voice and not late_start else "")
+        assert entity.conversations["fixture"].pending is None
+        return count
+
+    with (
+        patch.dict(hass.data, {stt.KEY_ASSIST_PIPELINE: runtime}),
+        patch.object(entity, "_check_site", return_value=None),
+        patch.object(stt, "Channel", Peer),
+    ):
+        for _ in range(5):
+            await capture()
+            assert arms[-1]() is True
+        assert sent == [0, 1, 2, 2, 2]
+        # Four seconds of 16 kHz mono, 16 bit audio. No outbound turn.
+        assert await capture(False) == 200
+        assert len(sent) == 5
+        eid = "media_player.study"
+        policy.update(
+            playback=True,
+            players={eid: "Study"},
+            stations={"Mix": "https://radio.example.org/mix"},
+            fallback="Mix",
+            sonos_radio_stations=["Mix"],
+        )
+        policy["stations"] = link.station_targets(policy)
+        player = ns(
+            state="idle",
+            attributes={
+                "group_members": [eid],
+                "is_volume_muted": False,
+                "volume_level": 0.15,
+            },
+        )
+        rejected = HomeAssistantError(
+            translation_domain="sonos",
+            translation_key="upnp_call_failed",
+            translation_placeholders={"error_code": "714"},
+        )
+
+        def start_music():
+            player.state = "playing"
+            hass.states.async_set(eid, player.state, player.attributes)
+
+        async def play(*args, **kwargs):
+            # A radio stream may report paused for longer than a second.
+            player.state = "paused"
+            hass.states.async_set(eid, player.state, player.attributes)
+            asyncio.get_running_loop().call_later(2.4, start_music)
+
+        hass.states.async_set(eid, player.state, player.attributes)
+        with (
+            patch.object(
+                site_tools, "get_players", return_value={eid: ("Study", player)}
+            ),
+            patch.object(
+                type(hass.services), "async_call", AsyncMock(side_effect=rejected)
+            ) as service,
+        ):
+            await capture()
+            assert sent[-1] == 0 and not arms[-2]()
+            result = await entity.conversations["fixture"].current.call(
+                "music", {"action": "play"}
+            )
+            assert result == {
+                "status": "failed",
+                "room": "Study",
+                "reason": "unsupported_format",
+            }
+            service.assert_awaited_once_with(
+                "media_player",
+                "play_media",
+                {
+                    "entity_id": eid,
+                    "media_content_type": "music",
+                    "media_content_id": "x-rincon-mp3radio://radio.example.org/mix",
+                },
+                blocking=True,
+            )
+            assert arms[-1]()
+            await capture()
+            assert sent[-1] == 1
+            result = await entity.conversations["fixture"].current.call(
+                "music", {"action": "play"}
+            )
+            assert result["status"] == "failed" and arms[-1]()
+            count = len(sent)
+            await capture(late_start=start_music)
+            assert len(sent) == count
+            player.state = "idle"
+            hass.states.async_set(eid, player.state, player.attributes)
+            service.side_effect = play
+            await capture()
+            result = await entity.conversations["fixture"].current.call(
+                "music", {"action": "play"}
+            )
+            assert result["status"] == "ok" and service.await_count == 3
+            assert not arms[-1]() and entity.conversations["fixture"].pending is None
+            print("Sonos radio, rejected-play follow-up, late start and success passed")
+    print(
+        "Rolling STT, four seconds of local silence, new wake and music suppression passed"
+    )
+
+
+async def verify_overlap(hass):
+    """Overlap actual HA capture callbacks on synthetic independent STT runs."""
+    from homeassistant.components.assist_pipeline.run import PipelineRun
+
+    ns = SimpleNamespace
+    rooms = {"first": "Study", "second": "Den"}
+    jobs = []
+    seen = []
+    bound = {}
+    cfg = {
+        "pipeline_id": "demo",
+        "device_id": "first",
+        "satellite_id": "assist_satellite.first",
+    }
+    policy = {
+        **cfg,
+        "follow_device_area": True,
+        "assigned_voice_pe": True,
+        "room": "Study",
+        "rolling_followups": True,
+        "followups": True,
+    }
+
+    def schedule(core, coro, label):
+        jobs.append(asyncio.create_task(coro))
+
+    entry = ns(data=cfg, entry_id="demo", async_create_background_task=schedule)
+    entity = stt.PairedInput(entry, (policy, True))
+    entity.hass = hass
+    entity.entity_id = "stt.demo"
+    entity.house = home_runtime.House(hass, policy, lambda: None)
+    pipeline = ns(
+        stt_engine=entity.entity_id,
+        tts_engine="tts.jarvis_voice",
+        conversation_engine="conversation.jarvis_realtime",
+        prefer_local_intents=False,
+    )
+    runs = {
+        d: ns(
+            id=d,
+            device_id=d,
+            _device_id=d,
+            satellite_id="assist_satellite." + d,
+            hass=hass,
+            context=Context(),
+            debug_recording_queue=None,
+            start_stage="stt",
+            end_stage="tts",
+            pipeline=pipeline,
+        )
+        for d in rooms
+    }
+    runtime = ns(
+        device_audio_queues={},
+        pipeline_runs=ns(_pipeline_runs={"demo": runs}),
+        pipeline_debug={
+            "demo": {d: ns(events=[ns(type="stt-vad-start")]) for d in rooms}
+        },
+    )
+
+    def source(h, run, config, pol):
+        return run.device_id, run.satellite_id, rooms[run.device_id]
+
+    class Peer:
+        async def open(self, config, tls):
+            self.device = config["device_id"]
+            self.frames = []
+
+        async def write(self, event):
+            if event.type == "transcribe":
+                ctx = stt.Transcribe.from_event(event).context
+                assert ctx["voice_area"] == rooms[self.device]
+                seen.append((self.device, ctx["depth"]))
+            if event.type == "audio-chunk":
+                self.frames.append(stt.AudioChunk.from_event(event).audio)
+
+        async def read(self):
+            assert self.frames == [self.device.encode()[:1] * 640] * 12
+            return stt.Transcript(
+                "turn" + self.device[0] * 32
+                if self.device == "first"
+                else "turn" + "a" * 32,
+                context={"rolling_followups": True},
+            ).event()
+
+        async def serve(self, ref, dispatch, arm):
+            bound[self.device] = dispatch, arm
+
+        def close(self):
+            pass
+
+    async def speak(d, barrier):
+        async def frames():
+            for _ in range(12):
+                if barrier:
+                    await barrier.wait()
+                frame = d.encode()[:1] * 640
+                PipelineRun.capture_audio(runs[d], frame)
+                yield frame
+
+        result = await entity.async_process_audio_stream(None, frames())
+        assert result.result == stt.stt.SpeechResultState.SUCCESS
+
+    with (
+        patch.dict(hass.data, {stt.KEY_ASSIST_PIPELINE: runtime}),
+        patch.object(entity, "_check_site", return_value=None),
+        patch.object(stt.voice_area, "source", source),
+        patch.object(stt, "Channel", Peer),
+    ):
+        barrier = asyncio.Barrier(2)
+        await asyncio.gather(*(speak(d, barrier) for d in rooms))
+        await asyncio.gather(*jobs)
+        assert sorted(seen) == [("first", 0), ("second", 0)]
+        assert not runtime.device_audio_queues
+        old = bound.copy()
+        assert all(arm() for _, arm in old.values())
+        await speak("second", None)
+        await asyncio.gather(*jobs)
+        assert seen[-1] == ("second", 1)
+        assert old["first"][1]() and not old["second"][1]()
+        assert await old["second"][0]("home_status", {}) == {"status": "expired"}
+        assert not runtime.device_audio_queues
+    print(
+        "Overlapping HA capture, independent follow-ups and stale tool rejection passed"
+    )
+
+
+async def run(folder):
+    assert stt.PairedInput.supported_languages == ["en"]
+    hass = await empty_home(folder)
+    await verify_continuation(hass)
+    await verify_overlap(hass)
+    house = home_runtime.House(
+        hass,
+        {
+            "room": "Study",
+            "device_id": "synthetic",
+            "lights": True,
+            "playback": True,
+            "players": {"media_player.audio": "Study"},
+        },
+        lambda: None,
+    )
+    assist = fixture_api(hass)
+    await verify_targets(hass, house, assist)
+    await verify_lists(hass, house, assist)
+    await verify_review(hass, house, assist)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run without optimization to enable assertions.")
+    with tempfile.TemporaryDirectory() as folder:
+        asyncio.run(asyncio.wait_for(run(folder), timeout=15))

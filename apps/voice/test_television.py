@@ -1,0 +1,168 @@
+"""Synthetic Apple TV tests. Never connect to a real player."""
+
+import json
+import sys
+import types
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, patch
+
+import home_tools
+
+pkg = types.ModuleType("tv_fixture")
+pkg.__path__ = [
+    str(Path(__file__).parent / "home_assistant/custom_components/jarvis_input")
+]
+sys.modules[pkg.__name__] = pkg
+from tv_fixture.home_runtime import House, HouseholdTurn, is_write
+
+
+class Television(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.player = NS(
+            state="playing",
+            attributes={
+                "app_name": "Example",
+                "media_title": "Private movie",
+                "source_list": ["Stream+", "Stream", "Cinema Now", "Other"],
+            },
+        )
+        self.remote = NS(state="on", attributes={})
+        self.calls = []
+        self.policy = {
+            "device_id": "sat",
+            "room": "Study",
+            "playback": True,
+            "apple_tvs": {"Den": "abc"},
+        }
+
+        async def call(domain, service, data, **kwargs):
+            self.calls.append((domain, service, data))
+            if service == "media_pause":
+                self.player.state = "paused"
+            if service == "media_play":
+                self.player.state = "playing"
+            if service == "select_source":
+                self.player.attributes["app_name"] = data["source"]
+
+        self.hass = NS(
+            services=NS(has_service=lambda *a: True, async_call=call),
+            states={"media_player.box": self.player, "remote.box": self.remote},
+        )
+        self.house = House(self.hass, self.policy, lambda: None)
+
+    def turn(self):
+        with patch(
+            "tv_fixture.home_runtime.Assist", return_value=NS(context=NS(context=None))
+        ):
+            return HouseholdTurn(self.house, AsyncMock(), None, lambda: None)
+
+    async def ask(self, action, room="Den", **kw):
+        with patch(
+            "tv_fixture.television.entities",
+            return_value=("media_player.box", "remote.box"),
+        ):
+            return await self.turn().call(
+                "television", dict(room=room, action=action, **kw)
+            )
+
+    async def test_transport(self):
+        for action, want in (("pause", "media_pause"), ("resume", "media_play")):
+            self.assertEqual((await self.ask(action))["status"], "ok")
+            self.assertEqual(
+                self.calls[-1],
+                ("media_player", want, {"entity_id": "media_player.box"}),
+            )
+        for action in ("skip_forward", "skip_backward"):
+            self.assertEqual((await self.ask(action))["status"], "sent")
+            self.assertEqual(
+                self.calls[-1],
+                (
+                    "remote",
+                    "send_command",
+                    {"entity_id": "remote.box", "command": [action]},
+                ),
+            )
+
+    async def test_catalog(self):
+        got = await self.ask("open_app", app="stream plus")
+        self.assertEqual(got["status"], "ok")
+        self.assertEqual(
+            self.calls,
+            [
+                (
+                    "media_player",
+                    "select_source",
+                    {"entity_id": "media_player.box", "source": "Stream+"},
+                )
+            ],
+        )
+        self.assertEqual((await self.ask("open_app", app="CinemaNow"))["status"], "ok")
+        self.player.attributes["source_list"].append("Stream Plus")
+        self.assertEqual(
+            (await self.ask("open_app", app="Stream+"))["status"], "ambiguous"
+        )
+        self.assertEqual(
+            (await self.ask("open_app", app="Cinema"))["status"], "not_found"
+        )
+        self.assertEqual(len(self.calls), 2)
+
+    async def test_rejections(self):
+        for room in ["here", "all", "Bedroom", ""]:
+            self.assertNotIn((await self.ask("pause", room))["status"], ("ok", "sent"))
+        for args in [
+            {"action": "open_app", "app": "https://example.invalid"},
+            {"action": "pause", "app": "Example"},
+            {"action": "select"},
+            {"action": "open_app"},
+            {"action": "pause", "entity_id": "media_player.other"},
+        ]:
+            self.assertNotIn((await self.ask(**args))["status"], ("ok", "sent"))
+        self.player.state = "unavailable"
+        self.assertEqual((await self.ask("pause"))["status"], "unavailable")
+        self.assertFalse(self.calls)
+
+    async def test_status_and_latch(self):
+        with patch(
+            "tv_fixture.television.entities",
+            return_value=("media_player.box", "remote.box"),
+        ):
+            turn = self.turn()
+            result = await turn.call("television", {"action": "status", "room": "Den"})
+            self.assertEqual(result["state"], "playing")
+            self.assertNotIn("Private", json.dumps(result))
+            self.assertNotIn("Stream", json.dumps(result))
+            self.assertEqual(
+                (await turn.call("television", {"action": "pause", "room": "Den"}))[
+                    "status"
+                ],
+                "ok",
+            )
+            self.assertEqual(
+                (await turn.call("music", {"action": "resume"}))["status"], "blocked"
+            )
+        self.assertEqual(len(self.calls), 1)
+
+    def test_schema(self):
+        spec = next(
+            s["parameters"] for s in home_tools.SPECS if s["name"] == "television"
+        )
+        self.assertFalse(home_tools.validate(spec, {"action": "pause"}))
+        self.assertFalse(
+            home_tools.validate(spec, {"action": "turn_off", "room": "Den"})
+        )
+        for action in [
+            "pause",
+            "resume",
+            "open_app",
+            "skip_forward",
+            "skip_backward",
+            "status",
+        ]:
+            args = {"action": action, "room": "Den"}
+            if action == "open_app":
+                args["app"] = "Example"
+            self.assertTrue(home_tools.validate(spec, args))
+            for write in (is_write, home_tools.writes):
+                self.assertEqual(write("television", args), action != "status")

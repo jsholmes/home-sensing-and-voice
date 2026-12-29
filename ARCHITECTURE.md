@@ -1,12 +1,20 @@
 # Implementation map
 
+## Buffered reference
+
 The stock satellite detects a wake locally. Home Assistant runs the Wyoming stages below against one Python process in [realtime.py](apps/voice/realtime.py).
 
 1. **Input** buffers 16 kHz mono audio, converts to 24 kHz and returns a random turn reference.
 2. **Conversation** checks the configured device and consumes that reference. The provider receives triggered audio and can request individual facts through [a read-only lookup](apps/voice/REALTIME.md#read-only-facts). The bridge collects the full response before issuing a separate one-use reply reference.
 3. **Playback** consumes that reference and returns PCM chunks. Home Assistant handles delivery to the satellite.
 
-Only one turn runs at once. References expire in memory after 40 seconds. Plain Wyoming TCP trusts the network. A source IP and device ID cannot authenticate a human. The provider gets no action tools. Keep live access separate from development.
+This reference serves one turn at a time. References expire in memory after 40 seconds. Plain Wyoming TCP trusts the network. A source IP and device ID cannot authenticate a human. The provider gets no action tools. Keep live access separate from development.
+
+## Paired Jarvis path
+
+See [JARVIS.md](JARVIS.md) for the current handoff. The [streaming bridge](apps/voice/live.py) accepts concurrent authenticated satellite streams. The [input adapter](apps/voice/home_assistant/custom_components/jarvis_input/stt.py) verifies the microphone, area and active pipeline. Each source has independent response queues, model context and follow-up state. Short-lived one-use references join the separate Wyoming stages. The [household extension](apps/voice/NATIVE_ASSIST.md) validates tool targets locally and reserves conflicting writes.
+
+## Sensing
 
 The [camera bench](docs/camera-bench.md) runs one supervised video decoder per view. A loopback dashboard serves short-lived previews and bounded metadata. Synthetic mode is the default. Private RTSP requires separate opt-in. No frames or measurements enter the diary or voice.
 
