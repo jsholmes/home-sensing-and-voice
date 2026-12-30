@@ -463,6 +463,37 @@ class Race(Fixture, unittest.IsolatedAsyncioTestCase):
         self.assertEqual((info["fast"], info["no_generation"]), (1, 0))
         self.assertIsNone(info["saved_tokens"])
 
+    async def test_split_preferences_are_local_and_narrow(self):
+        from room_skills import preference_server, request_change
+
+        path = self.folder / "learning.sock"
+        server = await preference_server(self.db, path)
+        async with server:
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            await asyncio.to_thread(request_change, path, OFF.id, {"action": "pause"})
+            self.assertFalse(self.db.available(AREA))
+            with self.assertRaises(ValueError):
+                await asyncio.to_thread(request_change, path, OFF.id, {"action": "run"})
+            with self.assertRaises(LookupError):
+                await asyncio.to_thread(
+                    request_change, path, "e" * 24, {"action": "forget"}
+                )
+            for data in (
+                b"run " + OFF.id.encode() + b"\n",
+                b"resume " + OFF.id.encode() + b"\nx",
+                b"x" * 65 + b"\n",
+            ):
+                r, w = await asyncio.open_unix_connection(str(path))
+                w.write(data)
+                w.write_eof()
+                self.assertEqual(await r.read(), b"")
+                w.close()
+            self.assertFalse(self.db.available(AREA))
+            await asyncio.to_thread(request_change, path, OFF.id, {"action": "resume"})
+            self.assertTrue(self.db.available(AREA))
+            await asyncio.to_thread(request_change, path, OFF.id, {"action": "forget"})
+            self.assertFalse(self.db.report()["skills"])
+
     async def test_user_pauses_between_capture_and_recognition(self):
         task = asyncio.create_task(self.run_turn())
         await self.w.started.wait()

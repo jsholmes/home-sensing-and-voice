@@ -26,7 +26,7 @@ from wyoming.tts import (
 
 if __package__:
     from .fast_control import remember
-    from .room_skills import Learning
+    from .room_skills import Learning, preference_server
     from .diagnostics import Dialog, Journal, complete_input, timestamp
     from .live_session import (
         ASR,
@@ -43,7 +43,7 @@ if __package__:
     from .voice_level import SpeechLevel, checked_gain
 else:
     from fast_control import remember
-    from room_skills import Learning
+    from room_skills import Learning, preference_server
     from diagnostics import Dialog, Journal, complete_input, timestamp
     from live_session import (
         ASR,
@@ -200,7 +200,10 @@ class LiveBridge(Bridge):
                 raise ValueError(
                     "Learning requires a journal and verified, room-aware HA pairing"
                 )
-            self.learning = Learning(cfg["learning_dir"])
+            try:
+                self.learning = Learning(cfg["learning_dir"])
+            except Exception as exc:
+                print("Learning storage unavailable", type(exc).__name__, flush=True)
         self.primary = DeviceSession(cfg, key, self.journal)
         self.sessions = {cfg["device"]: self.primary}
         self.info = copy.deepcopy(LIVE_INFO)
@@ -934,6 +937,17 @@ async def main():
     if bridge.journal:
         bridge.journal.start()
     server = await asyncio.start_server(bridge.handle, cfg["bind"], cfg["port"])
+    controls = None
+    if bridge.learning and cfg.get("learning_socket"):
+        try:
+            controls = await preference_server(
+                bridge.learning, cfg["learning_socket"], cfg.get("learning_editor_unit")
+            )
+            print("Private learning ready", flush=True)
+        except (ValueError, OSError) as exc:
+            # Never leave an unmanageable direct path running.
+            bridge.learning = None
+            print("Learning controls unavailable", type(exc).__name__, flush=True)
     try:
         async with server:
             print("ready", flush=True)
@@ -942,6 +956,9 @@ async def main():
             else:
                 await asyncio.gather(server.serve_forever(), bridge.refresh())
     finally:
+        if controls:
+            controls.close()
+            await controls.wait_closed()
         await bridge.close()
 
 

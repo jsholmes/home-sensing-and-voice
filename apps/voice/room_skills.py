@@ -2,19 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import os
 import re
+import socket
 import sqlite3
+import stat
+import struct
 import statistics
 import time
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 
 if __package__:
+    from .diagnostics import private_root
     from .turn_storage import PrivateDatabase
 else:
+    from diagnostics import private_root
     from turn_storage import PrivateDatabase
 
 MAX_AGE = 30 * 86400
@@ -675,12 +683,7 @@ class Learning(PrivateDatabase):
                             )
 
     def change(self, sid, change):
-        if (
-            not isinstance(change, dict)
-            or set(change) != {"action"}
-            or change["action"] not in ("pause", "resume", "forget")
-        ):
-            raise ValueError("Invalid learning preference")
+        _preference(sid, change)
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             act = change["action"]
@@ -791,3 +794,107 @@ class Learning(PrivateDatabase):
             "relations": relations,
             "expiry_days": MAX_AGE // 86400,
         }
+
+
+def _socket_path(path):
+    root = Path(path)
+    if root.name != "learning.sock":
+        raise ValueError("Invalid preference socket")
+    private_root(root.parent)
+    return root
+
+
+def _local_peer(sock, unit=None):
+    if not hasattr(socket, "SO_PEERCRED"):
+        # On other Unix platforms the private parent and file modes apply.
+        return unit is None
+    pid, uid, _ = struct.unpack(
+        "3i",
+        sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")),
+    )
+    if pid <= 0 or uid != os.getuid():
+        return False
+    if unit is None:
+        return True
+    # Optional Linux deployment: an unrelated service under the same account
+    # must not be able to edit the owner's preferences.
+    return any(
+        line.endswith("/" + unit)
+        for line in Path(f"/proc/{pid}/cgroup").read_text().splitlines()
+    )
+
+
+def _preference(sid, change):
+    if (
+        not isinstance(sid, str)
+        or not re.fullmatch(KEY, sid)
+        or not isinstance(change, dict)
+        or set(change) != {"action"}
+        or change["action"] not in ("pause", "resume", "forget")
+    ):
+        raise ValueError("Invalid learning preference")
+    return (change["action"] + " " + sid + "\n").encode("ascii")
+
+
+def request_change(path, sid, change):
+    """The console can send a preference but never an arbitrary DB or device request."""
+    message = _preference(sid, change)
+    path = _socket_path(path)
+    st = path.lstat()
+    if not stat.S_ISSOCK(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PermissionError("Insecure preferences socket")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(3)
+        sock.connect(str(path))
+        if not _local_peer(sock):
+            raise PermissionError("Wrong preference server")
+        sock.sendall(message)
+        sock.shutdown(socket.SHUT_WR)
+        response = sock.recv(1)
+    if response == b"?":
+        raise LookupError
+    if response != b"+":
+        raise OSError("Preference was not acknowledged")
+
+
+async def preference_server(book, path, unit=None):
+    """Local-only, one fixed-format preference per peer, no device capability."""
+    path = _socket_path(path)
+    if unit is not None and (
+        not hasattr(socket, "SO_PEERCRED")
+        or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}\.service", unit)
+    ):
+        raise ValueError("Invalid editor unit")
+
+    async def handle(reader, writer):
+        try:
+            if not _local_peer(writer.get_extra_info("socket"), unit):
+                return
+            async with asyncio.timeout(1):
+                line = await reader.readline()
+                if await reader.read(1):
+                    return
+            op = re.fullmatch(rb"(pause|resume|forget) ([a-f0-9]{24})\n", line)
+            if not op:
+                return
+            try:
+                await asyncio.to_thread(
+                    book.change, op[2].decode(), {"action": op[1].decode()}
+                )
+                writer.write(b"+")
+            except LookupError:
+                writer.write(b"?")
+            await writer.drain()
+        except (OSError, ValueError, sqlite3.Error, TimeoutError):
+            pass
+        finally:
+            writer.close()
+
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.bind(str(path))
+        path.chmod(0o600)
+        return await asyncio.start_unix_server(handle, sock=sock, limit=48)
+    except BaseException:
+        sock.close()
+        raise
