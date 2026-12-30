@@ -1,0 +1,27 @@
+apps/voice/live.py
+  s_6cf5b9998f878d::t_90dcecc1ab6b54 29,46,203-206,940-950,959-961
+apps/voice/console_data.py
+  s_6cf5b9998f878d::t_90dcecc1ab6b54 20,26,204,250-251,255-259
+apps/voice/room_skills.py
+  s_6cf5b9998f878d::t_90dcecc1ab6b54 5,8,10,12-13,19,22,25,686,797-900
+apps/voice/test_room_skills.py
+  s_6cf5b9998f878d::t_90dcecc1ab6b54 466-496
+apps/voice/ROOM_SKILLS.md
+  s_6cf5b9998f878d::t_90dcecc1ab6b54 17-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "46213f4b5899384b4147c559a34f6badd69f9cda",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
