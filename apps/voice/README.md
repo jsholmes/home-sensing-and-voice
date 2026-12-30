@@ -4,6 +4,8 @@ For the opt-in phone-to-room intercom, see [Intercom](INTERCOM.md). It also work
 
 For the cloud voice experiment, follow [paired streaming](PAIRED.md), [authenticated tools](PAIRED_TOOLS.md) and the optional [Home Assistant control and observation guide](NATIVE_ASSIST.md). Keep a local fallback available.
 
+For opt-in [verified room skills](ROOM_SKILLS.md), use the Learning tab in the private console.
+
 For missed requests, inspect the [private local console](CONSOLE.md) and use the [review and regression workflow](REVIEW.md).
 For a coding pass, start with [turning a finding into a tested release](REPAIRS.md).
 

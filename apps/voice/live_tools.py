@@ -18,6 +18,23 @@ ROOM = {
     "type": "string",
     "description": "Room as spoken. Use here for the current room, all for a whole-home status request.",
 }
+PROCEDURES = {
+    "type": "function",
+    "name": "recall_room_skills",
+    "description": (
+        "Look up confirmed methods from this room for 'what worked last time', unfamiliar "
+        "phrasing or a repeated difficulty. Past results only. Never evidence of present "
+        "state, authorization or a new request. Do not call for ordinary clear commands."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["light", "shade", "tv", "any"]}
+        },
+        "required": ["kind"],
+        "additionalProperties": False,
+    },
+}
 LIGHTS = {
     "type": "function",
     "name": "light_status",
@@ -165,6 +182,10 @@ class Tools:
         self.searched = False
         self.domain = None
         self.broken = False
+        self.learning = None
+        self.completed_locally = False
+        self.recalled = False
+        self.head_start = 0.0
 
     async def arm(self) -> bool:
         """Ask once, with no model-controlled data, just before audio playback."""
@@ -196,6 +217,56 @@ class Tools:
         self.broken = True
         return False
 
+    def allow_recall(self):
+        if self.native and self.learning and self.area:
+            self.specs.append(PROCEDURES)
+
+    async def recall(self, kind):
+        if self.recalled or self.used or not self.learning or not self.area:
+            return {"status": "blocked"}
+        self.recalled = True
+        try:
+            active = await asyncio.to_thread(self.learning.available, self.area)
+        except Exception:
+            return {"status": "unavailable"}
+        methods = []
+        for item in active:
+            p = item.plan
+            if (kind not in ("any", p.kind)) or (p.kind == "tv" and not self.playback):
+                continue
+            name, args = p.operation()
+            methods.append(
+                {"tool": name, "arguments": args, "verified_count": item.count}
+            )
+            if len(methods) == 8:
+                break
+        return {
+            "status": "ok",
+            "past_methods": methods,
+            "scope": "Past evidence only. Check current state. Require a fresh explicit request for any action.",
+        }
+
+    async def apply_skill(self, skill):
+        """The internal expected binding cannot be supplied through the model schema."""
+        name, args = skill.plan.operation()
+        schema = next((s["parameters"] for s in self.specs if s["name"] == name), None)
+        if (
+            not self.native
+            or not self.learning
+            or (name == "television" and not self.playback)
+            or self.area != skill.plan.origin
+            or self.broken
+            or self.used
+            or self.sequence
+            or not schema
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+            or not home_tools.validate(schema, args)
+        ):
+            return {"status": "blocked"}
+        self.used = True
+        return await self._exchange(name, {**args, "_expect": skill.stamp}, name)
+
     async def invoke(self, name, args):
         if self.broken or self.sequence >= 5 or not isinstance(args, dict):
             return {"status": "unavailable"}
@@ -223,6 +294,8 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "recall_room_skills":
+            return await self.recall(args["kind"])
         if self.area is not None and (
             name == "television" or (name == "video" and args["action"] != "find")
         ):
@@ -237,7 +310,13 @@ class Tools:
                 return {"status": "blocked"}
             self.used = True
         if name == "video":
-            if self.video_lookups or self.sequence > 3:
+            # A discovery can precede one explicit play. The write guard
+            # above still covers all devices and services on this turn.
+            if (
+                self.video_lookups >= 2
+                or self.sequence > 3
+                or (self.video_lookups and args["action"] != "play_title")
+            ):
                 return {"status": "blocked"}
             self.video_lookups += 1
             return await self.video.perform(args, self._exchange, self.turn.trace)
@@ -346,6 +425,13 @@ class Tools:
         status = result.get("status")
         if trace:
             trace.end(service, result)
+        # Leave the adapter fingerprint in the private trace only.
+        if "_binding" in result:
+            result = {
+                k: v
+                for k, v in result.items()
+                if k not in ("_binding", "_area", "_source")
+            }
         label = (
             status
             if status

@@ -50,6 +50,8 @@ is verification of current state, not of an effect. Respect the group boundary.
 A delivered answer is not proof of success. Inspect all tool outcomes. Separate these cases:
 - unsupported_claim: a claim of success or a factual explanation lacks required evidence or
   contradicts the results. A sent or unconfirmed command does not establish a physical effect.
+  The adapter's confirmed count establishes readback for those targets. A confirmation
+  tone with a verified receipt is intentional. A search alone never establishes playback.
 - missed_capability: an available function or useful read-only fallback went unused.
   A failed filter alone does not establish missing equipment. For site-level questions
   consider a broader read. Never broaden named destinations or retry writes.
@@ -115,6 +117,46 @@ def evidence(d):
                         spoken[i : i + len(words)] == words for i in range(len(spoken))
                     ):
                         item["area_in_reply"] = True
+        if (
+            item["name"] == "home_control"
+            and isinstance(result, dict)
+            and item["layer"] == "adapter"
+        ):
+            total, seen = result.get("targets"), result.get("confirmed")
+            if type(total) is int and type(seen) is int and 0 <= seen <= total <= 256:
+                item.update(targets=total, confirmed=seen)
+                steps = result.get("steps")
+                if isinstance(steps, list):
+                    item["groups"] = [
+                        {k: s[k] for k in ("kind", "action", "targets", "confirmed")}
+                        for s in steps[:6]
+                        if isinstance(s, dict)
+                        and s.get("kind") in ("light", "shade", "fan")
+                        and s.get("action") in ("on", "off", "open", "close", "set")
+                        and type(s.get("targets")) is int
+                        and type(s.get("confirmed")) is int
+                        and 0 <= s["confirmed"] <= s["targets"] <= total
+                    ]
+        if item["name"] in ("video", "television") and isinstance(
+            c.get("arguments"), dict
+        ):
+            action = c["arguments"].get("action")
+            if action in (
+                "status",
+                "play_title",
+                "find",
+                "show_search",
+                "video_apps",
+                "launch_title",
+                "open_app",
+                "wake",
+                "pause",
+                "play",
+                "resume",
+            ):
+                item["action"] = action
+            if isinstance(result, dict) and type(result.get("playing")) is bool:
+                item["playing"] = result["playing"]
         if item["name"] == "music" and isinstance(c.get("arguments"), dict):
             action = c["arguments"].get("action")
             if action in ("pause", "stop", "status"):

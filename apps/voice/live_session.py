@@ -14,12 +14,13 @@ from websockets.exceptions import WebSocketException
 from websockets.protocol import State
 
 if __package__:
-    from . import home_tools
+    from . import fast_control, home_tools
     from .facts import _unique_keys, function_outputs, lookup_fact, spoken_clock
     from .live_tools import RULES, Tools
     from .realtime import session
     from .turn import Wire, receive, send
 else:
+    import fast_control
     import home_tools
     from facts import _unique_keys, function_outputs, lookup_fact, spoken_clock
     from live_tools import RULES, Tools
@@ -616,15 +617,26 @@ async def generate(
             mark("gate_stop")
             return False
         mark("gate_keep")
-    await send(ws, "response.create", response=request)
+    pending = deque()
+    options = await fast_control.preferences(tools, trace)
+    if options:
+        request["instructions"] += fast_control.hints(options)
+        if await fast_control.direct(
+            ws, trace, tools, options, request, pending, mark, put
+        ):
+            return True
+    else:
+        await send(ws, "response.create", response=request)
     looked_up = 0
     rounds = (3 if native else 2) if tools else (0 if approved else 1)
     seen = set()
     calling = False
     count = 0
     audible = False
+    if tools and getattr(tools, "used", False):
+        rounds = 0
     while True:
-        event = await receive(ws)
+        event = pending.popleft() if pending else await receive(ws)
         if trace:
             trace.note(event)
         kind = event["type"]

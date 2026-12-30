@@ -17,11 +17,13 @@ if __package__:
     from .diagnostics import FILENAME, files, private_root, scrub
     from .feedback import Feedback
     from .review_turns import OPPORTUNITIES, private_json, project, receipt
+    from .room_skills import Learning
     from .turn_storage import Archive, accepted, text_only
 else:
     from diagnostics import FILENAME, files, private_root, scrub
     from feedback import Feedback
     from review_turns import OPPORTUNITIES, private_json, project, receipt
+    from room_skills import Learning
     from turn_storage import Archive, accepted, text_only
 
 KEY = r"[a-f0-9]{16}"
@@ -198,6 +200,7 @@ class Console:
         self.feedback = (
             Feedback(cfg["feedback_dir"]) if cfg.get("feedback_dir") else None
         )
+        self.learning_dir = cfg.get("learning_dir")
         self.hours = cfg.get("trace_hours", 24)
         if type(self.hours) is not int or not 1 <= self.hours <= 48:
             raise ValueError("Invalid retention")
@@ -231,7 +234,27 @@ class Console:
             release=self.release.name[8:],
             hours=self.hours,
             permanent=self.archive is not None,
+            learning=bool(self.learning_dir),
         )
+
+    def lessons(self):
+        if not self.learning_dir:
+            raise LookupError
+        return {
+            **Learning(self.learning_dir, readonly=True).report(),
+            "editable": bool(self.feedback),
+        }
+
+    def manage_lesson(self, sid, change):
+        # Only the existing owner endpoint can write, and only inside the
+        # existing owner feedback directory. No Home Assistant connection.
+        if not self.learning_dir or not self.feedback:
+            raise LookupError
+        root = private_root(self.learning_dir)
+        if root.parent != self.feedback.folder:
+            raise LookupError
+        Learning(root).change(sid, change)
+        return self.lessons()
 
     def index(self):
         turns = []

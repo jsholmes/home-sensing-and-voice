@@ -1,6 +1,8 @@
 """A private room-to-device allowlist for paired Apple TVs. Never accept URLs or raw keys."""
 
 import asyncio
+import hashlib
+import json
 import re
 import unicodedata
 
@@ -47,7 +49,15 @@ def resolve_app(request, sources):
         raise Refusal("invalid")
     if not isinstance(sources, (list, tuple)) or not sources:
         raise Refusal("catalog_unavailable")
-    matches = [s for s in sources if string(s) and app_key(s) == app_key(request)]
+    matches = [
+        s
+        for s in sources
+        if string(s)
+        and (
+            app_key(s) == app_key(request)
+            or (video.matches("HBO Max", request) and video.matches("HBO Max", s))
+        )
+    ]
     if len(matches) != 1:
         raise Refusal("ambiguous" if matches else "not_found")
     return matches[0]
@@ -69,6 +79,12 @@ async def television(house, args, context, check):
     ):
         raise Refusal("invalid")
     expected = {"room", "action"}
+    reusable = (
+        action in ("pause", "resume", "open_app")
+        and house.policy.get("follow_device_area") is True
+    )
+    if reusable and "_expect" in args:
+        expected.add("_expect")
     if action == "open_app":
         expected.add("app")
     elif action == "show_search":
@@ -156,8 +172,28 @@ async def television(house, args, context, check):
             def confirmed(state):
                 return state.state == desired
 
+        receipt = {"status": "ok"}
+        if reusable:
+            # Resolve the allowlist, area, installed source and remote afresh
+            # even for a no-op. A replacement set must not inherit a shortcut.
+            target_data = (
+                target,
+                devices[target],
+                player_id,
+                remote_id,
+                action,
+                data.get("source"),
+            )
+            stamp = hashlib.sha256(
+                json.dumps(target_data, separators=(",", ":")).encode()
+            ).hexdigest()
+            if "_expect" in args and args["_expect"] != stamp:
+                raise Refusal("changed")
+            receipt.update(_binding=stamp, _area=target)
+            if action == "open_app":
+                receipt["_source"] = data["source"]
         if confirmed and confirmed(player):
-            return {"status": "ok", "already": True}
+            return {**receipt, "already": True}
         if not hass.services.has_service(domain, service):
             raise Refusal("not_configured")
         check()
@@ -168,7 +204,12 @@ async def television(house, args, context, check):
         if confirmed:
             for _ in range(9):
                 current = hass.states.get(player_id)
-                if current and current.state not in OFFLINE and confirmed(current):
-                    return {"status": "ok"}
+                if (
+                    current
+                    and current.state not in OFFLINE
+                    and not current.attributes.get("restored")
+                    and confirmed(current)
+                ):
+                    return receipt
                 await asyncio.sleep(0.1)
         return {"status": "sent"}

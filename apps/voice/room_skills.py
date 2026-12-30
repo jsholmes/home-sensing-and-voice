@@ -1,0 +1,793 @@
+"""Learn verified room operations. No arbitrary phrases, transcripts or model code."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sqlite3
+import statistics
+import time
+from contextlib import closing
+from dataclasses import dataclass, field
+from datetime import datetime
+
+if __package__:
+    from .turn_storage import PrivateDatabase
+else:
+    from turn_storage import PrivateDatabase
+
+MAX_AGE = 30 * 86400
+KEY = r"[a-f0-9]{24}"
+STAMP = r"[a-f0-9]{64}"
+TURN = r"[a-f0-9]{16}"
+APPS = {
+    "Netflix": ("netflix",),
+    "Disney+": ("disney+", "disney plus"),
+    "HBO Max": ("hbo max", "hbo", "max"),
+    "Prime Video": ("prime video", "amazon prime video"),
+    "Hulu": ("hulu",),
+    "Apple TV": ("apple tv", "tv"),
+    "Peacock": ("peacock",),
+    "Paramount+": ("paramount+", "paramount plus"),
+    "YouTube": ("youtube", "you tube"),
+}
+ACTIONS = {
+    "light": ("off", "on"),
+    "shade": ("open", "close"),
+    "tv": ("pause", "resume", *APPS),
+}
+HALL = r"(?:hall|hallway) (?:right )?(?:outside|outside of) (?:(?:the|our|my) )?"
+CORRECTION = re.compile(
+    r"(?:no[, ]+)?(?:(?:that(?:'s| was| is)|you got) (?:the )?wrong (?:room|lights?|shades?|one)"
+    r"|wrong (?:room|lights?|shades?|one)|i (?:did not|didn't) (?:say|ask|mean|want) (?:that|those)"
+    r"|that(?:'s| is| was) not what i (?:asked|meant|wanted)(?: for)?|you (?:turned|switched) (?:on|off) the wrong lights?)"
+    r"(?:[.!?, ].*)?",
+    re.I,
+)
+
+
+def label(value):
+    return (
+        isinstance(value, str)
+        and re.fullmatch(r"[A-Za-z][A-Za-z0-9 '\-]{0,47}", value) is not None
+        and value == value.strip()
+        and value.casefold()
+        not in {
+            "all",
+            "all rooms",
+            "house",
+            "home",
+            "everywhere",
+            "whole house",
+            "whole home",
+            "entire house",
+            "this room",
+            "unassigned",
+            "here",
+            "current room",
+        }
+        and not set(value.casefold().split())
+        & {"and", "or", "except", "not", "don't", "if", "but", "without", "then"}
+    )
+
+
+def key(value):
+    return hashlib.sha256(
+        json.dumps(value, separators=(",", ":")).encode()
+    ).hexdigest()[:24]
+
+
+def caption(record):
+    user = record.get("user", {})
+    if (
+        user.get("state") != "complete"
+        or user.get("source") != "realtime"
+        or record.get("followup_decision", "KEEP") != "KEEP"
+        or (record.get("followup") and record.get("followup_decision") != "KEEP")
+    ):
+        return ""
+    text = user.get("text")
+    if not isinstance(text, str) or not text.isprintable() or len(text) > 170:
+        return ""
+    return " ".join(text.casefold().replace("’", "'").split())
+
+
+def command(text):
+    """A closed grammar, no fuzzy replay or prefix matching."""
+    text = re.sub(
+        r"^(?:(?:great|okay|ok|wonderful|thanks|thank you)[,.!] )?(?:(?:hey )?jarvis,? )?(?:(?:could|can|would|will) you )?(?:please,? )?",
+        "",
+        text,
+    )
+    return re.sub(r"(?:,? please)?[.!?]?$", "", text)
+
+
+@dataclass(frozen=True)
+class Plan:
+    origin: str
+    kind: str
+    action: str
+    rooms: tuple[str, ...]
+
+    def __post_init__(self):
+        if not (
+            label(self.origin)
+            and self.kind in ACTIONS
+            and self.action in ACTIONS[self.kind]
+            and 1 <= len(self.rooms) <= 2
+            and (self.kind != "tv" or len(self.rooms) == 1)
+            and all(label(r) for r in self.rooms)
+            and len(set(r.casefold() for r in self.rooms)) == len(self.rooms)
+            and (len(self.rooms) == 1 or self.origin == self.rooms[0])
+        ):
+            raise ValueError("Invalid room plan")
+
+    @property
+    def body(self):
+        return (self.origin, self.kind, self.action, self.rooms)
+
+    @property
+    def id(self):
+        return key(self.body)
+
+    @property
+    def steps(self):
+        return [
+            {"room": r, "kind": self.kind, "action": self.action} for r in self.rooms
+        ]
+
+    def operation(self):
+        if self.kind != "tv":
+            return "home_control", {"steps": self.steps}
+        args = {"room": self.rooms[0], "action": self.action}
+        if self.action in APPS:
+            args.update(action="open_app", app=self.action)
+        return "television", args
+
+    def phrase(self, inverse=False):
+        if self.kind == "tv":
+            target = "the " + self.rooms[0] + " TV"
+            if self.action in APPS:
+                return None if inverse else f"Open {self.action} on {target}"
+            action = (
+                {"pause": "resume", "resume": "pause"}[self.action]
+                if inverse
+                else self.action
+            )
+            return action.title() + " " + target
+        action = self.action
+        if inverse:
+            action = next(a for a in ACTIONS[self.kind] if a != action)
+        verb = ("Turn " + action) if self.kind == "light" else action.title()
+        return f"{verb} the {self.kind}s in the " + " and the ".join(self.rooms)
+
+    def matches(self, text, hall=None):
+        """Only explicit, positive imperatives. A pronoun always goes to dialogue."""
+        v = command(text)
+        if self.kind == "tv":
+            room = re.escape(self.rooms[0].casefold())
+            target = (
+                rf"(?:the )?(?:{room} (?:apple )?tv|(?:apple )?tv in (?:the )?{room})"
+            )
+            if self.rooms[0] == self.origin:
+                target = rf"(?:{target}|(?:the )?(?:apple )?tv(?: here)?)"
+            if self.action in APPS:
+                aliases = "|".join(re.escape(a) for a in APPS[self.action] if a != "tv")
+                return bool(
+                    re.fullmatch(rf"(?:open|launch) (?:{aliases}) on {target}", v)
+                )
+            return bool(re.fullmatch(rf"{self.action} {target}", v))
+        names = []
+        for room in self.rooms:
+            explicit = rf"(?:(?:the|our|my) )?{re.escape(room.casefold())}"
+            noun = "lights" if self.kind == "light" else "(?:shades|blinds)"
+            options = [rf"{explicit} {noun}", rf"(?:the )?{noun} in {explicit}"]
+            if room == self.origin:
+                options.append(rf"(?:the )?{noun}(?: (?:here|in this room))?")
+            if self.kind == "light" and room == hall and room != self.origin:
+                origin = re.escape(self.origin.casefold())
+                if origin.endswith("bedroom"):
+                    origin = rf"(?:{origin}|bedroom)"
+                options.extend(
+                    [
+                        rf"(?:the )?{HALL}{origin} lights",
+                        rf"(?:the )?(?:(?:hallway|hall) )?lights (?:that are )?(?:right )?outside (?:of )?(?:(?:the|our|my) )?{origin}",
+                        rf"(?:the )?lights in (?:the )?{HALL}{origin}",
+                    ]
+                )
+                if len(self.rooms) == 2:
+                    options.append(
+                        r"(?:the )?(?:hall|hallway) lights outside (?:of )?it"
+                    )
+            names.append("(?:" + "|".join(options) + ")")
+        nouns = r",? and (?:also )?".join(names)
+        if len(names) == 2:
+            first, last = (re.escape(r.casefold()) for r in self.rooms)
+            nouns = rf"(?:{nouns}|(?:the )?{self.kind}s in (?:the )?{first} and (?:the )?{last})"
+        if self.kind == "light":
+            return bool(
+                re.fullmatch(
+                    rf"(?:turn|switch) (?:{self.action} {nouns}|{nouns} {self.action})",
+                    v,
+                )
+            )
+        verb = "raise" if self.action == "open" else "lower"
+        return bool(
+            re.fullmatch(
+                rf"(?:{self.action} {nouns}(?: (?:fully|all the way))?|fully (?:{verb}|{self.action}) {nouns}|{verb} {nouns} (?:fully|all the way))",
+                v,
+            )
+        )
+
+
+@dataclass(frozen=True)
+class Skill:
+    plan: Plan
+    stamp: str
+    count: int
+    hall: str | None = None
+    last_duration: int | None = field(default=None, compare=False)
+
+    @property
+    def route(self):
+        return "reflex" if self.plan.rooms == (self.plan.origin,) else "learned"
+
+
+def verified_tv(call, area):
+    args, result = call.get("arguments"), call.get("result")
+    if (
+        call.get("layer") != "adapter"
+        or call.get("state") != "returned"
+        or not isinstance(result, dict)
+        or result.get("status") != "ok"
+        or not isinstance(args, dict)
+    ):
+        return None
+    room = result.get("_area")
+    digest = result.get("_binding")
+    action = args.get("action")
+    request = args.get("room")
+    if (
+        not label(room)
+        or not isinstance(request, str)
+        or (
+            area
+            if request.casefold() in ("here", "this room", "current room")
+            else request
+        ).casefold()
+        != room.casefold()
+        or not isinstance(digest, str)
+        or not re.fullmatch(STAMP, digest)
+        or args.get("_expect", digest) != digest
+    ):
+        return None
+    fields = set(args) - {"_expect"}
+    if action == "open_app" and fields == {"room", "action", "app"}:
+        app, source = args["app"], result.get("_source")
+        if not isinstance(app, str) or not isinstance(source, str):
+            return None
+        action = next(
+            (
+                k
+                for k, v in APPS.items()
+                if app.casefold() in v and source.casefold() in v
+            ),
+            None,
+        )
+        if not action:
+            return None
+    elif action not in ("pause", "resume") or fields != {"room", "action"}:
+        return None
+    return Skill(Plan(area, "tv", action, (room,)), digest, 1)
+
+
+def verified(call, area):
+    """Compile parameters from the authenticated adapter receipt, never model text."""
+    if not label(area):
+        return None
+    if call.get("name") == "television":
+        return verified_tv(call, area)
+    args, result = call.get("arguments"), call.get("result")
+    if (
+        call.get("layer") != "adapter"
+        or call.get("name") != "home_control"
+        or call.get("state") != "returned"
+        or not isinstance(result, dict)
+        or result.get("status") != "ok"
+        or not isinstance(args, dict)
+        or args.keys() - {"steps", "preview", "_expect"}
+        or args.get("preview", False) is not False
+    ):
+        return None
+    steps, receipts = args.get("steps"), result.get("steps")
+    stamp = result.get("_binding")
+    if (
+        not isinstance(steps, list)
+        or not isinstance(receipts, list)
+        or not 1 <= len(receipts) <= 2
+        or not isinstance(stamp, str)
+        or not re.fullmatch(STAMP, stamp)
+        or args.get("_expect", stamp) != stamp
+    ):
+        return None
+    unique = []
+    for s in steps:
+        if not isinstance(s, dict) or set(s) != {"kind", "action", "room"}:
+            return None
+        if s not in unique:
+            unique.append(s)
+    if len(unique) != len(receipts):
+        return None
+    rooms = []
+    count = 0
+    for s, row in zip(unique, receipts):
+        if not isinstance(row, dict):
+            return None
+        room = row.get("room")
+        n = row.get("targets")
+        if (
+            not label(room)
+            or not isinstance(s["room"], str)
+            or (
+                area
+                if s["room"].casefold() in ("here", "this room", "current room")
+                else s["room"]
+            ).casefold()
+            != room.casefold()
+            or any(
+                s[k] != row.get(k) or s[k] != unique[0][k] for k in ("kind", "action")
+            )
+            or type(n) is not int
+            or n < 1
+            or n != row.get("confirmed")
+            or n != row.get("sent")
+            or row.get("fixed_lights_unchanged")
+        ):
+            return None
+        count += n
+        rooms.append(room)
+    if count > 24 or result.get("confirmed") != count or result.get("targets") != count:
+        return None
+    try:
+        return Skill(
+            Plan(area, unique[0]["kind"], unique[0]["action"], tuple(rooms)),
+            stamp,
+            count,
+        )
+    except (ValueError, TypeError):
+        return None
+
+
+def candidates(data):
+    return [
+        c
+        for c in data.get("calls", [])
+        if c.get("layer") == "adapter"
+        and isinstance(c.get("arguments"), dict)
+        and (
+            (
+                c.get("name") == "home_control"
+                and c["arguments"].get("preview") is not True
+            )
+            or (
+                c.get("name") == "television"
+                and c["arguments"].get("action") in ("pause", "resume", "open_app")
+            )
+        )
+    ]
+
+
+def elapsed(data, at):
+    origin = data.get("times_ms", {}).get("input_end")
+    if (
+        type(origin) in (float, int)
+        and type(at) in (float, int)
+        and 0 <= at - origin < 60000
+    ):
+        return round(at - origin)
+    return None
+
+
+def reply_cost(model, responses):
+    """Estimated USD for completed Realtime answer generation only.
+
+    Standard per-million rates checked 2026-12-30 at
+    https://developers.openai.com/api/docs/pricing . Keep the provider's
+    details in memory only. Never guess a missing modality or cache split.
+    """
+    if model != "gpt-realtime-2.1" or not responses:
+        return None
+    total = 0
+    for response in responses:
+        u = response.get("usage")
+        if not isinstance(u, dict) or response.get("status") != "completed":
+            return None
+        incoming, outgoing = u.get("input_token_details"), u.get("output_token_details")
+        if not isinstance(incoming, dict) or not isinstance(outgoing, dict):
+            return None
+        cached = incoming.get("cached_tokens")
+        cache = incoming.get("cached_tokens_details") if cached else {}
+        if not isinstance(cache, dict):
+            return None
+
+        def pair(data):
+            return data.get("text_tokens", 0), data.get("audio_tokens", 0)
+
+        ti, ai = pair(incoming)
+        tc, ac = pair(cache)
+        to, ao = pair(outgoing)
+        if (
+            any(
+                type(x) is not int or not 0 <= x <= 10_000_000
+                for x in (ti, ai, tc, ac, to, ao, cached)
+            )
+            or ti + ai != u.get("input_tokens")
+            or tc + ac != cached
+            or tc > ti
+            or ac > ai
+            or to + ao != u.get("output_tokens")
+            or ti + ai + to + ao != u.get("total_tokens")
+        ):
+            return None
+        total += (ti - tc) * 4 + (ai - ac) * 32 + cached * 0.40 + to * 24 + ao * 64
+    return round(total / 1_000_000, 8)
+
+
+class Learning(PrivateDatabase):
+    filename = "room-skills.sqlite3"
+
+    @staticmethod
+    def initialize(db):
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS skills(
+          id TEXT PRIMARY KEY, area TEXT NOT NULL, body TEXT NOT NULL, stamp TEXT NOT NULL,
+          targets INTEGER NOT NULL, validated INTEGER NOT NULL,
+          issue TEXT NOT NULL DEFAULT '', paused INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS attempts(
+          turn TEXT PRIMARY KEY, skill TEXT NOT NULL, ts INTEGER NOT NULL,
+          path TEXT NOT NULL, ok INTEGER NOT NULL, action_ms INTEGER, verify_ms INTEGER,
+          audio_ms INTEGER, rounds INTEGER, tokens INTEGER, reason TEXT NOT NULL,
+          speech_ms INTEGER, reply_usd REAL);
+        CREATE INDEX IF NOT EXISTS attempts_key ON attempts(skill, ts);
+        CREATE TABLE IF NOT EXISTS relations(
+          origin TEXT PRIMARY KEY, hall TEXT NOT NULL, evidence TEXT NOT NULL,
+          paused INTEGER NOT NULL DEFAULT 0);
+        """)
+
+    def remember_hall(self, origin, target, evidence):
+        """Private commissioning only. A transcript cannot assert a spatial fact."""
+        if not label(origin) or not label(target) or origin == target:
+            raise ValueError("Invalid relation")
+        with closing(self.connect()) as db, db:
+            row = db.execute(
+                """SELECT s.body FROM skills s JOIN attempts a ON a.skill=s.id
+                                WHERE a.turn=? AND a.ok=1 AND s.area=? AND s.issue=''""",
+                (evidence, origin),
+            ).fetchone()
+            if not row or json.loads(row[0])[1:] != ["light", "off", [target]]:
+                raise ValueError("Require a confirmed single-room receipt")
+            db.execute(
+                "INSERT INTO relations(origin,hall,evidence) VALUES(?,?,?)",
+                (origin, target, evidence),
+            )
+
+    def available(self, area):
+        if not label(area):
+            return []
+        with closing(self.connect()) as db:
+            db.execute("PRAGMA busy_timeout=60")
+            rows = db.execute(
+                """SELECT s.id,s.body,s.stamp,s.targets,r.hall,
+                (SELECT speech_ms FROM attempts a WHERE a.skill=s.id AND a.ok=1 AND a.ts>=?
+                 ORDER BY a.ts DESC, a.rowid DESC LIMIT 1) FROM skills s
+                LEFT JOIN relations r ON s.area=r.origin AND r.paused=0
+                WHERE s.area=? AND s.issue='' AND s.paused=0 AND s.validated BETWEEN ? AND ?
+                ORDER BY s.validated DESC LIMIT 100""",
+                (
+                    int(time.time()) - 900,
+                    area,
+                    int(time.time()) - MAX_AGE,
+                    int(time.time()) + 1,
+                ),
+            )
+            active = []
+            for uuid, body, stamp, count, hall, duration in rows:
+                area_name, kind, action, rooms = json.loads(body)
+                p = Plan(area_name, kind, action, tuple(rooms))
+                if (
+                    p.id == uuid
+                    and area_name == area
+                    and re.fullmatch(STAMP, stamp)
+                    and 1 <= count <= 24
+                    and (hall is None or label(hall))
+                ):
+                    active.append(Skill(p, stamp, count, hall, duration))
+            return active
+
+    def match(self, area, text):
+        found = [s for s in self.available(area) if s.plan.matches(text, s.hall)]
+        return found[0] if len(found) == 1 else None
+
+    def observe(self, data, *, commissioned=False):
+        """Persist one idempotent receipt, or quarantine a failed fast attempt."""
+        area, turn = data.get("voice_area"), data.get("id")
+        route = data.get("learning", {})
+        fast = route.get("path") in ("reflex", "learned")
+        if (
+            not label(area)
+            or not isinstance(turn, str)
+            or not re.fullmatch(TURN, turn)
+            or not caption(data)
+            or not data.get("finished")
+            or "submitted" not in data.get("times_ms", {})
+        ):
+            return None
+        calls = candidates(data)
+        call = calls[0] if len(calls) == 1 else {}
+        skill = verified(call, area)
+        delivered = data.get("outcome") == "answer_written" and not data.get("failure")
+        previous = None
+        if not fast and (not delivered or not skill):
+            # Slow ASR can let the planner finish first. Quarantine a
+            # matching failed operation even if no shortcut was attempted.
+            if not call or commissioned:
+                return None
+            previous = self.match(area, caption(data))
+            if not previous:
+                return None
+            name, args = previous.plan.operation()
+            if call.get("name") != name:
+                return None
+            actual = call.get("arguments", {})
+
+            def resolved(s):
+                if not isinstance(s, dict):
+                    return {}
+                return dict(s, room=area) if s.get("room") == "here" else s
+
+            if name == "home_control":
+                if (
+                    not isinstance(actual.get("steps"), list)
+                    or [resolved(s) for s in actual["steps"]] != args["steps"]
+                ):
+                    return None
+            elif resolved(actual) != args:
+                return None
+        if not fast and not commissioned and not previous:
+            # An instruction inferred from a pronoun or clarification is not a lesson.
+            active = self.available(area)
+            hall = next((s.hall for s in active if s.hall), None)
+            if not skill.plan.matches(caption(data), hall):
+                return None
+        sid = route.get("id") if fast else (previous or skill).plan.id
+        if not isinstance(sid, str) or not re.fullmatch(KEY, sid):
+            return None
+        stamp = int(datetime.fromisoformat(data["started"]).timestamp())
+        if stamp > time.time() + 1:
+            return None
+        successful = bool(skill and sid == skill.plan.id and delivered)
+        reason = ""
+        if not successful:
+            result = call.get("result")
+            status = result.get("status") if isinstance(result, dict) else None
+            reason = (route.get("status") or status) if delivered else "interrupted"
+        if reason not in (
+            "",
+            "partial",
+            "sent",
+            "changed",
+            "unavailable",
+            "interrupted",
+            "not_enabled",
+            "approval_required",
+            "local_control_required",
+            "unknown_room",
+        ):
+            reason = "unconfirmed"
+        route_name = route["path"] if fast else "model"
+        responses = [e for e in data.get("events", []) if e.get("event") == "response"]
+        # A speculative request can incur cost even if cancelled before usage arrives.
+        known = not fast or route.get("generation_started") is False
+        rounds = len(responses) if known else None
+        tokens = [
+            e.get("usage", {}).get("total_tokens")
+            if isinstance(e.get("usage"), dict)
+            else None
+            for e in responses
+        ]
+        token_count = (
+            sum(tokens)
+            if known and all(type(t) is int and t >= 0 for t in tokens)
+            else None
+        )
+        timing = data["times_ms"]
+        speech = timing.get("input_end")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                "SELECT area,stamp,validated FROM skills WHERE id=?", (sid,)
+            ).fetchone()
+            if (fast or previous) and (not row or row[0] != area):
+                return None
+            if row and row[2] > stamp:
+                return None
+            added = db.execute(
+                "INSERT OR IGNORE INTO attempts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    turn,
+                    sid,
+                    stamp,
+                    route_name,
+                    int(successful),
+                    elapsed(data, call.get("start_ms")),
+                    elapsed(data, call.get("end_ms")),
+                    elapsed(data, timing.get("first_write")),
+                    rounds,
+                    token_count,
+                    reason,
+                    round(speech)
+                    if type(speech) in (float, int)
+                    and 0 < speech < 20000
+                    and successful
+                    and not commissioned
+                    else None,
+                    reply_cost(data.get("model"), responses) if known else None,
+                ),
+            )
+            if not added.rowcount:
+                return None
+            if successful:
+                db.execute(
+                    """INSERT INTO skills(id,area,body,stamp,targets,validated)
+                            VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                            stamp=excluded.stamp, targets=excluded.targets, validated=excluded.validated, issue=''""",
+                    (
+                        sid,
+                        area,
+                        json.dumps(skill.plan.body),
+                        skill.stamp,
+                        skill.count,
+                        stamp,
+                    ),
+                )
+            else:
+                db.execute("UPDATE skills SET issue=? WHERE id=?", (reason, sid))
+            return sid
+
+    def flag(self, sid, reason):
+        if reason not in ("correction", "changed", "unconfirmed", "interrupted"):
+            raise ValueError("Unknown flag")
+        with closing(self.connect()) as db, db:
+            db.execute("UPDATE skills SET issue=? WHERE id=?", (reason, sid))
+
+            if reason == "correction":
+                row = db.execute(
+                    "SELECT body FROM skills WHERE id=?", (sid,)
+                ).fetchone()
+                if row:
+                    area, kind, _, rooms = json.loads(row[0])
+                    if kind == "light":
+                        for room in rooms:
+                            db.execute(
+                                "UPDATE relations SET paused=1 WHERE origin=? AND hall=?",
+                                (area, room),
+                            )
+
+    def change(self, sid, change):
+        if (
+            not isinstance(change, dict)
+            or set(change) != {"action"}
+            or change["action"] not in ("pause", "resume", "forget")
+        ):
+            raise ValueError("Invalid learning preference")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            act = change["action"]
+            rel = next(
+                (
+                    name
+                    for (name,) in db.execute("SELECT origin FROM relations")
+                    if key(["relation", name]) == sid
+                ),
+                None,
+            )
+            if rel is not None:
+                if act == "forget":
+                    db.execute("DELETE FROM relations WHERE origin=?", (rel,))
+                else:
+                    db.execute(
+                        "UPDATE relations SET paused=? WHERE origin=?",
+                        (act == "pause", rel),
+                    )
+                return
+            if not db.execute("SELECT 1 FROM skills WHERE id=?", (sid,)).fetchone():
+                raise LookupError
+            if act == "forget":
+                db.execute("DELETE FROM skills WHERE id=?", (sid,))
+                db.execute(
+                    "DELETE FROM relations WHERE evidence IN (SELECT turn FROM attempts WHERE skill=?)",
+                    (sid,),
+                )
+                db.execute("DELETE FROM attempts WHERE skill=?", (sid,))
+            else:
+                db.execute(
+                    "UPDATE skills SET paused=? WHERE id=?", (act == "pause", sid)
+                )
+
+    def report(self):
+        """Only derived facts, real measurements and private turn links reach the dashboard."""
+        skills, relations = [], []
+        with closing(self.connect()) as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")
+            for row in db.execute("SELECT * FROM skills ORDER BY validated DESC, id"):
+                origin, kind, action, rooms = json.loads(row["body"])
+                p = Plan(origin, kind, action, tuple(rooms))
+                runs = list(
+                    db.execute(
+                        "SELECT * FROM attempts WHERE skill=? ORDER BY ts, rowid",
+                        (p.id,),
+                    )
+                )
+                first = next(a for a in runs if a["ok"] and a["path"] == "model")
+                quick = [a for a in runs if a["ok"] and a["path"] != "model"]
+                no_generation = [a for a in quick if a["rounds"] == 0]
+                action_times = [
+                    a["action_ms"] for a in quick if a["action_ms"] is not None
+                ]
+                median = (
+                    round(statistics.median(action_times)) if action_times else None
+                )
+                issue = row["issue"] or (
+                    "expired" if row["validated"] < time.time() - MAX_AGE else ""
+                )
+                skills.append(
+                    {
+                        "id": p.id,
+                        "area": origin,
+                        "rooms": rooms,
+                        "kind": kind,
+                        "action": action,
+                        "phrase": p.phrase(),
+                        "inverse": p.phrase(True),
+                        "targets": row["targets"],
+                        "validated": row["validated"],
+                        "paused": bool(row["paused"]),
+                        "issue": issue,
+                        "first": first["turn"],
+                        "latest": runs[-1]["turn"],
+                        "first_ms": first["action_ms"],
+                        "repeat_ms": median,
+                        "last_verify_ms": runs[-1]["verify_ms"],
+                        "attempts": len(runs),
+                        "success": sum(a["ok"] for a in runs),
+                        "fast": len(quick),
+                        "no_generation": len(no_generation),
+                        "saved_ms": sum(first["action_ms"] - t for t in action_times)
+                        if action_times and first["action_ms"] is not None
+                        else None,
+                        "saved_tokens": first["tokens"] * len(no_generation)
+                        if first["tokens"] and no_generation
+                        else None,
+                        "saved_usd": round(first["reply_usd"] * len(no_generation), 6)
+                        if first["reply_usd"] is not None and no_generation
+                        else None,
+                        "recent": [dict(a) for a in reversed(runs[-6:])],
+                    }
+                )
+            for row in db.execute("SELECT * FROM relations ORDER BY origin"):
+                relations.append(
+                    dict(
+                        id=key(["relation", row["origin"]]),
+                        area=row["origin"],
+                        hall=row["hall"],
+                        evidence=row["evidence"],
+                        paused=bool(row["paused"]),
+                    )
+                )
+        return {
+            "skills": skills,
+            "relations": relations,
+            "expiry_days": MAX_AGE // 86400,
+        }

@@ -25,6 +25,8 @@ from wyoming.tts import (
 )
 
 if __package__:
+    from .fast_control import remember
+    from .room_skills import Learning
     from .diagnostics import Dialog, Journal, complete_input, timestamp
     from .live_session import (
         ASR,
@@ -40,6 +42,8 @@ if __package__:
     from .video_catalog import VideoCatalog
     from .voice_level import SpeechLevel, checked_gain
 else:
+    from fast_control import remember
+    from room_skills import Learning
     from diagnostics import Dialog, Journal, complete_input, timestamp
     from live_session import (
         ASR,
@@ -185,6 +189,18 @@ class LiveBridge(Bridge):
             if cfg.get("transcript_dir")
             else None
         )
+        self.learning = None
+        if cfg.get("learning_dir"):
+            if not (
+                self.journal
+                and cfg.get("paired_tls")
+                and cfg.get("native_assist") is True
+                and cfg.get("follow_device_area") is True
+            ):
+                raise ValueError(
+                    "Learning requires a journal and verified, room-aware HA pairing"
+                )
+            self.learning = Learning(cfg["learning_dir"])
         self.primary = DeviceSession(cfg, key, self.journal)
         self.sessions = {cfg["device"]: self.primary}
         self.info = copy.deepcopy(LIVE_INFO)
@@ -357,6 +373,15 @@ class LiveBridge(Bridge):
             if "submitted" not in turn.times and not turn.trace.user_ready.is_set():
                 turn.trace.input("", "not_submitted")
             turn.trace.finish(result, turn.failure, turn.times, turn.reused)
+            if turn.tools and turn.tools.learning and not turn.ignored:
+                prior = list(turn.session.dialog.recent)[:-1]
+                job = asyncio.create_task(
+                    remember(
+                        turn.tools.learning, turn.trace, prior[-1] if prior else None
+                    )
+                )
+                self.jobs.add(job)
+                job.add_done_callback(self.jobs.discard)
         if turn.capture is not None:
             mic, reply = turn.capture
             turn.capture = None
@@ -450,7 +475,13 @@ class LiveBridge(Bridge):
                     screen_followup=turn.rolling and "followup" in turn.times,
                 )
             if answered:
-                turn.session.provider.release()
+                if turn.tools and turn.tools.completed_locally:
+                    # Discard the unsent draft and rebuild from the verified receipt next time.
+                    turn.session.provider.discard(
+                        cancel=turn.trace.data["learning"]["generation_started"]
+                    )
+                else:
+                    turn.session.provider.release()
             else:
                 # Throw away the entire socket, including the ignored input.
                 # finish() handles the async drain and local trace.
@@ -540,6 +571,14 @@ class LiveBridge(Bridge):
                     area=origin[2] if origin else None,
                     temperature_area=ctx.get("temperature_area") if origin else None,
                 )
+                if (
+                    native
+                    and origin
+                    and origin[2]
+                    and ctx.get("room_plan_version") == 1
+                ):
+                    turn.tools.learning = self.learning
+                    turn.tools.allow_recall()
             converter = AudioChunkConverter(rate=24000, width=2, channels=1)
             size = 0
             started = False

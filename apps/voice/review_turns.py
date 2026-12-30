@@ -26,6 +26,10 @@ else:
 # Only these fixed labels can appear in the index. Tool names, results, speech
 # and even failure strings can contain text controlled by somebody else.
 TOOLS = {
+    "recall_room_skills",
+    "television",
+    "video",
+    "video.find",
     "home_status",
     "home_history",
     "home_control",
@@ -37,6 +41,9 @@ TOOLS = {
     "flag_feedback",
 }
 TOPICS = {
+    "rooms",
+    "shade",
+    "temperature",
     "weather",
     "light",
     "climate",
@@ -75,6 +82,15 @@ CHOICES = {
 }
 NOTES = ("evidence", "expected", "test")
 ISSUES = {
+    "overlap",
+    "changed",
+    "unsupported_app",
+    "focus_unconfirmed",
+    "keyboard_busy",
+    "not_installed",
+    "catalog_unavailable",
+    "no_new_matches",
+    "need_room",
     "unknown_room",
     "ambiguous_room",
     "not_found",
@@ -235,6 +251,7 @@ def call_summary(call):
             | {
                 "ok",
                 "sent",
+                "search_sent",
                 "approval_required",
                 "preview",
                 "flagged",

@@ -4,6 +4,7 @@ import json
 import sys
 import types
 import unittest
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
@@ -15,7 +16,8 @@ pkg.__path__ = [
     str(Path(__file__).parent / "home_assistant/custom_components/jarvis_input")
 ]
 sys.modules[pkg.__name__] = pkg
-from tv_fixture.home_runtime import House, HouseholdTurn, is_write
+runtime = import_module("tv_fixture.home_runtime")
+House, HouseholdTurn, is_write = runtime.House, runtime.HouseholdTurn, runtime.is_write
 
 
 class Television(unittest.IsolatedAsyncioTestCase):
@@ -66,6 +68,31 @@ class Television(unittest.IsolatedAsyncioTestCase):
             return await self.turn().call(
                 "television", dict(room=room, action=action, **kw)
             )
+
+    async def test_verified_tv_binding_and_catalog_drift(self):
+        self.policy["follow_device_area"] = True
+        self.player.attributes["source_list"].append("Max")
+        opened = await self.ask("open_app", app="HBO")
+        self.assertEqual(opened["_source"], "Max")
+        self.assertEqual(opened["_area"], "Den")
+        stamp = opened["_binding"]
+        self.assertTrue(
+            (await self.ask("open_app", app="HBO Max", _expect=stamp))["already"]
+        )
+        self.assertEqual((await self.ask("pause", _expect=stamp))["status"], "changed")
+        self.player.attributes["source_list"].append("HBO Max")
+        self.assertEqual(
+            (await self.ask("open_app", app="HBO", _expect=stamp))["status"],
+            "ambiguous",
+        )
+        self.assertEqual(len(self.calls), 1)
+        self.player.attributes["source_list"].remove("HBO Max")
+        self.policy["apple_tvs"]["Den"] = "different"
+        self.assertEqual(
+            (await self.ask("open_app", app="HBO", _expect=stamp))["status"], "changed"
+        )
+        self.assertEqual(len(self.calls), 1)
+        self.assertNotIn("_binding", await self.ask("wake"))
 
     async def test_transport(self):
         for action, want in (("pause", "media_pause"), ("resume", "media_play")):

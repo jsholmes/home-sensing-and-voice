@@ -15,6 +15,10 @@ const esc = (value) =>
       })[ch],
   );
 const D = {
+  learn: "M3 5q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1z M12 6v15 M6 9h3m-3 4h3m6-4h3m-3 4h3",
+  bulb: "M9 17h6m-5 4h4M8 14c0-2-3-2-3-6a7 7 0 0 1 14 0c0 4-3 4-3 6z",
+  blind: "M3 3h18v16H3zM3 7h18M3 11h18M3 15h18m-4 4v3",
+  relation: "M4 5h6v6H4zM14 13h6v6h-6zM7 11v5h7m-3-3 3 3-3 3",
   wave: "M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4",
   comment: "M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-5 4v-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z M8 9h8m-8 4h5",
   review: "M3 4h18v13H9l-5 4v-4H3z M8 10l3 3 5-5",
@@ -183,6 +187,7 @@ function navigation() {
   $("#views").innerHTML = [
     ["conversations", "wave", "Conversations"],
     ["reviews", "review", "Reviews"],
+    ...(sys().learning ? [["learning", "learn", "Learning"]] : []),
     ["logs", "logs", "Logs"],
     ["system", "system", "System"],
   ]
@@ -356,7 +361,13 @@ function timing(d) {
   const spans = [
     ["Speech input", t.first_input, t.input_end, "input"],
     ["Follow-up check", t.gate_start, t.gate_keep, "gate"],
-    ["Response wait", t.gate_keep ?? t.submitted, t.first_delta, "model"],
+    [
+      t.skill_start ? "Caption & match" : "Response wait",
+      t.gate_keep ?? t.submitted,
+      t.skill_start ?? t.first_delta,
+      "model",
+    ],
+    ["Skill check", t.skill_start, t.skill_end, "tool"],
     ...(d.calls || [])
       .filter((c) => c.layer === "model")
       .map((c) => [toolTitle(c.name), c.start_ms ?? c.at_ms, c.end_ms, "tool"]),
@@ -566,6 +577,16 @@ function turnFacts(t, r) {
    ["Room", d.voice_area || sys().title],
    ["Source", d.followup ? "Follow-up" : "Wake word"],
    ["Delivery", label(d.outcome)],
+   [
+     "Learning",
+     d.learning?.path
+       ? d.learning.path === "model"
+         ? d.learning.status === "ok"
+           ? "Standard · verified"
+           : "Standard · check required"
+         : pretty(d.learning.path) + " · " + pretty(d.learning.status)
+       : null,
+   ],
    ["Voice model", d.model],
    ["Transcription", d.user.model],
    ["ASR retry", d.user.source === "backup" ? "Used" : null],
@@ -574,6 +595,7 @@ function turnFacts(t, r) {
    ["Error", d.failure],
  ])}
  ${r.signals?.length ? `<div class="signals">${r.signals.map((signal) => `<span>${esc(signal)}</span>`).join("")}</div>` : ""}
+ ${d.learning && sys().learning ? '<a class="link" href="#learning">View learning history</a><br>' : ""}
  <button class="link" data-action="raw">${icon("code", 16)} View raw ${t.archived ? "transcript" : "record"}</button>
  </section>`;
 }
@@ -835,6 +857,215 @@ function pageHeader(kicker, title, body) {
 function filters(name, items, current) {
   return `<div class="segments">${items.map(([k, v]) => `<button data-${name}="${k}" aria-pressed="${current === k}">${esc(v)}</button>`).join("")}</div>`;
 }
+// Learning is an owner view of past decisions. There is no device action endpoint.
+let lessonSequence = 0,
+  library = null,
+  lessonFilter = "all",
+  savingLesson = false;
+const savedDuration = (ms) => (ms === null ? "—" : (ms < 0 ? "−" : "") + short(Math.abs(ms)));
+const skillState = (s) => (s.paused ? "Paused" : s.issue ? "Needs review" : "Ready");
+const learningLink = (turn, caption) =>
+  `<button class="link" data-turn="${esc(turn)}">${esc(caption)} ${icon("right", 14)}</button>`;
+
+function lessonControls(item, noun) {
+  if (!library.editable) return "";
+  return `<div class="lesson-controls">
+    <button data-lesson="${item.paused ? "resume" : "pause"}" data-sid="${esc(item.id)}">${icon(item.paused ? "play" : "pause", 13)} ${item.paused ? "Resume" : "Pause"} ${noun}</button>
+    <button data-lesson="forget" data-sid="${esc(item.id)}">Forget</button></div>`;
+}
+
+function comparison(s) {
+  const peak = Math.max(1, s.first_ms || 0, s.repeat_ms || 0);
+  const bar = (text, ms, color) =>
+    `<div class="measured ${color}"><span>${text}</span>
+     <svg viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true">
+     <rect class="rail-line" width="100" height="5" rx="2"/>
+     ${ms === null ? "" : `<rect width="${(100 * ms) / peak}" height="5" rx="2" fill="currentColor"/>`}</svg>
+     <strong>${ms === null ? "—" : short(ms)}</strong></div>`;
+  return `<div class="compare" title="End of speech to start of the action">
+    ${bar("First", s.first_ms, "before")}${bar("Repeat", s.repeat_ms, "after")}</div>`;
+}
+
+function lessonRow(s, expanded) {
+  const stateLabel = skillState(s);
+  const date = s.validated * 1000;
+  const failure =
+    {
+      correction: "You corrected the last action.",
+      changed: "The current device group differs from the verified one.",
+      expired: "This skill needs a recent confirmation.",
+      partial: "Only part of the last command was confirmed.",
+      interrupted: "The last request was interrupted.",
+    }[s.issue] || "Home Assistant could not verify the full action.";
+  const history = s.recent
+    .map(
+      (a) =>
+        `<li><button data-turn="${esc(a.turn)}">${esc(dateTitle(a.ts * 1000))} · ${hm(a.ts * 1000)} ${icon("right", 13)}</button>
+       <span>${a.path === "model" ? "Standard" : a.rounds === 0 ? "Direct" : "Direct · draft started"}</span>
+       <span>${a.ok ? "Verified" : esc(pretty(a.reason))}</span>
+       <strong>${short(a.action_ms)}</strong></li>`,
+    )
+    .join("");
+  return `<details class="lesson" data-plan="${esc(s.id)}" ${expanded ? "open" : ""}>
+    <summary>
+      <div class="lesson-name"><span class="object-glyph">${icon(s.kind === "light" ? "bulb" : s.kind === "tv" ? "system" : "blind", 21)}</span>
+      <div><strong>${esc(s.phrase)}</strong><small>From ${esc(s.area)} · ${number(s.targets, "device")}</small></div></div>
+      <div class="result-stat"><span class="badge ${s.paused ? "gray" : s.issue ? "amber" : "green"}">${esc(stateLabel)}</span>
+      <small>${s.success} of ${s.attempts} verified</small></div>
+      ${comparison(s)}
+      <span class="expand-icon">${icon("down", 16)}</span>
+    </summary>
+    <div class="lesson-info">
+      ${s.issue ? `<p class="lesson-warning">${icon("warn", 16)} ${esc(failure)} Jarvis will use normal conversation until it verifies a new request.</p>` : ""}
+      <div class="receipt-grid">
+        <div><h3>How it works</h3>
+          <p>From ${esc(s.area)}, Jarvis checks the same ${number(s.targets, "device")} before acting. A rising tone follows a verified result.</p>
+          ${s.inverse ? `<p>For the opposite action, say “${esc(s.inverse)}.”</p>` : "<p>The previous TV app cannot be restored automatically.</p>"}
+          ${learningLink(s.first, "First verified turn")}
+        </div>
+        <div><h3>Last verified</h3><p>${esc(day(date))} at ${hm(date)}</p>
+          <p>${number(s.fast, "direct repeat")} · ${s.no_generation} without a generated answer</p>
+          <p>${s.repeat_ms === null ? "Waiting for a direct repeat." : `Estimated time saved · ${savedDuration(s.saved_ms)}`}</p>
+        </div>
+      </div>
+      <h3>Recent attempts</h3><ul class="lesson-history">${history}</ul>
+      ${lessonControls(s, "skill")}
+    </div>
+  </details>`;
+}
+
+function renderLearning() {
+  if (!library || state.tab !== "learning") return;
+  const { skills, relations, expiry_days } = library;
+  const page = $("#page"),
+    expanded = new Set($$(".lesson[open]").map((e) => e.dataset.plan));
+  const flagged = skills.filter((s) => s.issue && !s.paused);
+  const ready = skills.filter((s) => !s.issue && !s.paused);
+  const paused = skills.filter((s) => s.paused);
+  const selected = { all: skills, issue: flagged, paused }[lessonFilter] || skills;
+  const sum = (k) => skills.reduce((n, s) => n + (s[k] || 0), 0);
+  const estimated = skills.some((s) => s.saved_ms !== null) ? savedDuration(sum("saved_ms")) : "—";
+  const expense = skills.some((s) => s.saved_tokens !== null)
+    ? sum("saved_tokens").toLocaleString("en-US")
+    : "—";
+  const priced = skills.filter((s) => Number.isFinite(s.saved_usd));
+  const knownCosts =
+    priced.length && priced.reduce((n, s) => n + s.no_generation, 0) === sum("no_generation");
+  const savedCost = knownCosts
+    ? new Intl.NumberFormat("en-US", {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 4,
+      }).format(sum("saved_usd"))
+    : "";
+  const counts = [
+    [
+      "Ready skills",
+      ready.length,
+      skills.length ? `${skills.length} learned in total` : "Awaiting a first action",
+    ],
+    ["Direct repeats", sum("fast"), `${sum("no_generation")} without a generated reply`],
+    ["Time saved", estimated, "Estimated across repeats"],
+    ["Tokens avoided", expense, savedCost ? "Est. " + savedCost + " saved" : "Estimated from first turns"],
+  ];
+  const links = relations
+    .map(
+      (f) => `<div class="lesson-fact">
+    <div><span class="object-glyph">${icon("relation", 20)}</span>
+      <div><strong>“The hallway outside” ${icon("right", 15)} ${esc(f.hall)}</strong>
+      <small>Lights requested from ${esc(f.area)}${f.paused ? " · Paused" : ""}</small></div>
+    </div>
+    ${learningLink(f.evidence, "Source")} ${lessonControls(f, "fact")}</div>`,
+    )
+    .join("");
+  const focus = document.activeElement;
+  const offset = page.scrollTop;
+  const key = focus?.closest(".lesson")?.dataset.plan;
+  page.innerHTML = `<div class="section-page workbook">
+    ${pageHeader("Household memory", "Learning", "What Jarvis has verified, when it can act directly and how much faster repeat requests are.")}
+    <dl class="lesson-metrics">${counts.map(([title, n, foot]) => `<div><dt>${title}</dt><dd>${esc(n)}</dd><small>${esc(foot)}</small></div>`).join("")}</dl>
+    <section class="lesson-list">
+      <div class="lesson-head"><h2>Skills</h2>
+      ${filters(
+        "learnfilter",
+        [
+          ["all", "All " + skills.length],
+          ["issue", "Needs review " + flagged.length],
+          ["paused", "Paused " + paused.length],
+        ],
+        lessonFilter,
+      )}</div>
+      ${
+        selected.length
+          ? `<div class="lesson-labels"><span>Request</span><span>Reliability</span><span>Time to action</span></div>` +
+            selected.map((s) => lessonRow(s, expanded.has(s.id))).join("")
+          : `<p class="lesson-blank">${!skills.length ? "Ask Jarvis to turn room lights on or off, open or close shades, or pause the TV. The first confirmed action gives Jarvis a pattern to check next time." : lessonFilter === "issue" ? "No skills need review." : "No skills are paused."}</p>`
+      }
+      <p class="lesson-note">Timing starts when speech ends and stops when Jarvis sends the command. Repeat shows the median for verified shortcuts. A dash means there’s no measurement yet.</p>
+    </section>
+    ${links ? `<section class="lesson-relations"><h2>Household facts</h2>${links}</section>` : ""}
+    <details class="learning-method"><summary>${icon("circle", 16)} How learning and estimates work ${icon("down", 14)}</summary>
+       <p>Jarvis keeps room names, device checks, outcomes and timing here. It uses a shortcut only for a clear matching request from the same room. Home Assistant rechecks access and reads the device state. A change, failure, correction or ${expiry_days} days without verification sends the next request through normal conversation.</p>
+       <p>Time saved compares each direct request with its first verified action. Token estimates count the original response rounds only when no answer generation started on the repeat. Voice recognition, the follow-up check and background reviews may still run. Dollar estimates use published standard rates only when all original audio, text and cache counts are available. Billing can differ.</p>
+       <p>Pause keeps the history and disables the shortcut. Forget deletes its learning record and any dependent fact. Conversation history is separate. Jarvis can learn again after a new verified request.</p>
+    </details>
+    </div>`;
+  page.scrollTop = offset;
+  if (key) $("[data-plan='" + key + "'] summary")?.focus({ preventScroll: true });
+}
+
+async function learning(silent = false) {
+  if (savingLesson) return;
+  const version = ++lessonSequence;
+  if (!silent && !$("#page .workbook")) $("#page").innerHTML = '<p class="blank">Loading private skills…</p>';
+  try {
+    const next = await jsonAt("learning");
+    if (version !== lessonSequence || state.tab !== "learning") return;
+    if (!silent || JSON.stringify(library) !== JSON.stringify(next)) {
+      library = next;
+      renderLearning();
+    }
+  } catch {
+    if (state.tab !== "learning" || version !== lessonSequence) return;
+    if (silent && $("#page .workbook")) tell("Learning couldn’t refresh. Showing the last known data.");
+    else $("#page").innerHTML = '<p class="blank">Learning is unavailable. Refresh to try again.</p>';
+  }
+}
+
+async function changeLesson(hit) {
+  const { sid, lesson } = hit.dataset;
+  if (savingLesson || !library?.editable || !/^[0-9a-f]{24}$/.test(sid)) return;
+  if (
+    lesson === "forget" &&
+    !window.confirm(
+      "Forget this learning record and any fact that depends on it? The conversation history stays intact.",
+    )
+  )
+    return;
+  savingLesson = true;
+  ++lessonSequence;
+  hit.disabled = true;
+  try {
+    const response = await fetch("/api/learning/" + sid, {
+      method: "POST",
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      headers: { "Content-Type": "application/json", "X-Jarvis-Console": "1" },
+      body: JSON.stringify({ action: lesson }),
+    });
+    if (!response.ok) throw new Error();
+    library = await response.json();
+    renderLearning();
+    tell({ pause: "Paused.", resume: "Resumed.", forget: "Learning record removed." }[lesson]);
+  } catch {
+    tell("Couldn’t save that change. Refresh and try again.");
+  } finally {
+    hit.disabled = false;
+    savingLesson = false;
+  }
+}
+
 function reviews() {
   const { turns, ignored, coverage } = state.index,
     done = coverage.complete || 0;
@@ -1110,7 +1341,10 @@ function page() {
   if (!state.index) return;
   const target = location.hash.slice(1);
   const id = /^turn\/([a-f0-9]{16})$/.exec(target)?.[1];
-  const tab = ["reviews", "logs", "system"].includes(target) ? target : "conversations";
+  const tab =
+    ["reviews", "logs", "system"].includes(target) || (target === "learning" && sys().learning)
+      ? target
+      : "conversations";
   const changed = state.tab !== tab;
   state.tab = tab;
   if (changed) {
@@ -1140,6 +1374,9 @@ function page() {
     }
     case "reviews":
       reviews();
+      break;
+    case "learning":
+      learning();
       break;
     case "logs":
       logs();
@@ -1190,6 +1427,7 @@ async function refresh(manual = false) {
         openTurn(id, false, manual);
     }
     if (state.tab === "reviews" && (changed || manual)) reviews();
+    if (state.tab === "learning") learning(!manual);
     if (state.tab === "system") system();
     if (state.tab === "logs") logs(!manual);
   } catch {
@@ -1212,6 +1450,15 @@ document.addEventListener("click", async (e) => {
   const hit = e.target.closest("button,a");
   if (!hit || hit.disabled) return;
   const d = hit.dataset;
+  if (d.lesson) {
+    await changeLesson(hit);
+    return;
+  }
+  if (d.learnfilter !== undefined) {
+    lessonFilter = d.learnfilter;
+    renderLearning();
+    return;
+  }
   if (d.comment) {
     await submitComment(hit);
     return;

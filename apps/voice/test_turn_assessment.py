@@ -70,6 +70,29 @@ class AssessmentTests(unittest.IsolatedAsyncioTestCase):
         r.finish(outcome, None, {}, False)
         return r
 
+    def test_confirmed_counts_and_video_diagnosis_without_identifiers(self):
+        from test_room_skills import record, STAMP, AREA
+        from turn_assessment import evidence
+
+        item = record(text="Lights please")
+        item.update(assistant=[{"text": "Done"}])
+        item["calls"].append(
+            dict(
+                name="video",
+                layer="model",
+                state="returned",
+                arguments=dict(action="find", query="private title"),
+                result=dict(status="unsupported_app"),
+            )
+        )
+        safe = evidence(item)
+        self.assertEqual(safe["calls"][0]["confirmed"], 1)
+        self.assertEqual(safe["calls"][0]["groups"][0]["kind"], "light")
+        self.assertEqual(safe["calls"][1]["name"], "video")
+        self.assertEqual(safe["calls"][1]["status"], "unsupported_app")
+        for secret in (STAMP, AREA, "private title"):
+            self.assertNotIn(secret, str(safe))
+
     async def test_no_complaint_or_tool_needed(self):
         r = self.row()
         with patch.object(quality, "infer", return_value=FINDING) as fetch:

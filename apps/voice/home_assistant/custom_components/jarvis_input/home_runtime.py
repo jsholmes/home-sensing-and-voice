@@ -15,6 +15,7 @@ from .home_graph import snapshot
 from .home_model import (
     Refusal,
     Review,
+    binding,
     clean,
     idle_lights,
     in_room,
@@ -166,7 +167,7 @@ class House:
 
     async def control(self, args, assist, check):
         if (
-            args.keys() - {"steps", "preview"}
+            args.keys() - {"steps", "preview", "_expect"}
             or type(args.get("preview", False)) is not bool
         ):
             raise Refusal("invalid")
@@ -192,6 +193,16 @@ class House:
             requests = [dict(requests[0], room=steps[0].targets[0].room)]
         review = any(s.review for s in steps)
         count = sum(len(s.targets) for s in steps)
+        stamp = (
+            binding(steps)
+            if all(
+                isinstance(req, dict) and set(req) == {"kind", "action", "room"}
+                for req in requests
+            )
+            else None
+        )
+        if "_expect" in args and (not stamp or args["_expect"] != stamp):
+            raise Refusal("changed")
         if args.get("preview"):
             return {
                 "status": "preview",
@@ -208,7 +219,10 @@ class House:
                 "expires_seconds": 120,
                 "where": "Home Assistant Settings, Devices and services, Jarvis Paired Input, Configure",
             }
-        return await self.execute(assist, steps, requests, check)
+        result = await self.execute(assist, steps, requests, check)
+        if stamp and result.get("status") == "ok":
+            result["_binding"] = stamp
+        return result
 
     async def decide(self, code, approve, context):
         self.verify()

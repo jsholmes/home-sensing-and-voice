@@ -96,6 +96,35 @@ async function run() {
         await page.waitForSelector(".person");
         assert.match(await page.locator(".repair-note").innerText(), /Awaiting a voice check/);
         await checkSize();
+        await page.locator('nav a[href="#learning"]').click();
+        await page.waitForSelector(".lesson");
+        assert.equal(await page.locator(".lesson").count(), 2);
+        assert.match(await page.locator(".lesson-metrics").innerText(), /1,425/);
+        await checkSize();
+        assert.ok(
+          await page
+            .locator(".lesson-metrics dd")
+            .evaluateAll((numbers) =>
+              numbers.every(
+                (item) =>
+                  item.scrollWidth <= item.clientWidth + 1 &&
+                  item.clientHeight < 2 * parseFloat(getComputedStyle(item).lineHeight),
+              ),
+            ),
+        );
+        await shot("learning");
+        await page.locator(".lesson summary").first().click();
+        await page.locator('.lesson[open] [data-lesson="pause"]').click();
+        await page.waitForSelector('.lesson[open] [data-lesson="resume"]');
+        await checkSize();
+        await shot("learning-open");
+        await page.locator('.lesson[open] [data-lesson="resume"]').click();
+        await page.waitForSelector('.lesson[open] [data-lesson="pause"]');
+        await page.locator('[data-learnfilter="issue"]').click();
+        await page.waitForSelector(".lesson-blank");
+        await page.locator('[data-learnfilter="all"]').click();
+        await page.locator(".lesson-fact .link").click();
+        await page.waitForSelector(".person");
         await page.locator('nav a[href="#logs"]').click();
         await page.waitForSelector(".log");
         await page.click('[data-kind="warning"]');

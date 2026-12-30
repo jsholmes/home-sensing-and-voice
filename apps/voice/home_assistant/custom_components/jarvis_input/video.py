@@ -34,7 +34,7 @@ ROUTES = {
     "YouTube": ("youtube://", r"watch/[A-Za-z0-9_-]{11}"),
 }
 ALTERNATES = {
-    "HBO Max": ("Max",),
+    "HBO Max": ("Max", "HBO"),
     "Prime Video": ("Amazon Prime Video",),
     "Apple TV": ("TV",),
 }
@@ -133,7 +133,7 @@ async def search(house, player_id, query, context, check):
         entity_id=player_id,
         source=source,
     )
-    for _ in range(15):
+    for _ in range(25):
         await asyncio.sleep(0.1)
         player = hass.states.get(player_id)
         focus = hass.states.get(sensor)

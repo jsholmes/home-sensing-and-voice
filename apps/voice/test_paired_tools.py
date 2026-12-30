@@ -392,13 +392,14 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(path, str(peer.sent))
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
-    async def overlap_input(self, cfg, tls, identity, room, depth=0):
+    async def overlap_input(self, cfg, tls, identity, room, depth=0, *, plans=False):
         ch = Channel()
         await ch.open(cfg, tls)
         self.addCleanup(ch.close)
         ctx = dict(
             identity,
             voice_area=room,
+            room_plan_version=1 if plans else None,
             depth=depth,
             native_assist=True,
             playback=True,
@@ -418,6 +419,107 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         worker = asyncio.create_task(ch.serve(receipt.text, fake))
         self.addCleanup(worker.cancel)
         return receipt.text, fake, worker
+
+    async def test_learning_over_paired_link_with_a_second_room(self):
+        from diagnostics import Dialog
+        from fast_control import CHIME
+        from test_room_skills import AREA, ASK, OFF, STAMP, receipt
+        from room_skills import Learning
+
+        cfg, tls = self.enable()
+        book = Learning(
+            Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        )
+        self.bridge.learning = book
+        self.bridge.cfg.update(
+            follow_device_area=True,
+            assigned_voice_pe=True,
+            native_assist=True,
+            recover_context=True,
+        )
+        self.bridge.dialog = Dialog(90, None, True)
+        self.bridge.provider.transcribe = True
+        pair = test_live.LiveTests.pair
+
+        async def transcribed(peer, ident, words):
+            await asyncio.wait_for(peer.answer.wait(), 1)
+            peer.queue.put_nowait(
+                {"type": "input_audio_buffer.committed", "item_id": ident}
+            )
+            peer.queue.put_nowait(
+                {
+                    "type": "conversation.item.input_audio_transcription.completed",
+                    "item_id": ident,
+                    "transcript": words,
+                }
+            )
+
+        # First authenticated turn needs the ordinary planner and a verified readback.
+        ref, fx, job = await self.overlap_input(
+            cfg, tls, test_live.CTX, AREA, plans=True
+        )
+        fx.return_value = receipt(OFF)
+        token = await pair(self, ref, test_live.CTX)
+        primary = self.peers[0]
+        await transcribed(primary, "first", ASK)
+        primary.done([call("home_control", args={"steps": OFF.steps})])
+        primary.delta()
+        primary.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(job, 1)
+        fx.assert_awaited_once_with("home_control", {"steps": OFF.steps})
+        self.assertNotIn(STAMP, json.dumps(primary.sent))
+        async with asyncio.timeout(1):
+            while not book.available(AREA):
+                await asyncio.sleep(0.005)
+
+        # A second satellite must not inherit the same implicit command.
+        other = {"device_id": "a" * 32, "satellite_id": "assist_satellite.other"}
+        primary.answer.clear()
+        a, fa, wa = await self.overlap_input(cfg, tls, test_live.CTX, AREA, plans=True)
+        b, fb, wb = await self.overlap_input(cfg, tls, other, "Left Wing", plans=True)
+        fa.return_value = receipt(OFF)
+        rb = await pair(self, b, other)
+        ra = await pair(self, a, test_live.CTX)
+        peer = self.peers[-1]
+        await transcribed(peer, "other", ASK)
+        # Send the second caption as soon as audio commits, before a new response.
+        async with asyncio.timeout(1):
+            while (
+                len(
+                    [
+                        m
+                        for m in primary.sent
+                        if m["type"] == "input_audio_buffer.commit"
+                    ]
+                )
+                < 2
+            ):
+                await asyncio.sleep(0.001)
+        primary.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "second"}
+        )
+        primary.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "second",
+                "transcript": ASK,
+            }
+        )
+        self.assertEqual(await self.read(ra), CHIME)
+        fa.assert_awaited_once_with(
+            "home_control", {"steps": OFF.steps, "_expect": STAMP}
+        )
+        await asyncio.wait_for(wa, 1)
+        fb.assert_not_awaited()
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(rb), test_live.PCM)
+        await asyncio.wait_for(wb, 1)
+        async with asyncio.timeout(1):
+            while not book.report()["skills"][0]["fast"]:
+                await asyncio.sleep(0.005)
+        self.assertEqual(book.report()["skills"][0]["attempts"], 2)
 
     async def test_simultaneous_devices(self):
         import base64

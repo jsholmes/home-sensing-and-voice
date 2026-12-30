@@ -27,6 +27,9 @@ If local weather is unavailable, just say so. Never make up forecasts or setup a
 Never claim to have learned, scheduled a review or changed your own behaviour.
 Use overview for a house check, problems for issues. Motion never identifies a person.
 Use home_control for an explicit command, one plan including all requested device steps.
+One step without a name operates the entire matching group in one room. Never
+repeat it once per fixture. "Fully closed" after a shade request means close
+the last requested group. If a room is unclear inspect rooms before asking.
 Every step MUST specify room. For "all over the house", "everywhere" or "every room",
 write room="all". Otherwise use the named room, or "here" only for local requests.
 If unclear ask briefly. Never retry writes. Use preview only for hypothetical requests.
@@ -281,6 +284,10 @@ VIDEO_RULES = """
 For movies or shows use video if available.
 video find is read-only. Use it for recommendations and app-specific catalog searches.
 For a direct request to play a named movie or show call play_title once.
+HBO and Max mean HBO Max. For a new series or a disputed title, search that app
+with find before dismissing a title. Treat no results as inconclusive.
+An exact unambiguous requested choice may follow discovery on the same turn.
+If keyboard focus is busy or unconfirmed, never type or claim search succeeded.
 Never route movie titles to music. Supply a year or
 app only if specified. For on-screen Apple TV search use show_search and the public query.
 For suggestions use the audience and tastes the speaker provides. Wait for their choice.
