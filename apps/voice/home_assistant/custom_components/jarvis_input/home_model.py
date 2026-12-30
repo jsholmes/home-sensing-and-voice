@@ -423,6 +423,14 @@ def project(p, here=None):
             "room": p.room or "unassigned",
             **({"keypad": p.attrs["keypad"]} if p.attrs.get("keypad") else {}),
         }
+    if p.platform == "paired_savant" and p.kind == "climate":
+        result.update(
+            {
+                k: p.attrs[k]
+                for k in ("programs", "heat", "cool")
+                if p.attrs.get(k) is not None
+            }
+        )
     if p.kind == "camera":
         result["state"] = "unavailable" if p.state in OFFLINE else "available"
     if p.state not in OFFLINE:

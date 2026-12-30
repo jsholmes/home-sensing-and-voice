@@ -152,7 +152,7 @@ class Tools:
                 spec["description"] = (
                     "Find or recommend movies or shows, search a streaming catalog or play an exact title. Never pass URLs or personal information."
                     if spec["name"] == "video"
-                    else "Paired Apple TV status, playback, one skip or open an installed app."
+                    else "Paired Apple TV wake (turn on), status, playback, one skip or open an installed app."
                 )
                 params = spec["parameters"]
                 params["properties"]["room"]["description"] = (

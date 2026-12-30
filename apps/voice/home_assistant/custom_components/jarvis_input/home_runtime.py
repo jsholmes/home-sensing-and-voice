@@ -24,6 +24,7 @@ from .home_model import (
     summarize_history,
 )
 from .television import television
+from . import savant
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY = {
@@ -183,8 +184,12 @@ class House:
             isinstance(step, dict) and "room" not in step for step in requests
         ):
             raise Refusal("need_room")
-        steps = self.prepare(requests)
-        self.compile(steps)
+        steps = await savant.prepare(self, requests, check)
+        if not savant.uses(steps):
+            self.compile(steps)
+        else:
+            # Freeze the verified satellite room through an admin review.
+            requests = [dict(requests[0], room=steps[0].targets[0].room)]
         review = any(s.review for s in steps)
         count = sum(len(s.targets) for s in steps)
         if args.get("preview"):
@@ -223,6 +228,13 @@ class House:
             (p.eid for s in steps for p in s.targets),
             scene=any(s.kind == "scene" for s in steps),
         ):
+            if savant.uses(steps):
+                fresh = await savant.prepare(self, requests, check)
+                if [s.fingerprint() for s in steps] != [s.fingerprint() for s in fresh]:
+                    raise Refusal("changed")
+                check()
+                self.verify()
+                return await savant.send(self, fresh[0], check)
             commands = self.compile(steps)
             if any(c.intent and all(p.exposed for p in c.targets) for c in commands):
                 try:
@@ -336,7 +348,10 @@ class HouseholdTurn:
                     self.video_started = True
                 return result
             if name == "home_status":
-                return inspect_house(house.points(), args, house.here, house.aliases)
+                extras = await savant.extra(house, args.get("topic"), self.check)
+                return inspect_house(
+                    [*house.points(), *extras], args, house.here, house.aliases
+                )
             if name == "home_history":
                 return await recent(
                     house.hass, house.points(), args, house.here, house.aliases

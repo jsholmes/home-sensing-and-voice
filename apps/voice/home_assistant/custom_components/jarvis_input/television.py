@@ -61,6 +61,7 @@ async def television(house, args, context, check):
         "resume",
         "skip_forward",
         "skip_backward",
+        "wake",
         "open_app",
         "video_apps",
         "show_search",
@@ -110,7 +111,7 @@ async def television(house, args, context, check):
             not remote
             or remote.state != "on"
             or remote.attributes.get("restored")
-            or player.state == "off"
+            or (player.state == "off" and action != "wake")
         ):
             raise Refusal("unavailable")
         if action == "video_apps":
@@ -138,9 +139,12 @@ async def television(house, args, context, check):
 
             def confirmed(state):
                 return state.attributes.get("app_name") == data["source"]
-        elif action in ("skip_forward", "skip_backward"):
+        elif action in ("wake", "skip_forward", "skip_backward"):
             domain, service = "remote", "send_command"
-            data = {"entity_id": remote_id, "command": [action]}
+            # The remote's on/off state is the control connection. Only the
+            # dedicated wake key requests physical power. No playback fallback.
+            key = "wakeup" if action == "wake" else action
+            data = {"entity_id": remote_id, "command": [key]}
             confirmed = None
         else:
             service, desired = (

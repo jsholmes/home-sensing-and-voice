@@ -85,6 +85,32 @@ class Television(unittest.IsolatedAsyncioTestCase):
                 ),
             )
 
+    async def test_explicit_wake_and_room_scope(self):
+        self.player.state = "off"
+        self.house.policy["follow_device_area"] = True
+        self.house.here = "Den"
+        self.assertEqual((await self.ask("wake", room="here"))["status"], "sent")
+        self.assertEqual(
+            self.calls,
+            [
+                (
+                    "remote",
+                    "send_command",
+                    {"entity_id": "remote.box", "command": ["wakeup"]},
+                )
+            ],
+        )
+        self.assertEqual(
+            (await self.ask("wake", room="Study"))["status"], "not_configured"
+        )
+        self.assertEqual(
+            (await self.ask("wake", command="suspend"))["status"], "invalid"
+        )
+        self.assertEqual((await self.ask("pause"))["status"], "unavailable")
+        self.remote.state = "off"
+        self.assertEqual((await self.ask("wake"))["status"], "unavailable")
+        self.assertEqual(len(self.calls), 1)
+
     async def test_catalog(self):
         got = await self.ask("open_app", app="stream plus")
         self.assertEqual(got["status"], "ok")
@@ -158,6 +184,7 @@ class Television(unittest.IsolatedAsyncioTestCase):
             "open_app",
             "skip_forward",
             "skip_backward",
+            "wake",
             "status",
         ]:
             args = {"action": action, "room": "Den"}
