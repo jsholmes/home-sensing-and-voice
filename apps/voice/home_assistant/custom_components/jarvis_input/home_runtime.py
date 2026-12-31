@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import logging
 from contextlib import contextmanager
 from datetime import timedelta
@@ -24,7 +25,7 @@ from .home_model import (
     select,
     summarize_history,
 )
-from .television import television
+from .television import prepare_transport, television, tv_binding
 from . import savant
 
 _LOGGER = logging.getLogger(__name__)
@@ -103,6 +104,8 @@ async def recent(hass, points, args, here, aliases):
 
 
 def is_write(name, args):
+    if name == "combined_control":
+        return True
     if name == "television":
         return args.get("action") not in ("status", "video_apps")
     if name == "home_control":
@@ -224,6 +227,78 @@ class House:
             result["_binding"] = stamp
         return result
 
+    async def combined(self, args, assist, check, observed_tv):
+        """One authenticated plan. No arbitrary lists of independent service calls."""
+        if set(args) - {"_expect"} != {"home_control", "television"}:
+            raise Refusal("invalid")
+        req = args["home_control"]
+        if not isinstance(req, dict) or set(req) != {"steps"}:
+            raise Refusal("invalid")
+        requests = req["steps"]
+        if not isinstance(requests, list) or not 1 <= len(requests) <= 6:
+            raise Refusal("invalid")
+        for s in requests:
+            if (
+                not isinstance(s, dict)
+                or set(s) - {"kind", "action", "room", "name", "value"}
+                or "room" not in s
+                or not (
+                    s.get("kind") == "light"
+                    and s.get("action") in ("on", "off", "set")
+                    or s.get("kind") == "shade"
+                    and s.get("action") in ("open", "close", "set")
+                )
+            ):
+                raise Refusal("invalid")
+        side = "home_control"
+        try:
+            steps = self.prepare(requests)
+            if (
+                any(s.review or s.fixed or s.partner for s in steps)
+                or sum(len(s.targets) for s in steps) + 1 > 24
+            ):
+                raise Refusal("separate_request")
+            if any(
+                s.kind == "light" and self.policy.get("lights") is not True
+                for s in steps
+            ):
+                raise Refusal("not_enabled")
+            if any(not p.identity for s in steps for p in s.targets):
+                raise Refusal("unavailable")
+            self.compile(steps)
+            side = "television"
+            tv = prepare_transport(self, args["television"])
+            if observed_tv.get(tv.room) and observed_tv[tv.room] != tv.app:
+                raise Refusal("changed")
+        except Refusal as exc:
+            return {
+                "status": "not_executed",
+                "part": side,
+                "reason": exc.data["status"],
+            }
+        # The model never supplies a fingerprint. The bridge may attach
+        # one only when reusing a previously verified two-part receipt.
+        stamp = (
+            binding(steps)
+            if len(steps) == 1
+            and all(set(s) == {"room", "kind", "action"} for s in requests)
+            else None
+        )
+        if "_expect" in args:
+            tv_stamp = tv_binding(tv.room, tv.device, tv.player, tv.remote, tv.action)
+            if (
+                not stamp
+                or args["_expect"]
+                != hashlib.sha256((stamp + "." + tv_stamp).encode()).hexdigest()
+            ):
+                raise Refusal("changed")
+        check()
+        self.verify()
+        result = await self.execute(assist, steps, requests, check, transport=tv)
+        if stamp and result.get("status") == "ok":
+            result["home_control"]["_binding"] = stamp
+        return result
+
     async def decide(self, code, approve, context):
         self.verify()
         steps, requests = self.review.claim(code)
@@ -236,10 +311,15 @@ class House:
             self.verify,
         )
 
-    async def execute(self, assist, steps, requests, check):
+    async def execute(self, assist, steps, requests, check, *, transport=None):
         """Preflight all steps before one pass. No retries, including after a timeout."""
+        keys = {p.eid for s in steps for p in s.targets}
+        if transport:
+            if keys.intersection(transport.keys) or savant.uses(steps):
+                raise Refusal("overlap")
+            keys.update(transport.keys)
         with self.reserve(
-            (p.eid for s in steps for p in s.targets),
+            keys,
             scene=any(s.kind == "scene" for s in steps),
         ):
             if savant.uses(steps):
@@ -262,55 +342,92 @@ class House:
             if [s.fingerprint() for s in steps] != [s.fingerprint() for s in current]:
                 raise Refusal("changed")
             commands = self.compile(current)
-            sent = set()
-            routes = set()
-            failed = False
-            for cmd in commands:
-                try:
-                    check()
-                    self.verify()
-                    # Never retarget after the approval or silently fall back after dispatch.
-                    fresh = {
-                        p.eid: p for p in self.points({p.eid for p in cmd.targets})
-                    }
-                    if any(fresh.get(p.eid) != p for p in cmd.targets):
-                        raise Refusal("changed")
-                    slots = assist.resolve(cmd) if cmd.intent and assist.api else None
-                    if slots is not None:
-                        routes.add("assist")
-                        await assist.invoke(cmd.intent, slots)
-                    else:
-                        routes.add("pinned")
-                        await self.hass.services.async_call(
-                            cmd.domain,
-                            cmd.service,
-                            {"entity_id": [p.eid for p in cmd.targets], **cmd.data},
-                            blocking=True,
-                            context=assist.context.context,
-                        )
-                    sent.update(p.eid for p in cmd.targets)
-                except Exception as exc:
-                    failed = True
-                    _LOGGER.warning("House action unconfirmed (%s)", type(exc).__name__)
-                    break
-            _LOGGER.info(
-                "House action routes=%s requested=%d sent=%d",
-                ",".join(sorted(routes)),
-                len(commands),
-                len(sent),
+            if transport is None:
+                return await self._dispatch(assist, steps, commands, check)
+            # Discovery may have awaited I/O. Revalidate both sides under the
+            # same reservation before starting either task.
+            fresh = prepare_transport(
+                self, {"room": transport.room, "action": transport.action}
             )
-            for n in range(8):
-                latest = {p.eid: p for p in self.points(sent)} if sent else {}
-                result = outcome(steps, latest, sent, failed)
-                if (
-                    result["confirmed"] == result["targets"]
-                    or failed
-                    or all(s.kind == "scene" or s.action == "stop" for s in steps)
-                    or n == 7
-                ):
-                    return result
-                await asyncio.sleep(0.1)
-            raise Refusal("unconfirmed")
+            if fresh != transport:
+                raise Refusal("changed")
+            check()
+            self.verify()
+
+            async def bounded(operation, *args):
+                try:
+                    async with asyncio.timeout(4.4):
+                        return await operation(*args)
+                except Refusal as exc:
+                    return exc.data
+                except Exception:
+                    return {"status": "unconfirmed"}
+
+            async with asyncio.TaskGroup() as group:
+                home = group.create_task(
+                    bounded(self._dispatch, assist, steps, commands, check)
+                )
+                tv = group.create_task(
+                    bounded(transport.run, self, assist.context.context, check)
+                )
+            ok = (
+                home.result().get("status") == "ok"
+                and tv.result().get("status") == "ok"
+            )
+            return {
+                "status": "ok" if ok else "partial",
+                "home_control": home.result(),
+                "television": tv.result(),
+            }
+
+    async def _dispatch(self, assist, steps, commands, check):
+        sent = set()
+        routes = set()
+        failed = False
+        for cmd in commands:
+            try:
+                check()
+                self.verify()
+                # Never retarget after the approval or silently fall back after dispatch.
+                fresh = {p.eid: p for p in self.points({p.eid for p in cmd.targets})}
+                if any(fresh.get(p.eid) != p for p in cmd.targets):
+                    raise Refusal("changed")
+                slots = assist.resolve(cmd) if cmd.intent and assist.api else None
+                if slots is not None:
+                    routes.add("assist")
+                    await assist.invoke(cmd.intent, slots)
+                else:
+                    routes.add("pinned")
+                    await self.hass.services.async_call(
+                        cmd.domain,
+                        cmd.service,
+                        {"entity_id": [p.eid for p in cmd.targets], **cmd.data},
+                        blocking=True,
+                        context=assist.context.context,
+                    )
+                sent.update(p.eid for p in cmd.targets)
+            except Exception as exc:
+                failed = True
+                _LOGGER.warning("House action unconfirmed (%s)", type(exc).__name__)
+                break
+        _LOGGER.info(
+            "House action routes=%s requested=%d sent=%d",
+            ",".join(sorted(routes)),
+            len(commands),
+            len(sent),
+        )
+        for n in range(8):
+            latest = {p.eid: p for p in self.points(sent)} if sent else {}
+            result = outcome(steps, latest, sent, failed)
+            if (
+                result["confirmed"] == result["targets"]
+                or failed
+                or all(s.kind == "scene" or s.action == "stop" for s in steps)
+                or n == 7
+            ):
+                return result
+            await asyncio.sleep(0.1)
+        raise Refusal("unconfirmed")
 
 
 class HouseholdTurn:
@@ -319,6 +436,8 @@ class HouseholdTurn:
         self.assist = Assist(house.hass, context, house.policy["device_id"])
         self.used = False
         self.video_started = False
+        self.origin = None
+        self.observed_tv = {}
 
     @property
     def suppress_listening(self):
@@ -351,10 +470,37 @@ class HouseholdTurn:
 
                     args = {**args, "room": canonical(args["room"], house.aliases)}
                 return await self.legacy.call(name, args)
+            if name == "combined_control":
+                if (
+                    not house.here
+                    or not self.origin
+                    or self.origin
+                    != (
+                        house.policy.get("device_id"),
+                        house.policy.get("satellite_id"),
+                        house.here,
+                    )
+                    or house.policy.get("follow_device_area") is not True
+                    or house.policy.get("playback") is not True
+                ):
+                    return {"status": "blocked"}
+                result = await house.combined(
+                    args, self.assist, self.check, self.observed_tv
+                )
+                tv = result.get("television", {})
+                if (
+                    tv.get("status") == "ok"
+                    and args["television"]["action"] == "resume"
+                    and tv.get("_area") == house.here
+                ):
+                    self.video_started = True
+                return result
             if name == "television":
                 result = await television(
                     house, args, self.assist.context.context, self.check
                 )
+                if args.get("action") == "status" and result.get("status") == "ok":
+                    self.observed_tv[result["room"]] = result.get("app")
                 if args.get("action") == "launch_title" and result.get("status") in (
                     "ok",
                     "sent",

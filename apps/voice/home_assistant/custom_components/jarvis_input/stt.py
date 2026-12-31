@@ -155,6 +155,8 @@ class PairedInput(stt.SpeechToTextEntity):
             if routed:
                 ctx["voice_area"] = room
                 ctx["room_plan_version"] = 1
+                if room and self.policy.get("playback") is True:
+                    ctx["combined_control_version"] = 1
                 ctx["temperature_area"] = voice_area.temperature_label(
                     room, self.policy
                 )

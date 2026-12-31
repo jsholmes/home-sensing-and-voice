@@ -117,6 +117,7 @@ class Plan:
     kind: str
     action: str
     rooms: tuple[str, ...]
+    transport: tuple[str, str] | None = None
 
     def __post_init__(self):
         if not (
@@ -125,6 +126,17 @@ class Plan:
             and self.action in ACTIONS[self.kind]
             and 1 <= len(self.rooms) <= 2
             and (self.kind != "tv" or len(self.rooms) == 1)
+            and (
+                self.transport is None
+                or (
+                    self.kind in ("light", "shade")
+                    and len(self.rooms) == 1
+                    and isinstance(self.transport, tuple)
+                    and len(self.transport) == 2
+                    and self.transport[0] in ("pause", "resume")
+                    and label(self.transport[1])
+                )
+            )
             and all(label(r) for r in self.rooms)
             and len(set(r.casefold() for r in self.rooms)) == len(self.rooms)
             and (len(self.rooms) == 1 or self.origin == self.rooms[0])
@@ -133,7 +145,22 @@ class Plan:
 
     @property
     def body(self):
-        return (self.origin, self.kind, self.action, self.rooms)
+        base = (self.origin, self.kind, self.action, self.rooms)
+        return (*base, self.transport) if self.transport else base
+
+    @classmethod
+    def decode(cls, raw):
+        area, kind, action, rooms, *extra = json.loads(raw)
+        if len(extra) > 1:
+            raise ValueError("Unexpected plan fields")
+        return cls(area, kind, action, tuple(rooms), tuple(extra[0]) if extra else None)
+
+    def parts(self):
+        action, room = self.transport
+        return (
+            Plan(self.origin, self.kind, self.action, self.rooms),
+            Plan(self.origin, "tv", action, (room,)),
+        )
 
     @property
     def id(self):
@@ -146,6 +173,8 @@ class Plan:
         ]
 
     def operation(self):
+        if self.transport:
+            return "combined_control", dict(p.operation() for p in self.parts())
         if self.kind != "tv":
             return "home_control", {"steps": self.steps}
         args = {"room": self.rooms[0], "action": self.action}
@@ -154,6 +183,10 @@ class Plan:
         return "television", args
 
     def phrase(self, inverse=False):
+        if self.transport:
+            device, tv = self.parts()
+            second = tv.phrase(inverse)
+            return device.phrase(inverse) + " and " + second[0].lower() + second[1:]
         if self.kind == "tv":
             target = "the " + self.rooms[0] + " TV"
             if self.action in APPS:
@@ -173,6 +206,15 @@ class Plan:
     def matches(self, text, hall=None):
         """Only explicit, positive imperatives. A pronoun always goes to dialogue."""
         v = command(text)
+        if self.transport:
+            clauses = re.split(r",? and (?:also )?", v)
+            if len(clauses) != 2:
+                return False
+            device, tv = self.parts()
+            return any(
+                device.matches(a, hall) and tv.matches(b)
+                for a, b in (clauses, clauses[::-1])
+            )
         if self.kind == "tv":
             room = re.escape(self.rooms[0].casefold())
             target = (
@@ -239,7 +281,11 @@ class Skill:
 
     @property
     def route(self):
-        return "reflex" if self.plan.rooms == (self.plan.origin,) else "learned"
+        return (
+            "reflex"
+            if not self.plan.transport and self.plan.rooms == (self.plan.origin,)
+            else "learned"
+        )
 
 
 def verified_tv(call, area):
@@ -294,6 +340,35 @@ def verified(call, area):
     """Compile parameters from the authenticated adapter receipt, never model text."""
     if not label(area):
         return None
+    if call.get("name") == "combined_control":
+        parts = call.get("parts", {})
+        if (
+            call.get("layer") != "adapter"
+            or call.get("state") != "returned"
+            or not isinstance(parts, dict)
+            or set(parts) != {"home_control", "television"}
+            or not all(
+                isinstance(c, dict)
+                and c.get("name") == n
+                and c.get("combined_plan") is True
+                for n, c in parts.items()
+            )
+        ):
+            return None
+        device = verified(parts["home_control"], area)
+        tv = verified_tv(parts["television"], area)
+        if not (
+            device
+            and tv
+            and len(device.plan.rooms) == 1
+            and device.count < 24
+            and tv.plan.action in ("pause", "resume")
+        ):
+            return None
+        p = device.plan
+        plan = Plan(area, p.kind, p.action, p.rooms, (tv.plan.action, tv.plan.rooms[0]))
+        stamp = hashlib.sha256((device.stamp + "." + tv.stamp).encode()).hexdigest()
+        return Skill(plan, stamp, device.count + 1)
     if call.get("name") == "television":
         return verified_tv(call, area)
     args, result = call.get("arguments"), call.get("result")
@@ -368,7 +443,7 @@ def verified(call, area):
 
 
 def candidates(data):
-    return [
+    calls = [
         c
         for c in data.get("calls", [])
         if c.get("layer") == "adapter"
@@ -384,6 +459,36 @@ def candidates(data):
             )
         )
     ]
+    if len(calls) == 2 and all(c.get("combined_plan") is True for c in calls):
+        parts = {c["name"]: c for c in calls}
+        if set(parts) == {"home_control", "television"}:
+            matched = all(c.get("state") == "returned" for c in calls)
+            states = [
+                c["result"].get("status") if isinstance(c.get("result"), dict) else None
+                for c in calls
+            ]
+            status = (
+                "ok"
+                if states == ["ok", "ok"]
+                else "partial"
+                if "ok" in states
+                else "changed"
+                if "changed" in states
+                else "unconfirmed"
+            )
+            return [
+                dict(
+                    name="combined_control",
+                    layer="adapter",
+                    parts=parts,
+                    arguments={n: c["arguments"] for n, c in parts.items()},
+                    state="returned" if matched else "failed",
+                    start_ms=calls[0].get("start_ms"),
+                    end_ms=calls[-1].get("end_ms"),
+                    result={"status": status},
+                )
+            ]
+    return calls
 
 
 def elapsed(data, at):
@@ -501,11 +606,10 @@ class Learning(PrivateDatabase):
             )
             active = []
             for uuid, body, stamp, count, hall, duration in rows:
-                area_name, kind, action, rooms = json.loads(body)
-                p = Plan(area_name, kind, action, tuple(rooms))
+                p = Plan.decode(body)
                 if (
                     p.id == uuid
-                    and area_name == area
+                    and p.origin == area
                     and re.fullmatch(STAMP, stamp)
                     and 1 <= count <= 24
                     and (hall is None or label(hall))
@@ -558,6 +662,14 @@ class Learning(PrivateDatabase):
                 if (
                     not isinstance(actual.get("steps"), list)
                     or [resolved(s) for s in actual["steps"]] != args["steps"]
+                ):
+                    return None
+            elif name == "combined_control":
+                controls = actual.get("home_control", {}).get("steps")
+                if (
+                    not isinstance(controls, list)
+                    or [resolved(s) for s in controls] != args["home_control"]["steps"]
+                    or resolved(actual.get("television")) != args["television"]
                 ):
                     return None
             elif resolved(actual) != args:
@@ -674,7 +786,7 @@ class Learning(PrivateDatabase):
                     "SELECT body FROM skills WHERE id=?", (sid,)
                 ).fetchone()
                 if row:
-                    area, kind, _, rooms = json.loads(row[0])
+                    area, kind, _, rooms, *_ = json.loads(row[0])
                     if kind == "light":
                         for room in rooms:
                             db.execute(
@@ -725,8 +837,8 @@ class Learning(PrivateDatabase):
             db.row_factory = sqlite3.Row
             db.execute("BEGIN")
             for row in db.execute("SELECT * FROM skills ORDER BY validated DESC, id"):
-                origin, kind, action, rooms = json.loads(row["body"])
-                p = Plan(origin, kind, action, tuple(rooms))
+                p = Plan.decode(row["body"])
+                origin, kind, action, rooms = p.body[:4]
                 runs = list(
                     db.execute(
                         "SELECT * FROM attempts WHERE skill=? ORDER BY ts, rowid",

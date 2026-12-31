@@ -392,7 +392,9 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(path, str(peer.sent))
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
-    async def overlap_input(self, cfg, tls, identity, room, depth=0, *, plans=False):
+    async def overlap_input(
+        self, cfg, tls, identity, room, depth=0, *, plans=False, combined=False
+    ):
         ch = Channel()
         await ch.open(cfg, tls)
         self.addCleanup(ch.close)
@@ -400,6 +402,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             identity,
             voice_area=room,
             room_plan_version=1 if plans else None,
+            combined_control_version=1 if combined else None,
             depth=depth,
             native_assist=True,
             playback=True,
@@ -419,6 +422,67 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         worker = asyncio.create_task(ch.serve(receipt.text, fake))
         self.addCleanup(worker.cancel)
         return receipt.text, fake, worker
+
+    async def test_combined_control_one_envelope_after_three_reads(self):
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            follow_device_area=True, assigned_voice_pe=True, native_assist=True
+        )
+        ref, fx, worker = await self.overlap_input(
+            cfg, tls, test_live.CTX, "Study", combined=True
+        )
+        fx.side_effect = [
+            {"status": "ok"},
+            {"status": "ok"},
+            {"status": "ok", "state": "paused"},
+            {
+                "status": "ok",
+                "home_control": {"status": "ok", "confirmed": 2, "targets": 2},
+                "television": {"status": "ok", "_binding": "5" * 64, "_area": "Study"},
+            },
+        ]
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        self.assertIn(
+            "exactly these two calls", peer.sent[-1]["response"]["instructions"]
+        )
+        peer.done(
+            [
+                call("home_status", "a", {"topic": "rooms"}),
+                call("home_status", "b", {"topic": "devices", "room": "here"}),
+                call("television", "c", {"action": "status"}),
+            ]
+        )
+        steps = [{"kind": "light", "action": "off", "room": "Landing"}]
+        peer.done(
+            [
+                call("home_control", "d", {"steps": steps}),
+                call("television", "e", {"action": "resume"}),
+            ]
+        )
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        self.assertEqual(fx.await_count, 4)
+        self.assertEqual(
+            fx.await_args.args,
+            (
+                "combined_control",
+                {
+                    "home_control": {"steps": steps},
+                    "television": {"action": "resume", "room": "here"},
+                },
+            ),
+        )
+        outputs = [
+            v["item"] for v in peer.sent if v["type"] == "conversation.item.create"
+        ]
+        self.assertEqual([v["call_id"] for v in outputs], list("abcde"))
+        self.assertTrue(all(json.loads(v["output"])["status"] == "ok" for v in outputs))
+        self.assertNotIn("_binding", str(peer.sent))
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
     async def test_learning_over_paired_link_with_a_second_room(self):
         from diagnostics import Dialog

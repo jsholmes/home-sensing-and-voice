@@ -139,6 +139,7 @@ class Channel:
                             "home_status",
                             "home_history",
                             "home_control",
+                            "combined_control",
                             "television",
                             "timer",
                             "shopping",

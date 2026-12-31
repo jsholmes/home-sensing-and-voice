@@ -574,6 +574,14 @@ class LiveBridge(Bridge):
                     area=origin[2] if origin else None,
                     temperature_area=ctx.get("temperature_area") if origin else None,
                 )
+                turn.tools.combined = bool(
+                    native
+                    and playback
+                    and origin
+                    and origin[2]
+                    and type(ctx.get("combined_control_version")) is int
+                    and ctx["combined_control_version"] == 1
+                )
                 if (
                     native
                     and origin

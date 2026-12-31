@@ -134,6 +134,55 @@ def server_context(folder):
     return ctx
 
 
+def public_result(result):
+    return {
+        k: v for k, v in result.items() if k not in ("_binding", "_area", "_source")
+    }
+
+
+def split_combined(result):
+    """A missing receipt cannot mean success. Return only the two requested effects."""
+    out = {}
+    state = result.get("status")
+    for part in ("home_control", "television"):
+        if state in ("ok", "partial"):
+            data = result.get(part)
+            if not isinstance(data, dict) or not isinstance(data.get("status"), str):
+                data = {"status": "unconfirmed"}
+            elif data["status"] == "ok":
+                if part == "home_control":
+                    total = data.get("targets")
+                    if (
+                        type(total) is not int
+                        or not 0 < total < 24
+                        or type(data.get("confirmed")) is not int
+                        or total != data["confirmed"]
+                    ):
+                        data = {"status": "unconfirmed"}
+                elif not isinstance(data.get("_binding"), str) or not re.fullmatch(
+                    "[0-9a-f]{64}", data["_binding"]
+                ):
+                    data = {"status": "unconfirmed"}
+        elif state == "not_executed":
+            data = {"status": "not_executed", "dispatched": False}
+            if result.get("part") == part and isinstance(result.get("reason"), str):
+                data["reason"] = result["reason"]
+        elif state in (
+            "blocked",
+            "invalid",
+            "unavailable",
+            "changed",
+            "busy",
+            "expired",
+            "overlap",
+        ):
+            data = {"status": state, "dispatched": False}
+        else:
+            data = {"status": "unconfirmed"}
+        out[part] = data
+    return out
+
+
 class Tools:
     def __init__(
         self,
@@ -184,6 +233,7 @@ class Tools:
         self.broken = False
         self.learning = None
         self.completed_locally = False
+        self.combined = False
         self.recalled = False
         self.head_start = 0.0
 
@@ -232,12 +282,31 @@ class Tools:
         methods = []
         for item in active:
             p = item.plan
-            if (kind not in ("any", p.kind)) or (p.kind == "tv" and not self.playback):
-                continue
-            name, args = p.operation()
-            methods.append(
-                {"tool": name, "arguments": args, "verified_count": item.count}
-            )
+            if p.transport:
+                if (
+                    not self.combined
+                    or not self.playback
+                    or kind not in ("any", p.kind, "tv")
+                ):
+                    continue
+                methods.append(
+                    {
+                        "together": [
+                            {"tool": name, "arguments": args}
+                            for name, args in (x.operation() for x in p.parts())
+                        ],
+                        "verified_count": item.count,
+                    }
+                )
+            else:
+                if kind not in ("any", p.kind) or (
+                    p.kind == "tv" and not self.playback
+                ):
+                    continue
+                name, args = p.operation()
+                methods.append(
+                    {"tool": name, "arguments": args, "verified_count": item.count}
+                )
             if len(methods) == 8:
                 break
         return {
@@ -249,6 +318,33 @@ class Tools:
     async def apply_skill(self, skill):
         """The internal expected binding cannot be supplied through the model schema."""
         name, args = skill.plan.operation()
+        if name == "combined_control":
+            if not self.learning or self.area != skill.plan.origin or self.sequence:
+                return {"status": "blocked"}
+            results = await self.invoke_combined(args, expected=skill.stamp)
+            statuses = {n: r.get("status") for n, r in results.items()}
+            ok = sum(value == "ok" for value in statuses.values())
+            status = (
+                "ok"
+                if ok == 2
+                else "partial"
+                if ok
+                else "changed"
+                if "changed" in statuses.values()
+                else "unconfirmed"
+            )
+            return {
+                "status": status,
+                "parts": {
+                    n: "verified"
+                    if value == "ok"
+                    else "not executed"
+                    if value
+                    in ("not_executed", "changed", "blocked", "busy", "invalid")
+                    else "unconfirmed"
+                    for n, value in statuses.items()
+                },
+            }
         schema = next((s["parameters"] for s in self.specs if s["name"] == name), None)
         if (
             not self.native
@@ -266,6 +362,62 @@ class Tools:
             return {"status": "blocked"}
         self.used = True
         return await self._exchange(name, {**args, "_expect": skill.stamp}, name)
+
+    async def invoke_combined(self, pair, *, expected=None):
+        # This envelope is private to the paired link, never a model tool.
+        def refused(status):
+            return {k: {"status": status} for k in ("home_control", "television")}
+
+        if (
+            not self.combined
+            or not self.native
+            or not self.playback
+            or not self.area
+            or self.used
+            or self.broken
+            or self.sequence >= 5
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return refused("blocked")
+        # A rejected pair cannot turn into a second, narrower write in a later round.
+        self.used = True
+        if not isinstance(pair, dict) or set(pair) != {"home_control", "television"}:
+            return refused("invalid")
+        schemas = {s["name"]: s["parameters"] for s in self.specs}
+        if any(
+            n not in schemas or not home_tools.validate(schemas[n], a)
+            for n, a in pair.items()
+        ):
+            return refused("invalid")
+        control, tv = pair["home_control"], dict(pair["television"])
+        tv.setdefault("room", "here")
+        if (
+            set(tv) != {"room", "action"}
+            or tv["action"] not in ("pause", "resume")
+            or control.get("preview", False)
+            or any(
+                s.keys() - {"room", "kind", "name", "action", "value"}
+                or not (
+                    s["kind"] == "light"
+                    and s["action"] in ("on", "off", "set")
+                    or s["kind"] == "shade"
+                    and s["action"] in ("open", "close", "set")
+                )
+                for s in control["steps"]
+            )
+        ):
+            return refused("one_command_at_a_time")
+        args = {"home_control": {"steps": control["steps"]}, "television": tv}
+        if expected is not None:
+            if not isinstance(expected, str) or not re.fullmatch(
+                r"[a-f0-9]{64}", expected
+            ):
+                return refused("invalid")
+            args["_expect"] = expected
+        if len(json.dumps(args)) > 2048:
+            return refused("invalid")
+        return await self._exchange("combined_control", args, "combined_control")
 
     async def invoke(self, name, args):
         if self.broken or self.sequence >= 5 or not isinstance(args, dict):
@@ -386,10 +538,20 @@ class Tools:
         self.sequence += 1
         self.turn.mark(mode + "_start")
         trace = self.turn.trace
+        combined = name == "combined_control"
         if trace:
-            service = trace.begin(name, args, "adapter")
+            if combined:
+                trace.event("combined_plan")
+                parts = {
+                    k: trace.begin(k, args[k], "adapter")
+                    for k in ("home_control", "television")
+                }
+                for part in parts.values():
+                    part["combined_plan"] = True
+            else:
+                service = trace.begin(name, args, "adapter")
         try:
-            timeout = 6.6 if name == "home_control" else 4.6
+            timeout = 6.6 if name in ("home_control", "combined_control") else 4.6
             async with asyncio.timeout(0.8 if verify else timeout):
                 await async_write_event(
                     Event(
@@ -423,15 +585,16 @@ class Tools:
         if verify:
             result = playback_read(result)
         status = result.get("status")
-        if trace:
-            trace.end(service, result)
-        # Leave the adapter fingerprint in the private trace only.
-        if "_binding" in result:
-            result = {
-                k: v
-                for k, v in result.items()
-                if k not in ("_binding", "_area", "_source")
-            }
+        if combined:
+            results = split_combined(result)
+            if trace:
+                for k, v in results.items():
+                    trace.end(parts[k], v)
+            result = {k: public_result(v) for k, v in results.items()}
+        else:
+            if trace:
+                trace.end(service, result)
+            result = public_result(result)
         label = (
             status
             if status

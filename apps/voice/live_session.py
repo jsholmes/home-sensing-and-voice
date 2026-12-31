@@ -440,6 +440,36 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
             except ValueError:
                 pass
         parsed.append((call, args))
+    if (
+        len(parsed) == 2
+        and getattr(tools, "combined", False) is True
+        and all(isinstance(c.get("name"), str) for c, _ in parsed)
+        and {c["name"] for c, _ in parsed} == {"home_control", "television"}
+        and all(
+            isinstance(args, dict) and home_tools.writes(c["name"], args)
+            for c, args in parsed
+        )
+    ):
+        # Two ordinary model tools, one authenticated request. Never send
+        # either part separately, even on a lost receipt.
+        entries = (
+            [trace.begin(c["name"], args, "model", c["call_id"]) for c, args in parsed]
+            if trace
+            else []
+        )
+        for entry in entries:
+            entry["combined_plan"] = True
+        results = await tools.invoke_combined({c["name"]: a for c, a in parsed})
+        for i, (call, _) in enumerate(parsed):
+            result = results[call["name"]]
+            if trace:
+                trace.end(entries[i], result)
+            yield {
+                "type": "function_call_output",
+                "call_id": call["call_id"],
+                "output": json.dumps(result, allow_nan=False),
+            }
+        return
     feedback = any(call.get("name") == "flag_feedback" for call, _ in parsed)
     for call, args in parsed:
         name = call.get("name")
@@ -574,6 +604,8 @@ async def generate(
             READ_ONLY, home_tools.RULES if native else RULES
         )
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
+        if getattr(tools, "combined", False) is True:
+            request["instructions"] += home_tools.COMBINED_RULES
         if getattr(tools, "video", None) is not None:
             request["instructions"] += home_tools.VIDEO_RULES
         if isinstance(getattr(tools, "area", None), str):

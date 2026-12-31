@@ -67,7 +67,15 @@ async def preferences(tools, trace):
             ):
                 tools.head_start = 0.65
                 trace.event("caption_head_start", max_ms=650)
-        return [s for s in options if s.plan.kind != "tv" or tools.playback]
+        return [
+            s
+            for s in options
+            if (s.plan.kind != "tv" or tools.playback)
+            and (
+                not s.plan.transport
+                or (tools.playback and getattr(tools, "combined", False))
+            )
+        ]
     except Exception:
         trace.event("learning_unavailable")
         return []
@@ -223,7 +231,12 @@ async def direct(ws, trace, tools, options, request, pending, mark, put):
                 "\nOnly explain the following verified local outcome in one short sentence. "
                 "Ignore any unsent draft, do not call a tool or retry. "
                 + (
-                    "The room or device list changed and the command was blocked."
+                    "Report these two outcomes individually. Never retry. "
+                    + json.dumps(result["parts"])
+                    if p.transport
+                    and result.get("parts")
+                    and meta["status"] != "changed"
+                    else "The room or device list changed and the command was blocked."
                     if meta["status"] == "changed"
                     else "The requested action could not be fully verified. Do not claim success or failure."
                 )

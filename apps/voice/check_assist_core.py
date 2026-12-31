@@ -581,6 +581,77 @@ async def verify_overlap(hass):
     )
 
 
+async def verify_combined(hass, house, assist):
+    """Real Core state and Assist resolution with fictional endpoints and no network."""
+    from jarvis_input import television as tv_module
+
+    for name in ("light.desk", "light.pendant"):
+        hass.states.async_set(name, "off", hass.states.get(name).attributes)
+    player, remote = "media_player.unit", "remote.unit"
+    hass.states.async_set(player, "paused", {"app_name": "Fictional"})
+    hass.states.async_set(remote, "on", {})
+    hass.services.async_register("media_player", "media_play", AsyncMock())
+    policy = dict(
+        house.policy,
+        follow_device_area=True,
+        satellite_id="assist_satellite.check",
+        apple_tvs={"Study": "sample-device"},
+    )
+    view = house.for_origin(policy, lambda: None)
+    turn = home_runtime.HouseholdTurn(
+        view, SimpleNamespace(suppress_listening=False), Context(), lambda: None
+    )
+    turn.origin = (policy["device_id"], policy["satellite_id"], "Study")
+    turn.assist = assist
+    seen = []
+
+    async def simulate(domain, svc, params, *args, **kwargs):
+        entities = params["entity_id"]
+        for entity_id in [entities] if isinstance(entities, str) else entities:
+            seen.append((domain, svc, entity_id))
+            current = hass.states.get(entity_id)
+            hass.states.async_set(
+                entity_id,
+                "playing" if domain == "media_player" else "on",
+                dict(current.attributes),
+            )
+
+    with (
+        patch.object(tv_module, "entities", return_value=(player, remote)),
+        patch.object(
+            type(hass.services), "async_call", AsyncMock(side_effect=simulate)
+        ),
+    ):
+        result = await turn.call(
+            "combined_control",
+            {
+                "home_control": {
+                    "steps": [{"kind": "light", "action": "on", "room": "Study"}]
+                },
+                "television": {"action": "resume", "room": "here"},
+            },
+        )
+        assert result["status"] == "ok", result
+        assert result["home_control"]["confirmed"] == 2
+        assert result["television"]["status"] == "ok" and turn.suppress_listening
+        # Core may resolve HassTurnOn via the generic domain or the light domain.
+        assert all(d in {"homeassistant", "light", "media_player"} for d, _, _ in seen)
+        assert sorted(
+            ("light" if d == "homeassistant" else d, s, e) for d, s, e in seen
+        ) == [
+            ("light", "turn_on", "light.desk"),
+            ("light", "turn_on", "light.pendant"),
+            ("media_player", "media_play", player),
+        ], seen
+        assert not view.busy and not view.review.pending
+        assert (await turn.call("television", {"action": "pause"}))[
+            "status"
+        ] == "blocked"
+    print(
+        "Combined Core lighting and playback with verified state and one-use guard passed"
+    )
+
+
 async def run(folder):
     assert stt.PairedInput.supported_languages == ["en"]
     hass = await empty_home(folder)
@@ -601,6 +672,7 @@ async def run(folder):
     await verify_targets(hass, house, assist)
     await verify_lists(hass, house, assist)
     await verify_review(hass, house, assist)
+    await verify_combined(hass, house, assist)
 
 
 if __name__ == "__main__":

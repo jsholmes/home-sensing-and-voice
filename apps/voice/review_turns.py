@@ -107,6 +107,12 @@ ISSUES = {
     "unsupported_history",
     "not_dimmable",
     "one_topic_per_turn",
+    "one_command_at_a_time",
+    "not_enabled",
+    "split_request",
+    "separate_request",
+    "busy",
+    "expired",
     "rejected",
 }
 OUTCOMES = {
@@ -261,6 +267,13 @@ def call_summary(call):
             },
         ),
     }
+    if (
+        status == "not_executed"
+        and isinstance(result, dict)
+        and isinstance(result.get("reason"), str)
+        and result.get("reason") in ISSUES
+    ):
+        info["reason"] = result["reason"]
     args = call.get("arguments")
     # This exact adapter refusal is meaningful to the reviewer. Keep status
     # reads, other tools and untrusted group details out of the exception.

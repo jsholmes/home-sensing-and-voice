@@ -317,7 +317,15 @@ function callsHtml(list) {
   if (!list?.length) return "";
   const groups = [];
   for (const call of list) {
-    if (call.layer === "model" || !groups.length) groups.push([]);
+    if (call.combined_plan && call.layer === "adapter") {
+      const model = groups.find((g) =>
+        g[0]?.combined_plan && g[0].layer === "model" && g[0].name === call.name);
+      if (model) {
+        model.push(call);
+        continue;
+      }
+    }
+    if (call.layer === "model" || call.combined_plan || !groups.length) groups.push([]);
     groups.at(-1).push(call);
   }
   return groups

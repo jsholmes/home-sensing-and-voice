@@ -51,6 +51,18 @@ Keep answers short and natural. For follow-ups carry forward the topic and named
 """
 
 
+COMBINED_RULES = """
+For independent, explicitly requested lights or shades PLUS TV pause or resume, use
+home_control and television together in ONE response, exactly these two calls.
+Do any necessary reads in a preceding round. Never bundle conditions, sequences,
+whole-house changes, sensitive actions or extra calls. If asked to play the current
+show and that TV is paused, resume it. Resume cannot restart from the beginning.
+Report each outcome accurately. not_executed means no action was taken for that
+part. one_command_at_a_time means the combination was refused before dispatch.
+Do not retry either part. A partial result is not full success.
+"""
+
+
 def choices(*values):
     return {"type": "string", "enum": list(values)}
 

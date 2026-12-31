@@ -47,6 +47,11 @@ Do not infer an invented value solely from its omission in a successful read.
 Do not assert a lookup never happened merely because the visible context is short.
 For grouped, playback control was refused before dispatch. A status read with playback_state
 is verification of current state, not of an effect. Respect the group boundary.
+one_command_at_a_time proves the attempted batch was refused before dispatch.
+It supports explaining that restriction. Diagnose a missing combination separately.
+A combined plan has independent outcomes. Credit only confirmed actions, and check
+each requested part. not_executed means that part did not run. A paused TV status
+supports a subsequent resume attempt, never evidence of later playback.
 A delivered answer is not proof of success. Inspect all tool outcomes. Separate these cases:
 - unsupported_claim: a claim of success or a factual explanation lacks required evidence or
   contradicts the results. A sent or unconfirmed command does not establish a physical effect.
@@ -141,6 +146,14 @@ def evidence(d):
             c.get("arguments"), dict
         ):
             action = c["arguments"].get("action")
+            if (
+                item["name"] == "television"
+                and action == "status"
+                and item["status"] == "ok"
+                and isinstance(result, dict)
+                and result.get("state") in ("playing", "paused", "idle", "off")
+            ):
+                item["playback_state"] = result["state"]
             if action in (
                 "status",
                 "play_title",
@@ -323,6 +336,10 @@ class Assessor:
                 options[name]["default_scope"] = "all rooms"
             if name == "music":
                 options[name]["search"] = "query" in fields
+        if getattr(tools, "combined", False) is True:
+            options["combined_control"] = (
+                "one lights or shades plan together with Apple TV pause or resume"
+            )
         if tools.native:
             options["flag_feedback"] = "mark the existing turn for private review only"
         return options
