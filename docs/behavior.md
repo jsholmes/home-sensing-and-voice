@@ -84,3 +84,30 @@ Before any real input, require separate approval and informed consent from all a
 After separate approval, first determine whether two blinded reviewers can even observe the cues in whole sessions. Keep disagreements and earliest/latest bounds. Include quiet wakefulness, contact naps, soothing, occluded methods, darkness, handoffs, multiple people and outages. Partition by participant, session, day and camera setup before tuning. Compare single views, fusion and abstention on the same held-out periods. Report agreement, coverage, wake specificity, method confusion, erroneous joins/splits, latency, interval containment and error distributions by context and visibility. Plan deletion of derived records and any separately approved review material before collection.
 
 For rollback close the tab, remove the generated HTML and revert the milestone commit. No migration, credentials or service shutdown are needed. Verify `make demo-sensing` and `make demo-voice`.
+
+## Nap and wake rehearsal for a fixed view
+
+Two small interfaces let you test a single view and a personal alert policy without a camera, account, network, or diary. They are separate from the simulated timeline above. Use the project environment after setup.
+
+```sh
+.venv/bin/python -m unittest apps.sensing.test_transitions apps.sensing.test_delivery apps.sensing.test_estimate_routing
+```
+
+[TransitionDetector](../apps/sensing/behavior/transitions.py) consumes one monotonic observation at a time. An upstream adapter must check source continuity, occupancy and visibility, then supply the cues. A missing face is unknown. Only positive evidence of an empty view can establish an empty baseline. Eye cues alone cannot identify a person.
+
+| Evidence | Provisional result |
+|---|---|
+| Visible subject, closed eyes and little motion for 120 seconds | Possible nap. A transition requires an earlier confirmed awake or empty view. |
+| Visible subject and open eyes for 30 seconds | Possibly awake. A wake event requires a previous possible nap. |
+| One clearly empty sample | Retire an occupied baseline immediately. Leaving never produces a wake event. |
+| Empty for 10 seconds | Confirm empty. An arrival can begin a new estimate. |
+| Hidden eyes, subject still visible | Report unknown and restart confirmation. Prolonged ambiguity clears the baseline. |
+| Lost occupancy, blocked, frozen, stale or interrupted video, a moved camera or new epoch | Rebuild the baseline in silence. |
+
+Sample near 1 Hz. At least 80% of the run must be covered, crediting each interval with at most one second. A duplicate or older sequence adds no evidence. A source failure can invalidate even the latest unchanged sequence. Persistent sparse sampling can delay confirmation after the cadence recovers because coverage spans the whole run. The first confirmed state after startup or a reset is silent. Only a confirming observation can carry an event. These durations are engineering defaults. They have no demonstrated accuracy for real sleep. Glare, occlusion, quiet wakefulness, eye detail, another person entering the frame and changes of pose can all cause errors. Held naps and feeding require separate evidence.
+
+[DeliveryRouter](../apps/sensing/behavior/delivery.py) receives an opaque event ID, an estimate kind, a monotonic creation time and an optional lifetime. Use fresh IDs for new changes and preserve IDs and creation times on repeats. Supply recipient handles and explicitly enabled channels. The default enables none. One synchronous callback simulates each attempt. Only a definite rejection permits a fallback. Acceptance says the provider took the request. An exception, timeout or ambiguous response stops further attempts for that recipient. Actual handset receipt remains unknown.
+
+Mute, quiet time, cooldown and deduplication apply per recipient. A suppressed event stays consumed, even across a preference change, for the maximum event lifetime. A full table suppresses new attempts. After space frees, only events created later than the latest overflow are eligible. This can also suppress a delayed unrelated event. Serialize access. The dispatch clock is a snapshot. Any external adapter must recheck expiry, authorization, enablement and current source state immediately before each side effect. Never queue an old event for replay on restart. Keep addresses, identifiers, free text, images and credentials out of the event and the repository.
+
+See [the combined synthetic test](../apps/sensing/test_estimate_routing.py) for the full path through a frozen source, silent recovery, a muted recipient and a fallback. To roll back, stop the caller and discard both in-memory objects. The modules install no hooks or services, change no shared contracts and write no history.

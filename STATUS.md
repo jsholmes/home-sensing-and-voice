@@ -36,6 +36,7 @@ The [commissioning helper](apps/voice/README.md) prepares a separate local speec
 | Reproduce after setup | What it tests | What is still absent |
 |---|---|---|
 | `make demo-behavior` and `make evaluate-behavior` | [Private synthetic timeline](docs/behavior.md), simultaneous estimates, coverage and interval errors | Recognition of infants, actual sleep or feeding from camera images and consented validation |
+| `.venv/bin/python -m unittest apps.sensing.test_estimate_routing` | [Fixed-view nap and wake rehearsal](docs/behavior.md#nap-and-wake-rehearsal-for-a-fixed-view), silent recovery, consent and fallback | Verified cues, phone transports and confirmation of receipt |
 | `make demo-calibration` and `make demo-calibration-ui` | [Local cue learning](docs/calibration.md) and withheld textile sessions | Consented calibration, mobile subjects and real-world validation |
 | `make demo-cameras` and `make check-cameras` | [Four generated previews](docs/camera-bench.md), decoder timings and recovery | Physical camera compatibility, lens skew and capture latency |
 | `make demo-voice` | A synthetic round trip through the [bridge](apps/voice/REALTIME.md) | Physical playback and confirmation of the local error cue |
