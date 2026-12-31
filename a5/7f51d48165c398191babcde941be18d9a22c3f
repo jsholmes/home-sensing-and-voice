@@ -1,0 +1,36 @@
+apps/voice/test_release_check.py
+  s_6cf5b9998f878d::t_9b77e15ef3bd14 1-21,23-24,26-50,58-143,145-159,161-165
+  s_6cf5b9998f878d::t_7d3fc3406af909 22,25,51-57,144,160
+apps/voice/release_check.py
+  s_6cf5b9998f878d::t_209fe212423009 1-179
+.github/pull_request_template.md
+  s_6cf5b9998f878d::t_2c6b2506bd5d69 3-4,11
+AGENTS.md
+  s_6cf5b9998f878d::t_15eac4abe79b4c 31-32
+JARVIS.md
+  s_6cf5b9998f878d::t_52118465e12eec 42-51,55
+Makefile
+  s_6cf5b9998f878d::t_050ecc5d2fa1f5 2,10-11
+STATUS.md
+  s_6cf5b9998f878d::t_2f296d343acd18 16-17,22,24
+apps/voice/REPAIRS.md
+  s_6cf5b9998f878d::t_0cdb7e77fcb549 21
+apps/voice/REVIEW.md
+  s_6cf5b9998f878d::t_33227dbebb07ea 59-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a57f51d48165c398191babcde941be18d9a22c3f",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
