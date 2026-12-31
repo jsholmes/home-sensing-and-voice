@@ -92,6 +92,18 @@ def load_policy(folder: Path, pair: dict):
             logging.getLogger(__name__).warning(
                 "Viewing profile invalid, AV shutdown disabled"
             )
+    policy.pop("panel", None)
+    if (folder / "panel.json").exists():
+        from . import viewing
+
+        try:
+            policy["panel"] = viewing.load_panel(folder, policy)
+        except (OSError, ValueError, TypeError, AttributeError):
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "Invalid fixed display profile, panel shutdown disabled"
+            )
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
     ctx.load_verify_locations(cafile=str(folder / "bridge.pem"))

@@ -41,6 +41,8 @@ For [combined requests](apps/voice/NATIVE_ASSIST.md#lights-or-shades-together-wi
 
 [Ending a viewing session](apps/voice/NATIVE_ASSIST.md#end-a-viewing-session) requires separate commissioning for a specific microphone, player, receiver and room controller. The controller manages projector cooldown, lift and screen. Test with simulated actions before an owner observes physical travel.
 
+A [fixed TV](apps/voice/NATIVE_ASSIST.md#fixed-tv-and-short-replies) has its own local binding and controller checks. Keep the one-turn success acknowledgment brief. Require separate evidence for spoken delivery, player pause, controller feedback and observed physical behavior.
+
 ## Track and release a change
 
 1. Check open work on the [board](https://github.com/users/jsholmes/projects/1). Give each software change a public issue with a synthetic example. Keep pending hardware evidence separate. Claim the issue with its branch and move it to In Progress. If the contributor is offline, keep the patch local for an authorized maintainer. Never give a reviewer credentials or post a case to obtain a ticket.

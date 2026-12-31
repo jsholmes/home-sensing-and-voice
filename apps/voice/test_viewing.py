@@ -187,6 +187,10 @@ class Session(unittest.IsolatedAsyncioTestCase):
     async def control(self, house, command, check):
         check()
         self.log.append(command)
+        if command == "panel-status":
+            return dict(self.status, area=ROOM)
+        if command.startswith("panel-end "):
+            return dict(self.result, area=ROOM)
         if command == "view-status":
             return self.status
         if self.sent_error:
@@ -423,6 +427,202 @@ class Session(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (await t.invoke("viewing_session", {"action": "end"}))["status"], "invalid"
         )
+
+    def use_panel(self):
+        self.panel = viewing.Panel(ROOM, "pe", SPEAKER, DEVICE)
+        self.policy["panel"] = self.panel
+        self.policy.pop("viewing")
+        self.policy.pop("tv_audio")
+        self.status = dict(
+            status="ready",
+            source="apple_tv",
+            service_off=False,
+            tv_off=False,
+            receiver_off=False,
+        )
+        self.result = dict(
+            self.status, status="sent", service_off=True, tv_off=True, receiver_off=True
+        )
+
+    async def test_flat_tv_isolated_and_no_receiver_http(self):
+        self.use_panel()
+        with patch.object(tv_audio, "http", AsyncMock()) as forbidden:
+            out = await self.request("apple_tv")
+            self.assertEqual(self.log, ["panel-status", "pause", "panel-end apple_tv"])
+            self.assertEqual(out, dict(self.result, playback="paused"))
+            self.assertNotIn("stow_signals", out)
+            self.assertNotIn("projector_off", out)
+            forbidden.assert_not_awaited()
+        self.log.clear()
+        self.status = dict(self.result, status="off")
+        self.assertTrue((await self.request())["already"])
+        self.assertEqual(self.log, ["panel-status"])
+        self.log.clear()
+        self.status = dict(ACTIVE)
+        self.assertEqual((await self.request())["status"], "unavailable")
+        self.assertEqual(self.log, ["panel-status"])
+
+    async def test_concurrent_room_checks_do_not_inherit_the_other_profile(self):
+        other = viewing.Panel("Den", "wall", "assist_satellite.wall", "fake-wall")
+        common = dict(panel=other, apple_tvs={ROOM: DEVICE, other.room: other.device})
+        self.policy.update(common)
+        panel_policy = dict(
+            self.policy,
+            room=other.room,
+            device_id=other.speaker,
+            satellite_id=other.satellite,
+        )
+        wall = self.house.for_origin(panel_policy, lambda: None)
+        turn = HouseholdTurn(wall, NS(suppress_listening=False), None, lambda: None)
+        turn.origin = (other.speaker, other.satellite, other.room)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        def devices(hass, device, room):
+            return (
+                (PEER, REMOTE)
+                if device == DEVICE
+                else ("media_player.wall", "remote.wall")
+            )
+
+        async def exchange(house, command, check):
+            check()
+            if command == "panel-status":
+                entered.set()
+                await asyncio.wait_for(release.wait(), 1)
+                return dict(
+                    area=other.room,
+                    status="off",
+                    tv_off=True,
+                    receiver_off=True,
+                    service_off=True,
+                )
+            self.assertEqual(command, "view-status")
+            await asyncio.wait_for(entered.wait(), 1)
+            release.set()
+            return OFF
+
+        with (
+            patch("fixture_house.television.entities", side_effect=devices),
+            patch.object(savant, "exchange", exchange),
+        ):
+            projection, panel = await asyncio.gather(
+                self.request(action="status"),
+                turn.call("viewing_session", {"action": "status"}),
+            )
+        self.assertEqual(projection["status"], "ok")
+        self.assertEqual(panel["status"], "ok")
+        self.assertIn("projector_off", projection)
+        self.assertNotIn("projector_off", panel)
+        self.assertIn("tv_off", panel)
+        self.assertNotIn("tv_off", projection)
+        self.assertNotIn("area", panel)
+        self.hass.services.async_call.assert_not_awaited()
+        with self.assertRaises(viewing.Refusal):
+            viewing.signals(dict(panel, area="Other"), other.room)
+
+    async def test_panel_console_and_incompatible_requests(self):
+        self.use_panel()
+        self.status["source"] = self.result["source"] = "switch"
+        for src in ("apple_tv", "ps5", "xbox"):
+            self.assertIn(
+                (await self.request(src))["status"], ("other_input", "invalid")
+            )
+        self.log.clear()
+        out = await self.request("game")
+        self.assertEqual(out, self.result)
+        self.assertEqual(self.log, ["panel-status", "panel-end switch"])
+        self.hass.services.async_call.assert_not_awaited()
+        self.log.clear()
+        self.status["source"] = "ps5"
+        self.assertEqual((await self.request("current"))["status"], "changed")
+        self.assertEqual(self.log, ["panel-status"])
+
+    async def test_distinct_bindings_and_single_local_target(self):
+        alt = viewing.Panel("Den", "wall", "assist_satellite.wall", "fake-wall")
+        policy = dict(
+            self.policy, panel=alt, apple_tvs={ROOM: DEVICE, "Den": "fake-wall"}
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            path = folder / "panel.json"
+            path.write_text(json.dumps(asdict(alt)))
+            path.chmod(0o600)
+            self.assertEqual(viewing.load_panel(folder, policy), alt)
+            with self.assertRaises(ValueError):
+                viewing.load_panel(folder, self.policy)
+            path.chmod(0o644)
+            with self.assertRaises(ValueError):
+                viewing.load_panel(folder, policy)
+        self.assertEqual(viewing.version(policy, ORIGIN), 1)
+        self.assertEqual(
+            viewing.version(policy, ("wall", "assist_satellite.wall", "Den")), 2
+        )
+        self.assertIsNone(viewing.version(policy, ("wall", SPEAKER, "Den")))
+        self.assertIsNone(viewing.version(policy, ("pe", SPEAKER, "Den")))
+        self.assertIsNone(viewing.version(policy, None))
+        self.policy["panel"] = viewing.Panel(ROOM, "pe", SPEAKER, DEVICE)
+        self.assertEqual((await self.request())["status"], "blocked")
+        self.assertFalse(self.log)
+
+    async def test_panel_rejects_projector_speech_and_cross_room(self):
+        for text in (
+            "Raise the screen",
+            "Turn off the projector",
+            "Turn off the TV in the Den",
+            "Switch the PS5 off",
+            "Turn off the switch",
+            "Turn the switch off",
+            "Turn off the TV and put it away",
+        ):
+            tools = self.tools(text, False)
+            tools.enable_viewing(panel=True)
+            tools._exchange = AsyncMock()
+            result = await tools.invoke("viewing_session", {"action": "end"})
+            self.assertEqual(result["status"], "need_explicit_request", text)
+            tools._exchange.assert_not_awaited()
+        for text, source in (
+            ("Turn off my Nintendo Switch", "switch"),
+            ("I'm done playing Switch.", "switch"),
+            ("Switch off the TV", "current"),
+            ("Turn off the Apple TV.", "apple_tv"),
+        ):
+            tools = self.tools(text, False)
+            tools.enable_viewing(panel=True)
+            tools._exchange = AsyncMock(return_value={"status": "unconfirmed"})
+            await tools.invoke("viewing_session", {"action": "end"})
+            self.assertEqual(tools._exchange.await_args.args[1]["source"], source)
+        self.assertIsNone(
+            home_tools.viewing_request("Turn off the Nintendo Switch", "Den")
+        )
+
+    async def test_acknowledgment_needs_verified_feedback(self):
+        self.use_panel()
+        cases = [
+            (dict(self.result, playback="idle"), "Done."),
+            (dict(self.result, playback="paused"), "Done."),
+            (dict(self.result, playback="off"), "Done."),
+            (dict(self.result, playback="idle", tv_off=False), "Switching off."),
+            (dict(self.result, playback="idle", receiver_off=False), "Switching off."),
+            (dict(self.result, playback="unavailable"), None),
+            (dict(self.result, playback="unconfirmed"), None),
+            (dict(self.result, playback="paused", status="unconfirmed"), None),
+            (dict(OFF, status="sent", source="apple_tv", playback="idle"), "Done."),
+            (
+                dict(OFF, status="sent", source="ps5", stow_signals=False),
+                "Switching off.",
+            ),
+            (dict(OFF, status="sent", source="ps5"), "Done."),
+            (dict(OFF, status="ok", already=True), "Already off."),
+            (dict(OFF, status="unavailable"), None),
+            (dict(self.result, playback="untrusted data"), None),
+            ({"status": "sent"}, None),
+        ]
+        for result, expected in cases:
+            with self.subTest(result=result):
+                self.assertEqual(
+                    home_tools.shutdown_ack(result, panel="tv_off" in result), expected
+                )
 
     def test_review_accepts_only_bounded_observations(self):
         call = dict(

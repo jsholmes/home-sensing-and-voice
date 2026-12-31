@@ -585,9 +585,9 @@ class LiveBridge(Bridge):
                     origin
                     and origin[2]
                     and type(ctx.get("viewing_version")) is int
-                    and ctx["viewing_version"] == 1
+                    and ctx["viewing_version"] in (1, 2)
                 ):
-                    turn.tools.enable_viewing()
+                    turn.tools.enable_viewing(panel=ctx["viewing_version"] == 2)
                 nearby = ctx.get("related_rooms")
                 if (
                     native

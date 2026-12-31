@@ -128,6 +128,41 @@ prove physical travel or console sleep. Have the owner observe the first
 shutdown with a clear path and allow for projector cooling. On uncertainty
 check status and the original controller before trying again.
 
+### Fixed TV and short replies
+
+A separate fixed TV can use the same phrase as the projection room. Place
+`panel.json` (0600) beside the private pairing policy, with the following
+fields. Example values are fictional.
+
+```json
+{"room":"Study","speaker":"desk-unit","satellite":"assist_satellite.desk","device":"paired-tv"}
+```
+
+The speaker, satellite, player and area must each be distinct from the projection
+profile. The area and player must match the configured Apple TV. Advertise
+`viewing_version` 1 for projection and 2 for the fixed TV. An older bridge
+ignores the new version. No remote target or controller name is model-selectable.
+
+Commission a separate restricted controller operation for `panel-status` and
+`panel-end` with exactly one source, `apple_tv` or `switch`. Verify the active
+service, display and audio route, decline competing sources and guard against
+repeats inside the controller. Require its area to match locally. Use the
+controller's service, TV and receiver power feedback. There is no lift or
+screen operation on this route. A game request ends the TV session without
+a game power command. Use “I'm done playing” or explicitly name Nintendo
+Switch. A bare reference to a switch could mean a light.
+
+For a single verified end request the next voice response receives only a
+short, fixed acknowledgment instruction. The normal answers are “Done”,
+“Already off” or “Switching off” while feedback is pending. Keep a failed
+pause, refusal or uncertain write visible to the model for a brief explanation.
+Status queries keep normal answers. The acknowledgment is scoped to one
+response even on a reused connection. Check actual speech separately.
+
+Run the viewing and paired tests and a read-only status check before a user
+tries the first shutdown. Remove the fixed TV profile and reload the adapter
+to disable it independently. Preserve the separate projection profile.
+
 ### Video search and title playback
 
 Use matching versions of the bridge, including `video_catalog.py`, and the entire

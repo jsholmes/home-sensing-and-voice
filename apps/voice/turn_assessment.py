@@ -38,6 +38,8 @@ Decide independently, even when the speaker never complained and the reply sound
 Infer a useful specific capability from an actual unmet request. Do not invent wishes.
 
 For viewing_session, distinguish pause from ending an active viewing service.
+A terse acknowledgment is ideal for verified success. A fixed TV uses tv_off and receiver_off.
+It has no lift. Do not demand a power sequence explanation or commentary on idle playback.
 A sent request may start a delayed shutdown. A projector reporting off and stow
 signals cannot prove the physical positions of a screen or lift. Do not assume
 ending a game display turns off the console. A different source must be refused.
@@ -169,7 +171,14 @@ def evidence(d):
         ):
             if c["arguments"].get("action") in ("status", "end"):
                 item["action"] = c["arguments"]["action"]
-            for key in ("service_off", "projector_off", "stow_signals", "already"):
+            for key in (
+                "service_off",
+                "projector_off",
+                "stow_signals",
+                "tv_off",
+                "receiver_off",
+                "already",
+            ):
                 if type(result.get(key)) is bool:
                     item[key] = result[key]
             if result.get("playback") in (

@@ -619,7 +619,11 @@ async def generate(
         if getattr(tools, "combined", False) is True:
             request["instructions"] += home_tools.COMBINED_RULES
         if getattr(tools, "viewing", False) is True:
-            request["instructions"] += home_tools.VIEWING_RULES
+            request["instructions"] += (
+                home_tools.PANEL_RULES
+                if getattr(tools, "panel", False) is True
+                else home_tools.VIEWING_RULES
+            )
         if getattr(tools, "tv_volume", False) is True:
             request["instructions"] += home_tools.TV_VOLUME_RULES
         if getattr(tools, "video", None) is not None:
@@ -725,6 +729,20 @@ async def generate(
             if looked_up >= rounds or (tools and tools.used):
                 request = {**request, "tool_choice": "none"}
                 rounds = looked_up
+            # A one-turn, fixed utterance for a single confirmed request. Leave
+            # status questions, errors and multi-action replies to the model.
+            ack = getattr(tools, "shutdown_ack", None)
+            if (
+                len(calls) == 1
+                and calls[0].get("name") == "viewing_session"
+                and ack in ("Done.", "Switching off.", "Already off.")
+            ):
+                request = {
+                    "tool_choice": "none",
+                    "tools": [],
+                    "instructions": STYLES[voice_style]
+                    + f'\nSpeak exactly "{ack}" and nothing else. Stop immediately.',
+                }
             await send(
                 ws,
                 "response.create",
