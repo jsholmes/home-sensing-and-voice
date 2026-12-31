@@ -447,6 +447,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(
             "exactly these two calls", peer.sent[-1]["response"]["instructions"]
         )
+        self.assertIn("power-off", peer.sent[-1]["response"]["instructions"])
         peer.done(
             [
                 call("home_status", "a", {"topic": "rooms"}),
@@ -480,6 +481,10 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             v["item"] for v in peer.sent if v["type"] == "conversation.item.create"
         ]
         self.assertEqual([v["call_id"] for v in outputs], list("abcde"))
+        self.assertEqual(
+            json.loads(outputs[-1]["output"])["verified_playback"], "playing"
+        )
+        self.assertNotIn("verified_playback", json.loads(outputs[2]["output"]))
         self.assertTrue(all(json.loads(v["output"])["status"] == "ok" for v in outputs))
         self.assertNotIn("_binding", str(peer.sent))
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")

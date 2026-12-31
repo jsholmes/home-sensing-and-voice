@@ -52,6 +52,8 @@ It supports explaining that restriction. Diagnose a missing combination separate
 A combined plan has independent outcomes. Credit only confirmed actions, and check
 each requested part. not_executed means that part did not run. A paused TV status
 supports a subsequent resume attempt, never evidence of later playback.
+verified_playback is the adapter's readback after a playback request. A verified
+pause does not satisfy an explicit request for power-off or a dedicated Stop.
 A delivered answer is not proof of success. Inspect all tool outcomes. Separate these cases:
 - unsupported_claim: a claim of success or a factual explanation lacks required evidence or
   contradicts the results. A sent or unconfirmed command does not establish a physical effect.
@@ -154,6 +156,16 @@ def evidence(d):
                 and result.get("state") in ("playing", "paused", "idle", "off")
             ):
                 item["playback_state"] = result["state"]
+            if (
+                item["name"] == "television"
+                and item["status"] == "ok"
+                and c.get("combined_plan") is True
+                and isinstance(result, dict)
+                and action in ("pause", "resume")
+                and result.get("verified_playback")
+                == ("paused" if action == "pause" else "playing")
+            ):
+                item["verified_playback"] = result["verified_playback"]
             if action in (
                 "status",
                 "play_title",

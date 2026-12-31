@@ -134,6 +134,7 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.wire[0]["seq"], 4)
         self.assertEqual(self.wire[0]["args"], BOTH)
         self.assertEqual(out["a"]["confirmed"], 1)
+        self.assertEqual(out["b"]["verified_playback"], "playing")
         self.assertEqual(self.player.state, "playing")
         self.assertNotIn("_binding", json.dumps(out))
         self.assertCountEqual(
@@ -197,6 +198,7 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         outcomes = {c["name"]: c for c in report["calls"] if c["layer"] == "adapter"}
         self.assertEqual(outcomes["home_control"]["confirmed"], 1)
         self.assertEqual(outcomes["television"]["action"], "resume")
+        self.assertEqual(outcomes["television"]["verified_playback"], "playing")
         self.assertNotIn("Landing", json.dumps(report))
 
     async def test_partial_failure_no_retry_or_suppression(self):
@@ -210,6 +212,7 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         results = await self.run_batch()
         self.assertEqual(results["a"]["status"], "ok")
         self.assertEqual(results["b"]["status"], "unconfirmed")
+        self.assertNotIn("verified_playback", results["b"])
         self.assertEqual(len(self.calls), 2)
         self.assertFalse(self.turn.suppress_listening)
         self.assertTrue(self.tools.used and self.turn.used)
@@ -621,6 +624,40 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["status"] for r in results.values()], ["ok", "ok"])
         self.assertFalse(self.turn.suppress_listening)
         self.assertFalse(self.house.review.pending)
+
+    async def test_report_only_verified_playback_for_pause(self):
+        self.player.state = "playing"
+        res = await self.run_batch(
+            [batch()[0], proposal("television", {"action": "pause"}, "b")]
+        )
+        self.assertEqual(res["b"], {"status": "ok", "verified_playback": "paused"})
+        self.assertFalse(self.turn.suppress_listening)
+        report = evidence(self.t.trace.data)
+        checks = [c for c in report["calls"] if c["name"] == "television"]
+        self.assertEqual(len(checks), 2)
+        for check in checks:
+            self.assertEqual(check["verified_playback"], "paused")
+            self.assertNotIn("playback_state", check)
+
+    async def test_no_claim_on_sent_or_unrelated_playback_evidence(self):
+        from live_tools import split_combined
+
+        for result in [
+            {"status": "sent", "verified_playback": "paused"},
+            {"status": "unconfirmed", "verified_playback": "paused"},
+            {"status": "ok", "_binding": "bad", "verified_playback": "paused"},
+            {"status": "ok", "_binding": "3" * 64, "_area": ROOM, "state": "playing"},
+            {
+                "status": "ok",
+                "_binding": "3" * 64,
+                "_area": ROOM,
+                "verified_playback": "playing",
+            },
+            {"status": "ok", "_binding": "3" * 64},
+        ]:
+            out = split_combined({"status": "partial", "television": result}, "pause")
+            self.assertNotIn("verified_playback", out["television"])
+            self.assertNotEqual(out["television"]["status"], "ok")
 
     async def test_review_separates_observation_and_effect(self):
         item = self.t.trace.begin("television", {"action": "status"}, "adapter")

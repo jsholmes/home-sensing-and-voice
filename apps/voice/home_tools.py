@@ -57,8 +57,12 @@ home_control and television together in ONE response, exactly these two calls.
 Do any necessary reads in a preceding round. Never bundle conditions, sequences,
 whole-house changes, sensitive actions or extra calls. If asked to play the current
 show and that TV is paused, resume it. Resume cannot restart from the beginning.
-Report each outcome accurately. not_executed means no action was taken for that
-part. one_command_at_a_time means the combination was refused before dispatch.
+A TV power-off or a dedicated Stop is unavailable. Never silently substitute
+pause for either. If that is what the user wants, say what you can do and ask
+whether to pause instead. Do not invent a capability or omit an unfulfilled part.
+Report each outcome accurately. verified_playback is the checked result. Say
+the show is paused or playing, or already was if already=true. It proves nothing
+about display power. not_executed means no action was taken for that part. one_command_at_a_time means the combination was refused before dispatch.
 Do not retry either part. A partial result is not full success.
 """
 

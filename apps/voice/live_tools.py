@@ -140,7 +140,35 @@ def public_result(result):
     }
 
 
-def split_combined(result):
+def playback_receipt(data, action):
+    """Only a version-one transport readback can confirm pause or resume."""
+    if data["status"] != "ok":
+        return {"status": data["status"]}
+    # Transport.run rechecks the device, session and exact requested state
+    # before returning ok. Earlier status reads never reach this function.
+    state = {"pause": "paused", "resume": "playing"}.get(action)
+    if (
+        not state
+        or not isinstance(data.get("_area"), str)
+        or not data["_area"]
+        or not isinstance(data.get("_binding"), str)
+        or not re.fullmatch("[0-9a-f]{64}", data["_binding"])
+        or data.get("state", state) != state
+        or data.get("verified_playback", state) != state
+    ):
+        return {"status": "unconfirmed"}
+    receipt = {
+        "status": "ok",
+        "verified_playback": state,
+        "_binding": data["_binding"],
+        "_area": data["_area"],
+    }
+    if data.get("already") is True:
+        receipt["already"] = True
+    return receipt
+
+
+def split_combined(result, action=None):
     """A missing receipt cannot mean success. Return only the two requested effects."""
     out = {}
     state = result.get("status")
@@ -149,18 +177,15 @@ def split_combined(result):
             data = result.get(part)
             if not isinstance(data, dict) or not isinstance(data.get("status"), str):
                 data = {"status": "unconfirmed"}
+            elif part == "television":
+                data = playback_receipt(data, action)
             elif data["status"] == "ok":
-                if part == "home_control":
-                    total = data.get("targets")
-                    if (
-                        type(total) is not int
-                        or not 0 < total < 24
-                        or type(data.get("confirmed")) is not int
-                        or total != data["confirmed"]
-                    ):
-                        data = {"status": "unconfirmed"}
-                elif not isinstance(data.get("_binding"), str) or not re.fullmatch(
-                    "[0-9a-f]{64}", data["_binding"]
+                total = data.get("targets")
+                if (
+                    type(total) is not int
+                    or not 0 < total < 24
+                    or type(data.get("confirmed")) is not int
+                    or total != data["confirmed"]
                 ):
                     data = {"status": "unconfirmed"}
         elif state == "not_executed":
@@ -586,7 +611,7 @@ class Tools:
             result = playback_read(result)
         status = result.get("status")
         if combined:
-            results = split_combined(result)
+            results = split_combined(result, args["television"]["action"])
             if trace:
                 for k, v in results.items():
                     trace.end(parts[k], v)
