@@ -295,6 +295,7 @@ class Tools:
         self.completed_locally = False
         self.combined = False
         self.tv_volume = False
+        self.viewing = False
         self.related_rooms = ()
         self.recalled = False
         self.head_start = 0.0
@@ -328,6 +329,11 @@ class Tools:
             pass
         self.broken = True
         return False
+
+    def enable_viewing(self):
+        if not self.viewing and self.native and self.area and self.playback:
+            self.viewing = True
+            self.specs.append(home_tools.VIEWING)
 
     def enable_tv_volume(self):
         if not self.tv_volume and self.native and self.area and self.playback:
@@ -521,6 +527,50 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "viewing_session":
+            if (
+                not self.viewing
+                or not self.native
+                or not self.area
+                or not self.playback
+                or not self.turn.paired.is_set()
+                or self.turn.finished.is_set()
+            ):
+                return {"status": "blocked"}
+            if args["action"] == "end":
+                if self.used:
+                    return {"status": "blocked"}
+                # This request can move equipment. Require affirmative, final speech
+                # from this turn as well as a model call. Never use prior context.
+                trace = self.turn.trace
+                ready = getattr(trace, "user_ready", None)
+                if ready and not ready.is_set():
+                    try:
+                        await asyncio.wait_for(ready.wait(), 1.4)
+                    except TimeoutError:
+                        pass
+                user = trace.data.get("user", {}) if trace else {}
+                intent = None
+                if user.get("state") == "complete" and user.get("source") == "realtime":
+                    intent = home_tools.viewing_request(user.get("text"), self.area)
+                proposed = args.get("source", "current")
+                # A narrower source must match on the controller too.
+                if intent == "current" or (
+                    intent == "game" and proposed in ("ps5", "xbox")
+                ):
+                    intent = proposed
+                if (
+                    not intent
+                    or (
+                        proposed not in ("current", intent)
+                        and not (intent in ("xbox", "ps5") and proposed == "game")
+                    )
+                    or self.turn.finished.is_set()
+                    or not self.turn.paired.is_set()
+                ):
+                    self.used = True
+                    return {"status": "need_explicit_request", "dispatched": False}
+                args["source"] = intent
         if name == "tv_volume":
             if (
                 not self.tv_volume
@@ -642,7 +692,11 @@ class Tools:
             else:
                 service = trace.begin(name, args, "adapter")
         try:
-            timeout = 6.6 if name in ("home_control", "combined_control") else 4.6
+            timeout = (
+                6.6
+                if name in ("home_control", "combined_control", "viewing_session")
+                else 4.6
+            )
             async with asyncio.timeout(0.8 if verify else timeout):
                 await async_write_event(
                     Event(

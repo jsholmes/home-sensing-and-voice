@@ -39,6 +39,8 @@ The paired path checks the originating device and active Assist run before strea
 
 For [combined requests](apps/voice/NATIVE_ASSIST.md#lights-or-shades-together-with-tv-playback), the paired bridge can pass one lights or shades plan and one Apple TV pause or resume together. The adapter checks both before any dispatch and returns a result for each. [Room skills](apps/voice/ROOM_SKILLS.md) can learn the complete verified combination, including mixed steps and named targets. See [TV receiver volume](apps/voice/NATIVE_ASSIST.md#optional-tv-receiver-volume) for the optional, separately commissioned audio route. See [combined simulation tests](apps/voice/test_combined.py) for failure, overlap, replay and learning cases.
 
+[Ending a viewing session](apps/voice/NATIVE_ASSIST.md#end-a-viewing-session) requires separate commissioning for a specific microphone, player, receiver and room controller. The controller manages projector cooldown, lift and screen. Test with simulated actions before an owner observes physical travel.
+
 ## Track and release a change
 
 1. Check open work on the [board](https://github.com/users/jsholmes/projects/1). Give each software change a public issue with a synthetic example. Keep pending hardware evidence separate. Claim the issue with its branch and move it to In Progress. If the contributor is offline, keep the patch local for an authorized maintainer. Never give a reviewer credentials or post a case to obtain a ticket.

@@ -581,6 +581,13 @@ class LiveBridge(Bridge):
                     and ctx["tv_volume_version"] == 1
                 ):
                     turn.tools.enable_tv_volume()
+                if (
+                    origin
+                    and origin[2]
+                    and type(ctx.get("viewing_version")) is int
+                    and ctx["viewing_version"] == 1
+                ):
+                    turn.tools.enable_viewing()
                 nearby = ctx.get("related_rooms")
                 if (
                     native

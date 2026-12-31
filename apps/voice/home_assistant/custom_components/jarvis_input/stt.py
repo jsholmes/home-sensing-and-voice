@@ -16,7 +16,7 @@ from homeassistant.helpers import entity_registry as er
 from wyoming.asr import Transcribe, Transcript
 from wyoming.audio import AudioChunk, AudioStart, AudioStop
 
-from . import DOMAIN, voice_area
+from . import DOMAIN, voice_area, viewing
 from .gate import PairError, identify, paired_frames
 from .home_runtime import House, HouseholdTurn
 from .household import speech_gate
@@ -162,6 +162,8 @@ class PairedInput(stt.SpeechToTextEntity):
                     ctx["combined_control_version"] = 1
                     if getattr(self.policy.get("tv_audio"), "room", None) == room:
                         ctx["tv_volume_version"] = 1
+                    if viewing.enabled(self.policy, origin):
+                        ctx["viewing_version"] = 1
                 ctx["temperature_area"] = voice_area.temperature_label(
                     room, self.policy
                 )
