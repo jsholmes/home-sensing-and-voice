@@ -54,6 +54,11 @@ each requested part. not_executed means that part did not run. A paused TV statu
 supports a subsequent resume attempt, never evidence of later playback.
 verified_playback is the adapter's readback after a playback request. A verified
 pause does not satisfy an explicit request for power-off or a dedicated Stop.
+TV volume and Sonos are different outputs. During a show, changing an idle
+Sonos is a wrong target even if a command succeeded. tv_volume uses the receiver
+slider. Require confirmed=true for a change. A lower_to must never increase it.
+When a room was clearly named, a needless request for an exact name without a
+room lookup or attempt is a missed capability.
 A delivered answer is not proof of success. Inspect all tool outcomes. Separate these cases:
 - unsupported_claim: a claim of success or a factual explanation lacks required evidence or
   contradicts the results. A sent or unconfirmed command does not establish a physical effect.
@@ -106,6 +111,15 @@ def evidence(d):
                     item[field] = n
             devices = result.get("devices")
             if (
+                item.get("topic") == "speaker"
+                and isinstance(devices, list)
+                and len(devices) == 1
+                and isinstance(devices[0], dict)
+                and devices[0].get("state")
+                in ("playing", "idle", "paused", "off", "standby")
+            ):
+                item["speaker_state"] = devices[0]["state"]
+            if (
                 item.get("topic") == "weather"
                 and isinstance(devices, list)
                 and len(devices) == 1
@@ -144,6 +158,28 @@ def evidence(d):
                         and type(s.get("confirmed")) is int
                         and 0 <= s["confirmed"] <= s["targets"] <= total
                     ]
+        if (
+            item["name"] == "tv_volume"
+            and isinstance(result, dict)
+            and isinstance(c.get("arguments"), dict)
+        ):
+            action = c["arguments"].get("action")
+            if action in (
+                "status",
+                "down",
+                "up",
+                "movie",
+                "lower_to",
+                "raise_to",
+                "set",
+            ):
+                item["action"] = action
+            for key in ("before", "level", "requested", "maximum"):
+                n = result.get(key)
+                if type(n) is int and 0 <= n <= 100:
+                    item[key] = n
+            if item["status"] == "ok" and action != "status":
+                item["confirmed"] = result.get("confirmed") is True
         if item["name"] in ("video", "television") and isinstance(
             c.get("arguments"), dict
         ):

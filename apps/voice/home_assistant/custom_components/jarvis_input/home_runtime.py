@@ -26,7 +26,7 @@ from .home_model import (
     summarize_history,
 )
 from .television import prepare_transport, television, tv_binding
-from . import savant
+from . import savant, tv_audio
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY = {
@@ -104,6 +104,8 @@ async def recent(hass, points, args, here, aliases):
 
 
 def is_write(name, args):
+    if name == "tv_volume":
+        return args.get("action") != "status"
     if name == "combined_control":
         return True
     if name == "television":
@@ -162,6 +164,7 @@ class House:
         return plan(self.points(), requests, self.here, self.aliases)
 
     def compile(self, steps):
+        tv_audio.protect_speaker(steps, self.policy)
         commands = [cmd for step in steps for cmd in compile_step(step)]
         for cmd in commands:
             if not self.hass.services.has_service(cmd.domain, cmd.service):
@@ -196,14 +199,7 @@ class House:
             requests = [dict(requests[0], room=steps[0].targets[0].room)]
         review = any(s.review for s in steps)
         count = sum(len(s.targets) for s in steps)
-        stamp = (
-            binding(steps)
-            if all(
-                isinstance(req, dict) and set(req) == {"kind", "action", "room"}
-                for req in requests
-            )
-            else None
-        )
+        stamp = binding(steps, requests)
         if "_expect" in args and (not stamp or args["_expect"] != stamp):
             raise Refusal("changed")
         if args.get("preview"):
@@ -278,12 +274,7 @@ class House:
             }
         # The model never supplies a fingerprint. The bridge may attach
         # one only when reusing a previously verified two-part receipt.
-        stamp = (
-            binding(steps)
-            if len(steps) == 1
-            and all(set(s) == {"room", "kind", "action"} for s in requests)
-            else None
-        )
+        stamp = binding(steps, requests)
         if "_expect" in args:
             tv_stamp = tv_binding(tv.room, tv.device, tv.player, tv.remote, tv.action)
             if (
@@ -470,6 +461,8 @@ class HouseholdTurn:
 
                     args = {**args, "room": canonical(args["room"], house.aliases)}
                 return await self.legacy.call(name, args)
+            if name == "tv_volume":
+                return await tv_audio.volume(self, args)
             if name == "combined_control":
                 if (
                     not house.here

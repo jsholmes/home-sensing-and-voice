@@ -339,28 +339,48 @@ def make_step(points, request, here, aliases):
     )
 
 
-def binding(steps):
+def binding(steps, requests=None):
     """Stable identity of an immediate, reversible room plan, never of its state.
 
     A learned request still needs a fresh plan, authorization, reservation, live
-    fingerprint check and readback. Only registry-backed room groups qualify.
+    fingerprint check and readback. Bind each step including names and setpoints.
     """
-    if not 1 <= len(steps) <= 2 or sum(len(s.targets) for s in steps) > 24:
+    if not 1 <= len(steps) <= 6 or sum(len(s.targets) for s in steps) > 24:
+        return None
+    unique = []
+    for req in requests or []:
+        if not isinstance(req, dict) or not {
+            "kind",
+            "action",
+            "room",
+        } <= req.keys() <= {"kind", "action", "room", "name", "value"}:
+            return None
+        if req not in unique:
+            unique.append(req)
+    if requests is not None and len(unique) != len(steps):
         return None
     rows = []
-    for s in steps:
+    for index, s in enumerate(steps):
+        request = unique[index] if unique else {}
         if (
             s.review
             or s.fixed
             or s.partner
-            or s.value is not None
-            or (s.kind, s.action)
-            not in {
-                ("light", "on"),
-                ("light", "off"),
-                ("shade", "open"),
-                ("shade", "close"),
-            }
+            or s.kind not in {"light", "shade", "fan", "speaker", "climate"}
+            or s.action not in ACTIONS[s.kind]
+            or s.action in ("stop", "join", "separate")
+            or any(p.platform == "paired_savant" for p in s.targets)
+            or (
+                request
+                and (request["action"] != s.action or request.get("value") != s.value)
+            )
+            or (
+                "name" in request
+                and (
+                    len(s.targets) != 1
+                    or normalize(request["name"]) != normalize(s.targets[0].name)
+                )
+            )
             or not s.targets
             or len({p.room for p in s.targets}) != 1
         ):
@@ -378,6 +398,12 @@ def binding(steps):
                     p.name,
                     p.platform,
                     p.exposed,
+                    # Keep the digest for existing group receipts unchanged.
+                    *(
+                        (s.value, "name" in request)
+                        if s.value is not None or "name" in request
+                        else ()
+                    ),
                 )
             )
     return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()

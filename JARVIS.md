@@ -37,7 +37,7 @@ Keep follow-ups relevant. End quietly on silence, unrelated speech or a failed r
 
 The paired path checks the originating device and active Assist run before streaming. Each device gets its own Realtime socket, short history, follow-up state, selection context and reply references. A move resets its context. The bridge supports 16 sessions including the primary and shares 30 requests per rolling hour. Independent targets can run in parallel. Overlapping writes to a target return busy. Scenes reserve all targets. Review and authorization remain local. Device discovery alone cannot enroll another satellite.
 
-For [combined requests](apps/voice/NATIVE_ASSIST.md#lights-or-shades-together-with-tv-playback), the paired bridge can pass one lights or shades plan and one Apple TV pause or resume together. The adapter checks both before any dispatch and returns a result for each. [Room skills](apps/voice/ROOM_SKILLS.md) can learn a clear repeat only after both targets are verified. See [combined simulation tests](apps/voice/test_combined.py) for failure, overlap, replay and learning cases.
+For [combined requests](apps/voice/NATIVE_ASSIST.md#lights-or-shades-together-with-tv-playback), the paired bridge can pass one lights or shades plan and one Apple TV pause or resume together. The adapter checks both before any dispatch and returns a result for each. [Room skills](apps/voice/ROOM_SKILLS.md) can learn the complete verified combination, including mixed steps and named targets. See [TV receiver volume](apps/voice/NATIVE_ASSIST.md#optional-tv-receiver-volume) for the optional, separately commissioned audio route. See [combined simulation tests](apps/voice/test_combined.py) for failure, overlap, replay and learning cases.
 
 ## What still needs evidence
 

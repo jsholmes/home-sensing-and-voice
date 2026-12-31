@@ -442,7 +442,218 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.house.busy)
         self.assertTrue(self.turn.used)
 
-    async def teach(self, text="Turn off the landing lights and resume the TV."):
+    async def test_two_groups_with_show_learn_one_plan_and_recheck_every_target(self):
+        from room_skills import Plan, Part
+        from itertools import permutations
+
+        points = [
+            replace(
+                device("light", f"Lamp {i}", room=room, state="on"),
+                identity=f"id-{room}-{i}",
+            )
+            for room, count in ((ROOM, 5), (OTHER, 4), ("Guest Landing", 1))
+            for i in range(count)
+        ]
+        self.points = points
+        self.hass.services.async_call = self.selective_service
+        calls = [
+            proposal(
+                "home_control",
+                {
+                    "steps": [
+                        dict(kind="light", action="off", room=r)
+                        for r in ("here", OTHER)
+                    ]
+                },
+                "a",
+            ),
+            proposal("television", TV, "b"),
+        ]
+        phrase = "turn off the study lights, the landing lights, and unpause the show."
+        book = await self.teach(phrase, calls)
+        self.assertEqual(self.points[-1].state, "on")
+        self.assertEqual(sum(p.state == "off" for p in self.points), 9)
+        self.assertEqual(self.player.state, "playing")
+        lesson = book.match(ROOM, phrase)
+        self.assertIsNotNone(lesson, self.t.trace.data["calls"])
+        self.assertEqual(lesson.count, 10)
+        self.assertTrue(lesson.plan.matches(lesson.plan.phrase().lower()))
+        for clauses in permutations(
+            [
+                "turn off the study lights",
+                "turn off the landing lights",
+                "resume the tv",
+            ]
+        ):
+            self.assertEqual(book.match(ROOM, " and ".join(clauses)), lesson)
+        self.assertEqual(
+            book.match(
+                ROOM,
+                "turn off the lights in the study and the landing and resume the tv",
+            ),
+            lesson,
+        )
+        for wrong in (
+            "don't " + phrase,
+            phrase + " sounds good",
+            phrase.replace("landing", "guest landing"),
+            phrase.replace("off", "on"),
+            phrase.replace("the landing lights, ", ""),
+            phrase + " except the lamp",
+            phrase.replace("unpause", "pause"),
+            "turn off the landing lights and unpause the show",
+        ):
+            self.assertIsNone(book.match(ROOM, wrong), wrong)
+        self.assertIsNone(book.match(OTHER, phrase))
+        self.calls.clear()
+        self.player.state = "paused"
+        self.tools.learning = book
+        for changed in (True, False):
+            self.turn = self.new_turn()
+            self.tools.sequence = 0
+            self.tools.used = False
+            self.points = points.copy()
+            if changed:
+                self.points[6] = replace(self.points[6], identity="moved")
+            result = await self.tools.apply_skill(lesson)
+            if changed:
+                self.assertEqual(result["status"], "changed")
+                self.assertEqual(self.calls, [])
+                self.assertEqual(self.player.state, "paused")
+            else:
+                self.assertEqual(result["status"], "ok")
+                self.assertEqual(len(self.calls), 3)
+                self.assertEqual(self.points[-1].state, "on")
+                self.assertEqual(sum(p.state == "off" for p in self.points), 9)
+        # The same algorithm applies to any local suite, with no commissioning.
+        p = Plan.compose(
+            "West Bedroom",
+            [Part("light", "off", r) for r in ("West Bedroom", "West Bathroom")],
+            ("resume", "West Bedroom"),
+        )
+        self.assertTrue(
+            p.matches(
+                "turn off the west bedroom lights, the west bathroom lights, and unpause the show."
+            )
+        )
+        self.assertFalse(
+            p.matches(
+                "turn off the west bedroom lights, the guest west bathroom lights, and unpause the show."
+            )
+        )
+
+    async def selective_service(self, domain, action, args, **kw):
+        if domain == "media_player":
+            return await self.service(domain, action, args, **kw)
+        self.calls.append((domain, action, args["entity_id"]))
+
+        def adjust(p):
+            if p.eid not in args["entity_id"]:
+                return p
+            state = {
+                "turn_on": "on",
+                "turn_off": "off",
+                "close_cover": "closed",
+                "open_cover": "open",
+            }.get(action, p.state)
+            attrs = {**p.attrs}
+            if "brightness_pct" in args:
+                attrs["level"] = args["brightness_pct"]
+            if "position" in args:
+                attrs["position_pct"] = args["position"]
+            return replace(p, state=state, attrs=attrs)
+
+        self.points = [adjust(p) for p in self.points]
+
+    async def test_mixed_six_steps_with_transport_same_room_repeated_and_value_scoped(
+        self,
+    ):
+        from room_skills import Plan
+
+        self.hass.services.async_call = self.selective_service
+        steps = [
+            dict(room=ROOM, kind="light", action="off", name="Desk"),
+            dict(room=ROOM, kind="light", action="set", name="Lamp", value=26),
+            dict(room="Landing", kind="shade", action="close"),
+            dict(room="Gallery", kind="shade", action="set", value=35),
+            dict(room="Hall", kind="light", action="on"),
+            dict(room="Loft", kind="shade", action="open"),
+        ]
+        points = [
+            replace(
+                device(
+                    "light" if s["kind"] == "light" else "cover",
+                    s.get("name", "Fixture"),
+                    room=s["room"],
+                    kind=s["kind"],
+                    state="on" if s["kind"] == "light" else "open",
+                    dimmable=True,
+                    position=True,
+                ),
+                identity=f"id-{i}",
+            )
+            for i, s in enumerate(steps)
+        ]
+        self.points = points
+        calls = [
+            proposal("home_control", {"steps": steps}, "a"),
+            proposal("television", TV, "b"),
+        ]
+        clauses = [
+            "turn off the desk",
+            "set the study lamp to twenty-six percent",
+            "close the landing shades",
+            "set the gallery shades to 35%",
+            "turn on the hall lights",
+            "open the loft shades",
+            "resume the tv",
+        ]
+        phrase = ", ".join(clauses[:-1]) + ", and " + clauses[-1]
+        book = await self.teach(phrase, calls)
+        lesson = book.match(ROOM, phrase)
+        self.assertIsNotNone(lesson, self.t.trace.data["calls"])
+        self.assertEqual(lesson.count, 7)
+        self.assertEqual(lesson.plan, Plan.decode(json.dumps(lesson.plan.body)))
+        self.assertEqual(book.match(ROOM, lesson.plan.phrase().lower()), lesson)
+        self.assertEqual(book.match(ROOM, " and ".join(reversed(clauses))), lesson)
+        for change in (
+            "set the study lamp to 27%",
+            "turn off the lamp",
+            "don't change the study lamp",
+            "open the loft shades",
+        ):
+            self.assertIsNone(
+                book.match(ROOM, phrase.replace(clauses[1], change)), change
+            )
+        self.tools.learning = book
+        self.tools.used = False
+        methods = (await self.tools.recall("shade"))["past_methods"]
+        self.assertEqual(len(methods), 1)
+        self.assertNotIn("_binding", str(methods))
+        self.player.state = "paused"
+        self.calls.clear()
+        for tamper in (True, False):
+            self.turn = self.new_turn()
+            self.tools.sequence = 0
+            self.tools.used = False
+            self.points = points.copy()
+            if tamper:
+                wire = lesson.plan.operation()[1]
+                wire["home_control"]["steps"][1]["value"] = 27
+                result = await self.tools.invoke_combined(wire, expected=lesson.stamp)
+                self.assertEqual(result["home_control"]["status"], "changed")
+                self.assertFalse(self.calls)
+            else:
+                result = await self.tools.apply_skill(lesson)
+                self.assertEqual(result["status"], "ok")
+                self.assertEqual(len(self.calls), 7)
+        book.change(lesson.plan.id, {"action": "pause"})
+        self.assertIsNone(book.match(ROOM, phrase))
+        self.assertIsNone(book.match(ROOM, " and ".join(reversed(clauses))))
+
+    async def teach(
+        self, text="Turn off the landing lights and resume the TV.", calls=None
+    ):
         import tempfile
         from pathlib import Path
         from room_skills import Learning
@@ -453,7 +664,7 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         self.t.mark("input_end")
         self.t.mark("submitted")
         self.t.trace.input(text, "complete", "realtime")
-        await self.run_batch()
+        await self.run_batch(calls)
         self.t.trace.finish("answer_written", None, self.t.times, False)
         book.observe(self.t.trace.data)
         return book

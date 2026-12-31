@@ -29,7 +29,10 @@ PROCEDURES = {
     "parameters": {
         "type": "object",
         "properties": {
-            "kind": {"type": "string", "enum": ["light", "shade", "tv", "any"]}
+            "kind": {
+                "type": "string",
+                "enum": ["light", "shade", "fan", "speaker", "climate", "tv", "any"],
+            }
         },
         "required": ["kind"],
         "additionalProperties": False,
@@ -132,6 +135,38 @@ def server_context(folder):
     ctx.load_verify_locations(cafile=str(root / "adapter.pem"))
     ctx.load_cert_chain(root / "bridge.pem", root / "bridge.key")
     return ctx
+
+
+def directed_volume(action, trace):
+    """A final caption may narrow a proposed write, never create or broaden it."""
+    user = trace.data.get("user", {}) if trace else {}
+    if (
+        action == "status"
+        or user.get("state") != "complete"
+        or user.get("source") != "realtime"
+    ):
+        return action
+    text = str(user.get("text") or "").casefold()
+    lower = bool(re.search(r"\b(?:lower|down|decrease|reduce|quieter|softer)\b", text))
+    higher = bool(re.search(r"\b(?:raise|up|increase|louder)\b", text))
+    if not (lower or higher):
+        return action
+    if (
+        lower
+        and higher
+        or lower
+        and action in ("up", "raise_to")
+        or higher
+        and action in ("down", "lower_to")
+        or action == "movie"
+    ):
+        return None
+    if action in ("set", "lower_to", "raise_to"):
+        if re.search(r"\b(?:by|notches|points)\b", text):
+            return None
+        if action == "set":
+            return "lower_to" if lower else "raise_to"
+    return action
 
 
 def public_result(result):
@@ -259,6 +294,8 @@ class Tools:
         self.learning = None
         self.completed_locally = False
         self.combined = False
+        self.tv_volume = False
+        self.related_rooms = ()
         self.recalled = False
         self.head_start = 0.0
 
@@ -292,6 +329,16 @@ class Tools:
         self.broken = True
         return False
 
+    def enable_tv_volume(self):
+        if not self.tv_volume and self.native and self.area and self.playback:
+            self.tv_volume = True
+            self.specs.append(home_tools.TV_VOLUME)
+            for spec in self.specs:
+                if spec["name"] in ("home_status", "home_control"):
+                    spec["description"] += (
+                        " Speaker refers only to Sonos. For TV sound use tv_volume."
+                    )
+
     def allow_recall(self):
         if self.native and self.learning and self.area:
             self.specs.append(PROCEDURES)
@@ -307,12 +354,16 @@ class Tools:
         methods = []
         for item in active:
             p = item.plan
+            if "tv_audio" in p.kinds and not self.tv_volume:
+                continue
+            if (
+                kind != "any"
+                and kind not in p.kinds
+                and not (kind == "tv" and "tv_audio" in p.kinds)
+            ):
+                continue
             if p.transport:
-                if (
-                    not self.combined
-                    or not self.playback
-                    or kind not in ("any", p.kind, "tv")
-                ):
+                if not self.combined or not self.playback:
                     continue
                 methods.append(
                     {
@@ -324,9 +375,7 @@ class Tools:
                     }
                 )
             else:
-                if kind not in ("any", p.kind) or (
-                    p.kind == "tv" and not self.playback
-                ):
+                if p.kind == "tv" and not self.playback:
                     continue
                 name, args = p.operation()
                 methods.append(
@@ -375,6 +424,7 @@ class Tools:
             not self.native
             or not self.learning
             or (name == "television" and not self.playback)
+            or (name == "tv_volume" and (not self.tv_volume or not self.playback))
             or self.area != skill.plan.origin
             or self.broken
             or self.used
@@ -471,6 +521,22 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "tv_volume":
+            if (
+                not self.tv_volume
+                or not self.native
+                or not self.area
+                or not self.playback
+                or not self.turn.paired.is_set()
+                or self.turn.finished.is_set()
+            ):
+                return {"status": "blocked"}
+            args.setdefault("room", "here")
+            action = directed_volume(args["action"], self.turn.trace)
+            if action is None:
+                self.used = True
+                return {"status": "direction_conflict", "dispatched": False}
+            args["action"] = action
         if name == "recall_room_skills":
             return await self.recall(args["kind"])
         if self.area is not None and (

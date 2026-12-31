@@ -130,6 +130,7 @@ const toolTitle = (name) =>
     home_history: "Home history",
     light_status: "Lighting",
     home_control: "House controls",
+    tv_volume: "TV volume",
     shopping: "Shopping",
     timer: "Timer",
     music: "Music",
@@ -916,7 +917,7 @@ function lessonRow(s, expanded) {
     .join("");
   return `<details class="lesson" data-plan="${esc(s.id)}" ${expanded ? "open" : ""}>
     <summary>
-      <div class="lesson-name"><span class="object-glyph">${icon(s.kind === "light" ? "bulb" : s.kind === "tv" ? "system" : "blind", 21)}</span>
+      <div class="lesson-name"><span class="object-glyph">${icon(s.kind === "light" ? "bulb" : s.kind === "tv" ? "system" : s.kind === "routine" ? "relation" : "blind", 21)}</span>
       <div><strong>${esc(s.phrase)}</strong><small>From ${esc(s.area)} · ${number(s.targets, "device")}</small></div></div>
       <div class="result-stat"><span class="badge ${s.paused ? "gray" : s.issue ? "amber" : "green"}">${esc(stateLabel)}</span>
       <small>${s.success} of ${s.attempts} verified</small></div>
@@ -928,7 +929,7 @@ function lessonRow(s, expanded) {
       <div class="receipt-grid">
         <div><h3>How it works</h3>
           <p>From ${esc(s.area)}, Jarvis checks the same ${number(s.targets, "device")} before acting. A rising tone follows a verified result.</p>
-          ${s.inverse ? `<p>For the opposite action, say “${esc(s.inverse)}.”</p>` : "<p>The previous TV app cannot be restored automatically.</p>"}
+          ${s.inverse ? `<p>For the opposite action, say “${esc(s.inverse)}.”</p>` : s.kind === "tv" ? "<p>The previous TV app cannot be restored automatically.</p>" : "<p>All steps must match. A different setting or target goes through normal conversation.</p>"}
           ${learningLink(s.first, "First verified turn")}
         </div>
         <div><h3>Last verified</h3><p>${esc(day(date))} at ${hm(date)}</p>
@@ -1013,7 +1014,7 @@ function renderLearning() {
     </section>
     ${links ? `<section class="lesson-relations"><h2>Household facts</h2>${links}</section>` : ""}
     <details class="learning-method"><summary>${icon("circle", 16)} How learning and estimates work ${icon("down", 14)}</summary>
-       <p>Jarvis keeps room names, device checks, outcomes and timing here. It uses a shortcut only for a clear matching request from the same room. Home Assistant rechecks access and reads the device state. A change, failure, correction or ${expiry_days} days without verification sends the next request through normal conversation.</p>
+       <p>Jarvis can learn a whole combination after every requested action is verified. It keeps room names, settings, device checks, outcomes and timing here. It uses a shortcut only for a clear matching request from the same room. Home Assistant rechecks access and reads the device state. A change, failure, correction or ${expiry_days} days without verification sends the next request through normal conversation.</p>
        <p>Time saved compares each direct request with its first verified action. Token estimates count the original response rounds only when no answer generation started on the repeat. Voice recognition, the follow-up check and background reviews may still run. Dollar estimates use published standard rates only when all original audio, text and cache counts are available. Billing can differ.</p>
        <p>Pause keeps the history and disables the shortcut. Forget deletes its learning record and any dependent fact. Conversation history is separate. Jarvis can learn again after a new verified request.</p>
     </details>

@@ -72,6 +72,10 @@ async def preferences(tools, trace):
             for s in options
             if (s.plan.kind != "tv" or tools.playback)
             and (
+                "tv_audio" not in s.plan.kinds
+                or (tools.playback and getattr(tools, "tv_volume", False))
+            )
+            and (
                 not s.plan.transport
                 or (tools.playback and getattr(tools, "combined", False))
             )
@@ -85,7 +89,9 @@ def hints(options):
     links = {
         (s.plan.origin, s.hall)
         for s in options
-        if s.hall and s.plan.kind == "light" and s.hall in s.plan.rooms
+        if s.hall
+        and "light" in s.plan.kinds
+        and any(c.kind == "light" and c.room == s.hall for c in s.plan.effects)
     }
     if len(links) != 1:
         return ""
@@ -127,7 +133,8 @@ async def listen_for_caption(ws, trace, pending):
             ) or (
                 event == "response.output_item.added"
                 and ev.get("item", {}).get("type") == "function_call"
-                and ev["item"].get("name") not in ("home_control", "television")
+                and ev["item"].get("name")
+                not in ("home_control", "television", "tv_volume")
             ):
                 return False
         return trace.user_ready.is_set()

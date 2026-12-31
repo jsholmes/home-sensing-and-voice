@@ -14,7 +14,7 @@ import struct
 import statistics
 import time
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -96,7 +96,7 @@ def caption(record):
     ):
         return ""
     text = user.get("text")
-    if not isinstance(text, str) or not text.isprintable() or len(text) > 170:
+    if not isinstance(text, str) or not text.isprintable() or len(text) > 512:
         return ""
     return " ".join(text.casefold().replace("’", "'").split())
 
@@ -111,6 +111,247 @@ def command(text):
     return re.sub(r"(?:,? please)?[.!?]?$", "", text)
 
 
+HOME_ACTIONS = {
+    "light": {"on", "off", "set"},
+    "shade": {"open", "close", "set"},
+    "fan": {"on", "off", "set"},
+    "speaker": {"volume", "mute", "unmute"},
+    "climate": {"set"},
+}
+LEVEL_ACTIONS = {"set", "volume"}
+AUDIO_ACTIONS = {"up", "down", "movie", "lower_to", "raise_to", "set"}
+NUMBERS = (
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+)
+
+
+def numeric_word(n):
+    if n < 20:
+        return NUMBERS[n]
+    if n == 100:
+        return "one hundred"
+    tens = (
+        "",
+        "",
+        "twenty",
+        "thirty",
+        "forty",
+        "fifty",
+        "sixty",
+        "seventy",
+        "eighty",
+        "ninety",
+    )[n // 10]
+    return tens + (" " + NUMBERS[n % 10] if n % 10 else "")
+
+
+def number_pattern(n):
+    return rf"(?:{n}|{numeric_word(n).replace(' ', '[ -]')})"
+
+
+@dataclass(frozen=True)
+class Part:
+    """One typed effect from a checked adapter receipt. No free-form commands."""
+
+    kind: str
+    action: str
+    room: str
+    name: str | None = None
+    value: int | None = None
+
+    def __post_init__(self):
+        if not label(self.room) or (self.name is not None and not label(self.name)):
+            raise ValueError("Invalid target")
+        if self.kind == "tv_audio":
+            if self.action not in AUDIO_ACTIONS or self.name is not None:
+                raise ValueError("Invalid audio")
+            low, high = (1, 10) if self.action in ("down", "up") else (0, 100)
+            numeric = self.action != "movie"
+        elif self.kind == "tv":
+            if self.action not in ("pause", "resume") or self.name is not None:
+                raise ValueError("Invalid transport")
+            numeric = False
+        else:
+            if self.action not in HOME_ACTIONS.get(self.kind, ()):
+                raise ValueError("Invalid operation")
+            numeric = self.action in LEVEL_ACTIONS
+            low, high = (
+                (1 if self.kind in ("light", "fan") else 0),
+                (50 if self.kind == "speaker" else 100),
+            )
+        if (
+            numeric and (type(self.value) is not int or not low <= self.value <= high)
+        ) or (not numeric and self.value is not None):
+            raise ValueError("Invalid value")
+
+    @property
+    def data(self):
+        return self.kind, self.action, self.room, self.name, self.value
+
+    def step(self):
+        return {k: v for k, v in vars(self).items() if v is not None}
+
+    def noun(self):
+        return (
+            self.name
+            or {
+                "light": "lights",
+                "shade": "shades",
+                "fan": "fans",
+                "climate": "thermostat",
+                "speaker": "Sonos",
+                "tv_audio": "TV volume",
+                "tv": "TV",
+            }[self.kind]
+        )
+
+    def phrase(self):
+        thing = f"the {self.room} {self.noun()}"
+        act = self.action
+        if self.kind == "tv_audio":
+            if act == "movie":
+                return "Set the TV to movie volume"
+            if act in ("down", "up"):
+                return f"Turn the TV volume {act} by {self.value}"
+            return f"{dict(set='Set', lower_to='Lower', raise_to='Raise')[act]} the TV volume to {self.value}"
+        if act in ("on", "off"):
+            return f"Turn {act} {thing}"
+        if act in LEVEL_ACTIONS:
+            unit = " degrees" if self.kind == "climate" else "%"
+            return f"Set {thing}{' volume' if act == 'volume' else ''} to {self.value}{unit}"
+        return f"{act.title()} {thing}"
+
+    def accepts(self, text, origin, hall):
+        # A missing target in a compound clause always means the speaking
+        # room. Never infer another room from the previous clause.
+        if self.kind == "tv":
+            return (
+                self.room == origin
+                and self.action == "resume"
+                and text in ("resume the show", "unpause the show", "unpause the tv")
+            ) or Plan(origin, "tv", self.action, (self.room,)).matches(text)
+        if self.kind in ("light", "shade") and self.name is None and self.value is None:
+            return Plan(origin, self.kind, self.action, (self.room,)).matches(
+                text, hall
+            )
+        if self.kind == "tv_audio":
+            return self.audio_match(text)
+        noun = re.escape(self.noun().casefold())
+        if not self.name:
+            noun = {
+                "fan": "fans?",
+                "shade": "(?:shades|blinds)",
+                "speaker": "sonos(?: speakers?)?",
+                "climate": "(?:temperature|thermostat)",
+            }.get(self.kind, noun)
+        room = re.escape(self.room.casefold())
+        choices = [rf"{room} {noun}", rf"{noun} in (?:the )?{room}"]
+        if self.room == origin:
+            choices.append(rf"{noun}(?: here)?")
+        target = r"(?:the )?(?:" + "|".join(choices) + ")"
+        a = self.action
+        if a in ("on", "off"):
+            pattern = rf"(?:turn|switch) (?:{a} {target}|{target} {a})"
+        elif a in LEVEL_ACTIONS:
+            units = (
+                r"(?: degrees(?: fahrenheit)?)?"
+                if self.kind == "climate"
+                else r"(?:%| percent)"
+            )
+            if a == "volume":
+                target += r" volume"
+                units += "?"
+            verb = r"(?:set|dim)" if self.kind == "light" else "set"
+            pattern = rf"{verb} {target} to {number_pattern(self.value)}{units}"
+        else:
+            pattern = rf"{a} {target}"
+        return bool(re.fullmatch(pattern, text))
+
+    def audio_match(self, text):
+        # Never short-circuit an unspecified music-versus-TV volume request.
+        if self.action == "movie":
+            return text in (
+                "set the tv to movie volume",
+                "set movie volume",
+                "set the movie volume",
+                "use movie volume",
+            )
+        obj = r"(?:the )?(?:tv|apple tv|receiver|movie) volume"
+        n = number_pattern(self.value)
+        if self.action in ("up", "down"):
+            a = self.action
+            pattern = rf"turn (?:{obj} {a}|{a} {obj}) (?:by )?{n}(?: notches| points?| percentage points?)?"
+        else:
+            verb = {"set": "set", "lower_to": "lower", "raise_to": "raise"}[self.action]
+            pattern = rf"{verb} {obj} to {n}(?:%| percent)?"
+        return bool(re.fullmatch(pattern, text))
+
+
+def match_parts(parts, text, origin, hall):
+    """Match every clause exactly once, irrespective of adapter step order."""
+    if len(parts) == 1:
+        return parts[0].accepts(text, origin, hall)
+    clauses = re.split(r",? and (?:also )?|, ", text)
+    if len(parts) != len(clauses) or not all(clauses):
+        return False
+    remaining = list(parts)
+    # A final action can govern a noun list ("turn A and B off").
+    end = re.fullmatch(r"(.+) (on|off)", clauses[-1])
+    if (
+        end
+        and re.fullmatch(r"(turn|switch) (?!on |off ).+", clauses[0])
+        and not re.match(r"(?:turn|switch) ", clauses[-1])
+    ):
+        clauses[0] += " " + end[2]
+        clauses[-1] = end[1]
+    prefix = ""
+    for clause in clauses:
+        matches = [p for p in remaining if p.accepts(clause, origin, hall)]
+        if not matches and prefix:
+            matches = [p for p in remaining if p.accepts(prefix + clause, origin, hall)]
+            if not matches and " in " in prefix:
+                matches = [
+                    p
+                    for p in remaining
+                    if p.accepts(
+                        prefix.split(" in ")[0].split(" the ")[0] + " " + clause,
+                        origin,
+                        hall,
+                    )
+                ]
+        else:
+            inherited = re.match(
+                r"(?:(?:turn|switch) (?:on|off)|close|open|mute|unmute) (?:(?:the )?(?:lights|shades|blinds|fans) in )?",
+                clause,
+            )
+            prefix = inherited[0] if inherited else ""
+            if not prefix and re.fullmatch(r"(turn|switch) .+ (on|off)", clause):
+                prefix = "turn " + clause.split()[-1] + " "
+        if len(matches) != 1:
+            return False
+        remaining.remove(matches[0])
+    return not remaining
+
+
 @dataclass(frozen=True)
 class Plan:
     origin: str
@@ -118,8 +359,69 @@ class Plan:
     action: str
     rooms: tuple[str, ...]
     transport: tuple[str, str] | None = None
+    commands: tuple[Part, ...] = ()
+
+    @classmethod
+    def compose(cls, origin, effects, transport=None):
+        # Keep the existing stable key and wire format for older single groups.
+        effects = tuple(effects)
+        rooms = tuple(dict.fromkeys(s.room for s in effects))
+        simple = all(
+            p.kind in ("light", "shade")
+            and p.value is None
+            and p.name is None
+            and (p.kind, p.action) == (effects[0].kind, effects[0].action)
+            for p in effects
+        )
+        if (
+            simple
+            and len(rooms) == len(effects)
+            and 1 <= len(rooms) <= 2
+            and (len(rooms) == 1 or origin == rooms[0])
+        ):
+            return cls(origin, effects[0].kind, effects[0].action, rooms, transport)
+        return cls(origin, "routine", "apply", rooms, transport, effects)
+
+    @property
+    def effects(self):
+        return self.commands or tuple(
+            Part(self.kind, self.action, r) for r in self.rooms
+        )
+
+    @property
+    def kinds(self):
+        return ({c.kind for c in self.commands} if self.commands else {self.kind}) | (
+            {"tv"} if self.transport else set()
+        )
 
     def __post_init__(self):
+        if self.commands:
+            if not (
+                label(self.origin)
+                and self.kind == "routine"
+                and self.action == "apply"
+                and isinstance(self.commands, tuple)
+                and 1 <= len(self.commands) <= 6
+                and all(isinstance(p, Part) and p.kind != "tv" for p in self.commands)
+                and len(set(self.commands)) == len(self.commands)
+                and self.rooms == tuple(dict.fromkeys(p.room for p in self.commands))
+                and (
+                    "tv_audio" not in self.kinds
+                    or (len(self.commands) == 1 and self.rooms == (self.origin,))
+                )
+                and (
+                    self.transport is None
+                    or (
+                        self.kinds <= {"light", "shade", "tv"}
+                        and isinstance(self.transport, tuple)
+                        and len(self.transport) == 2
+                        and self.transport[0] in ("pause", "resume")
+                        and label(self.transport[1])
+                    )
+                )
+            ):
+                raise ValueError("Invalid compound plan")
+            return
         if not (
             label(self.origin)
             and self.kind in ACTIONS
@@ -130,7 +432,6 @@ class Plan:
                 self.transport is None
                 or (
                     self.kind in ("light", "shade")
-                    and len(self.rooms) == 1
                     and isinstance(self.transport, tuple)
                     and len(self.transport) == 2
                     and self.transport[0] in ("pause", "resume")
@@ -146,11 +447,22 @@ class Plan:
     @property
     def body(self):
         base = (self.origin, self.kind, self.action, self.rooms)
+        if self.commands:
+            return (*base, self.transport, tuple(c.data for c in self.commands))
         return (*base, self.transport) if self.transport else base
 
     @classmethod
     def decode(cls, raw):
         area, kind, action, rooms, *extra = json.loads(raw)
+        if len(extra) == 2:
+            return cls(
+                area,
+                kind,
+                action,
+                tuple(rooms),
+                tuple(extra[0]) if extra[0] is not None else None,
+                tuple(Part(*c) for c in extra[1]),
+            )
         if len(extra) > 1:
             raise ValueError("Unexpected plan fields")
         return cls(area, kind, action, tuple(rooms), tuple(extra[0]) if extra else None)
@@ -158,16 +470,33 @@ class Plan:
     def parts(self):
         action, room = self.transport
         return (
-            Plan(self.origin, self.kind, self.action, self.rooms),
+            replace(self, transport=None),
             Plan(self.origin, "tv", action, (room,)),
         )
 
     @property
     def id(self):
+        if self.kind != "tv" and len(self.effects) > 1:
+            # Rewording/reordering must not duplicate, reactivate or bypass a
+            # paused lesson. The stored order still matches the adapter digest.
+            ordered = sorted(
+                self.effects,
+                key=lambda c: (
+                    c.room != self.origin,
+                    c.room,
+                    c.kind,
+                    c.name or "",
+                    c.action,
+                    c.value or 0,
+                ),
+            )
+            return key(Plan.compose(self.origin, ordered, self.transport).body)
         return key(self.body)
 
     @property
     def steps(self):
+        if self.commands:
+            return [s.step() for s in self.commands]
         return [
             {"room": r, "kind": self.kind, "action": self.action} for r in self.rooms
         ]
@@ -175,6 +504,10 @@ class Plan:
     def operation(self):
         if self.transport:
             return "combined_control", dict(p.operation() for p in self.parts())
+        if "tv_audio" in self.kinds:
+            args = self.commands[0].step()
+            del args["kind"]
+            return "tv_volume", args
         if self.kind != "tv":
             return "home_control", {"steps": self.steps}
         args = {"room": self.rooms[0], "action": self.action}
@@ -183,6 +516,13 @@ class Plan:
         return "television", args
 
     def phrase(self, inverse=False):
+        if self.commands:
+            if inverse:
+                return None
+            effects = list(self.commands)
+            if self.transport:
+                effects.append(Part("tv", *self.transport))
+            return " and ".join(s.phrase() for s in effects)
         if self.transport:
             device, tv = self.parts()
             second = tv.phrase(inverse)
@@ -206,15 +546,13 @@ class Plan:
     def matches(self, text, hall=None):
         """Only explicit, positive imperatives. A pronoun always goes to dialogue."""
         v = command(text)
-        if self.transport:
-            clauses = re.split(r",? and (?:also )?", v)
-            if len(clauses) != 2:
-                return False
-            device, tv = self.parts()
-            return any(
-                device.matches(a, hall) and tv.matches(b)
-                for a, b in (clauses, clauses[::-1])
+        if self.transport or self.commands:
+            parts = self.effects + (
+                (Part("tv", *self.transport),) if self.transport else ()
             )
+            return match_parts(parts, v, self.origin, hall)
+        if len(self.rooms) > 1 and match_parts(self.effects, v, self.origin, hall):
+            return True
         if self.kind == "tv":
             room = re.escape(self.rooms[0].casefold())
             target = (
@@ -283,7 +621,9 @@ class Skill:
     def route(self):
         return (
             "reflex"
-            if not self.plan.transport and self.plan.rooms == (self.plan.origin,)
+            if not self.plan.transport
+            and self.plan.rooms == (self.plan.origin,)
+            and len(self.plan.commands) <= 1
             else "learned"
         )
 
@@ -360,18 +700,61 @@ def verified(call, area):
         if not (
             device
             and tv
-            and len(device.plan.rooms) == 1
+            and device.plan.kinds <= {"light", "shade"}
             and device.count < 24
             and tv.plan.action in ("pause", "resume")
         ):
             return None
         p = device.plan
-        plan = Plan(area, p.kind, p.action, p.rooms, (tv.plan.action, tv.plan.rooms[0]))
+        plan = replace(p, transport=(tv.plan.action, tv.plan.rooms[0]))
         stamp = hashlib.sha256((device.stamp + "." + tv.stamp).encode()).hexdigest()
         return Skill(plan, stamp, device.count + 1)
     if call.get("name") == "television":
         return verified_tv(call, area)
     args, result = call.get("arguments"), call.get("result")
+    if call.get("name") == "tv_volume":
+        if (
+            call.get("layer") != "adapter"
+            or call.get("state") != "returned"
+            or not isinstance(args, dict)
+            or set(args) - {"room", "action", "value", "_expect"}
+            or not isinstance(result, dict)
+            or result.get("status") != "ok"
+            or result.get("source") != "apple_tv"
+            or result.get("unit") != "controller"
+            or result.get("room") != area
+            or result.get("confirmed") is not True
+            or result.get("muted") is not False
+            or args.get("room") not in ("here", area)
+            or not isinstance(result.get("_binding"), str)
+            or not re.fullmatch(STAMP, result["_binding"])
+            or args.get("_expect", result["_binding"]) != result["_binding"]
+        ):
+            return None
+        old, level = result.get("before"), result.get("level")
+        action = args.get("action")
+        value = args.get("value")
+        if not (
+            type(old) is int
+            and type(level) is int
+            and 0 <= old <= 100
+            and 0 <= level <= 100
+            and (level <= 65 or level <= old)
+        ):
+            return None
+        try:
+            piece = Part("tv_audio", action, area, None, value)
+        except (ValueError, TypeError):
+            return None
+        if (
+            (action == "down" and level != max(0, old - value))
+            or (action == "up" and level != old + value)
+            or (action in ("set", "lower_to", "raise_to") and value != level)
+            or (action == "lower_to" and level > old)
+            or (action == "raise_to" and level < old)
+        ):
+            return None
+        return Skill(Plan.compose(area, (piece,)), result["_binding"], 1)
     if (
         call.get("layer") != "adapter"
         or call.get("name") != "home_control"
@@ -388,7 +771,7 @@ def verified(call, area):
     if (
         not isinstance(steps, list)
         or not isinstance(receipts, list)
-        or not 1 <= len(receipts) <= 2
+        or not 1 <= len(receipts) <= len(steps) <= 6
         or not isinstance(stamp, str)
         or not re.fullmatch(STAMP, stamp)
         or args.get("_expect", stamp) != stamp
@@ -396,13 +779,19 @@ def verified(call, area):
         return None
     unique = []
     for s in steps:
-        if not isinstance(s, dict) or set(s) != {"kind", "action", "room"}:
+        if not isinstance(s, dict) or not {"kind", "action", "room"} <= s.keys() <= {
+            "kind",
+            "action",
+            "room",
+            "name",
+            "value",
+        }:
             return None
         if s not in unique:
             unique.append(s)
     if len(unique) != len(receipts):
         return None
-    rooms = []
+    effects = []
     count = 0
     for s, row in zip(unique, receipts):
         if not isinstance(row, dict):
@@ -418,9 +807,27 @@ def verified(call, area):
                 else s["room"]
             ).casefold()
             != room.casefold()
-            or any(
-                s[k] != row.get(k) or s[k] != unique[0][k] for k in ("kind", "action")
+            or any(s[k] != row.get(k) for k in ("kind", "action"))
+            or ("value" in s) != ("value" in row)
+            or (
+                "value" in s
+                and (
+                    type(s["value"]) is not int
+                    or type(row["value"]) is not int
+                    or s["value"] != row["value"]
+                )
             )
+            or (
+                "name" in s
+                and (
+                    n != 1
+                    or not label(s["name"])
+                    or not label(row.get("name"))
+                    or s["name"].casefold() != row["name"].casefold()
+                )
+            )
+            or type(row.get("confirmed")) is not int
+            or type(row.get("sent")) is not int
             or type(n) is not int
             or n < 1
             or n != row.get("confirmed")
@@ -429,12 +836,28 @@ def verified(call, area):
         ):
             return None
         count += n
-        rooms.append(room)
-    if count > 24 or result.get("confirmed") != count or result.get("targets") != count:
+        try:
+            if s["kind"] not in HOME_ACTIONS:
+                return None
+            effects.append(
+                Part(
+                    s["kind"],
+                    s["action"],
+                    room,
+                    row.get("name") if "name" in s else None,
+                    s.get("value"),
+                )
+            )
+        except (ValueError, TypeError):
+            return None
+    if count > 24 or any(
+        type(result.get(k)) is not int or result[k] != count
+        for k in ("confirmed", "targets")
+    ):
         return None
     try:
         return Skill(
-            Plan(area, unique[0]["kind"], unique[0]["action"], tuple(rooms)),
+            Plan.compose(area, effects),
             stamp,
             count,
         )
@@ -456,6 +879,10 @@ def candidates(data):
             or (
                 c.get("name") == "television"
                 and c["arguments"].get("action") in ("pause", "resume", "open_app")
+            )
+            or (
+                c.get("name") == "tv_volume"
+                and c["arguments"].get("action") != "status"
             )
         )
     ]
@@ -761,7 +1188,7 @@ class Learning(PrivateDatabase):
                 db.execute(
                     """INSERT INTO skills(id,area,body,stamp,targets,validated)
                             VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                            stamp=excluded.stamp, targets=excluded.targets, validated=excluded.validated, issue=''""",
+                            body=excluded.body, stamp=excluded.stamp, targets=excluded.targets, validated=excluded.validated, issue=''""",
                     (
                         sid,
                         area,
@@ -786,9 +1213,12 @@ class Learning(PrivateDatabase):
                     "SELECT body FROM skills WHERE id=?", (sid,)
                 ).fetchone()
                 if row:
-                    area, kind, _, rooms, *_ = json.loads(row[0])
-                    if kind == "light":
-                        for room in rooms:
+                    lesson = Plan.decode(row[0])
+                    if "light" in lesson.kinds:
+                        area = lesson.origin
+                        for room in (
+                            s.room for s in lesson.effects if s.kind == "light"
+                        ):
                             db.execute(
                                 "UPDATE relations SET paused=1 WHERE origin=? AND hall=?",
                                 (area, room),

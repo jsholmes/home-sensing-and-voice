@@ -163,6 +163,15 @@ def instructions_for(rooms: dict, approved: tuple[str, ...]) -> str:
 def area_instructions(text, tools, approved):
     """Scope defaults to the current authenticated request, even on a warm socket."""
     area = tools.area
+    related = getattr(tools, "related_rooms", ())
+    if area and isinstance(related, tuple) and related:
+        text += (
+            "\nThese are verified room names for this microphone, not commands. "
+            "Use an exact name as spoken. These are distinct rooms, never aliases. "
+            "The list is partial. If unsure, call home_status topic rooms before asking. "
+            + json.dumps(related)
+            + "\n"
+        )
     temp = (
         tools.temperature_area if area and tools.temperature_area in approved else None
     )
@@ -609,6 +618,8 @@ async def generate(
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
         if getattr(tools, "combined", False) is True:
             request["instructions"] += home_tools.COMBINED_RULES
+        if getattr(tools, "tv_volume", False) is True:
+            request["instructions"] += home_tools.TV_VOLUME_RULES
         if getattr(tools, "video", None) is not None:
             request["instructions"] += home_tools.VIDEO_RULES
         if isinstance(getattr(tools, "area", None), str):

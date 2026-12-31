@@ -393,7 +393,17 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
     async def overlap_input(
-        self, cfg, tls, identity, room, depth=0, *, plans=False, combined=False
+        self,
+        cfg,
+        tls,
+        identity,
+        room,
+        depth=0,
+        *,
+        plans=False,
+        combined=False,
+        tv_audio=None,
+        related=None,
     ):
         ch = Channel()
         await ch.open(cfg, tls)
@@ -403,6 +413,8 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             voice_area=room,
             room_plan_version=1 if plans else None,
             combined_control_version=1 if combined else None,
+            tv_volume_version=tv_audio,
+            related_rooms=related,
             depth=depth,
             native_assist=True,
             playback=True,
@@ -422,6 +434,50 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         worker = asyncio.create_task(ch.serve(receipt.text, fake))
         self.addCleanup(worker.cancel)
         return receipt.text, fake, worker
+
+    async def test_volume_uses_one_scoped_request_without_sonos(self):
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            follow_device_area=True, assigned_voice_pe=True, native_assist=True
+        )
+        ref, fx, worker = await self.overlap_input(
+            cfg,
+            tls,
+            test_live.CTX,
+            "West Bedroom",
+            tv_audio=1,
+            related=["West Bathroom", "West Hallway"],
+        )
+        fx.return_value = {
+            "status": "ok",
+            "source": "apple_tv",
+            "before": 38,
+            "level": 35,
+            "confirmed": True,
+        }
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        req = peer.sent[-1]["response"]
+        self.assertIn("tv_volume", [x["name"] for x in req["tools"]])
+        self.assertIn("notches", req["instructions"])
+        self.assertIn("West Bathroom", req["instructions"])
+        self.assertIn("West Hallway", req["instructions"])
+        self.assertIn("before asking", req["instructions"])
+        self.assertNotIn("Guest West Bathroom", req["instructions"])
+        peer.done([call("tv_volume", "v", {"action": "down", "value": 3})])
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        fx.assert_awaited_once_with(
+            "tv_volume", {"action": "down", "value": 3, "room": "here"}
+        )
+        outputs = [
+            v["item"] for v in peer.sent if v["type"] == "conversation.item.create"
+        ]
+        self.assertEqual(json.loads(outputs[0]["output"])["level"], 35)
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
     async def test_combined_control_one_envelope_after_three_reads(self):
         cfg, tls = self.enable()

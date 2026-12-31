@@ -574,6 +574,40 @@ class LiveBridge(Bridge):
                     area=origin[2] if origin else None,
                     temperature_area=ctx.get("temperature_area") if origin else None,
                 )
+                if (
+                    origin
+                    and origin[2]
+                    and type(ctx.get("tv_volume_version")) is int
+                    and ctx["tv_volume_version"] == 1
+                ):
+                    turn.tools.enable_tv_volume()
+                nearby = ctx.get("related_rooms")
+                if (
+                    native
+                    and origin
+                    and origin[2]
+                    and isinstance(nearby, list)
+                    and len(nearby) <= 6
+                    and all(
+                        isinstance(x, str)
+                        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 '-]{0,47}", x)
+                        and x.rsplit(" ", 1)[0].casefold()
+                        == origin[2].rsplit(" ", 1)[0].casefold()
+                        and x.rsplit(" ", 1)[-1].casefold()
+                        in (
+                            "bedroom",
+                            "bathroom",
+                            "bath",
+                            "hallway",
+                            "hall",
+                            "closet",
+                            "suite",
+                            "bed",
+                        )
+                        for x in nearby
+                    )
+                ):
+                    turn.tools.related_rooms = tuple(nearby)
                 turn.tools.combined = bool(
                     native
                     and playback

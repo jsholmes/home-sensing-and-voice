@@ -673,6 +673,18 @@ async def run(folder):
     await verify_lists(hass, house, assist)
     await verify_review(hass, house, assist)
     await verify_combined(hass, house, assist)
+    registry = area_registry.async_get(hass)
+    for name in (
+        "West Bedroom",
+        "West Bathroom",
+        "Guest West Bathroom",
+        "West Hallway",
+    ):
+        registry.async_create(name)
+    assert stt.voice_area.suite_rooms(hass, "West Bedroom", {}) == [
+        "West Bathroom",
+        "West Hallway",
+    ]
 
 
 if __name__ == "__main__":
