@@ -1,0 +1,33 @@
+ARCHITECTURE.md
+  s_b8455609f46d52::t_91e93d54f35bb5 23-24
+STATUS.md
+  s_b8455609f46d52::t_52b653e9416b04 39
+apps/sensing/behavior/delivery.py
+  s_b8455609f46d52::t_fc688fbd8a2986 1-546
+apps/sensing/behavior/transitions.py
+  s_b8455609f46d52::t_0c374a6002dd6b 1-218
+apps/sensing/test_delivery.py
+  s_b8455609f46d52::t_4392e32ea80a5d 1-994
+apps/sensing/test_estimate_routing.py
+  s_b8455609f46d52::t_4890496eecf355 1-78
+apps/sensing/test_transitions.py
+  s_b8455609f46d52::t_b3c22b9a8cd8a9 1-386
+docs/behavior.md
+  s_b8455609f46d52::t_34527e02b5c4da 87-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "45f10ae049f9dce113c3078e3f856fd9dc356971",
+  "prompts": {},
+  "sessions": {
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
