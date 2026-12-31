@@ -1,0 +1,24 @@
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_dadaf5e115cf55 500-502
+apps/voice/test_combined.py
+  s_6cf5b9998f878d::t_b6fd892ce61e60 251-254,258,262-264
+  s_6cf5b9998f878d::t_dadaf5e115cf55 255-257,259-261
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_dadaf5e115cf55 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "03ec3ec02089d029da356e7f5f387e660a3c4485",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
