@@ -296,6 +296,8 @@ class Tools:
         self.combined = False
         self.tv_volume = False
         self.viewing = False
+        self.panel = False
+        self.shutdown_ack = None
         self.related_rooms = ()
         self.recalled = False
         self.head_start = 0.0
@@ -330,10 +332,11 @@ class Tools:
         self.broken = True
         return False
 
-    def enable_viewing(self):
+    def enable_viewing(self, *, panel=False):
         if not self.viewing and self.native and self.area and self.playback:
             self.viewing = True
-            self.specs.append(home_tools.VIEWING)
+            self.panel = panel
+            self.specs.append(home_tools.PANEL if panel else home_tools.VIEWING)
 
     def enable_tv_volume(self):
         if not self.tv_volume and self.native and self.area and self.playback:
@@ -552,18 +555,22 @@ class Tools:
                 user = trace.data.get("user", {}) if trace else {}
                 intent = None
                 if user.get("state") == "complete" and user.get("source") == "realtime":
-                    intent = home_tools.viewing_request(user.get("text"), self.area)
+                    intent = home_tools.viewing_request(
+                        user.get("text"), self.area, panel=self.panel
+                    )
                 proposed = args.get("source", "current")
                 # A narrower source must match on the controller too.
                 if intent == "current" or (
-                    intent == "game" and proposed in ("ps5", "xbox")
+                    intent == "game" and proposed in ("ps5", "xbox", "switch")
                 ):
                     intent = proposed
                 if (
                     not intent
                     or (
                         proposed not in ("current", intent)
-                        and not (intent in ("xbox", "ps5") and proposed == "game")
+                        and not (
+                            intent in ("xbox", "ps5", "switch") and proposed == "game"
+                        )
                     )
                     or self.turn.finished.is_set()
                     or not self.turn.paired.is_set()
@@ -654,6 +661,8 @@ class Tools:
             if write:
                 self.used = True
         result = await self._exchange(name, args, mode, title=title)
+        if name == "viewing_session" and args["action"] == "end":
+            self.shutdown_ack = home_tools.shutdown_ack(result, panel=self.panel)
         if name != "music" or args["action"] not in ("pause", "stop"):
             return result
         status = result.get("status")

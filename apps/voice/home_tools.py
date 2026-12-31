@@ -42,7 +42,7 @@ in Home Assistant within two minutes. Never claim an action happened unless ok.
 For sent, partial or unconfirmed distinguish exactly what was confirmed. Unknown isn't off.
 Use television for TV wake, transport and app control, never music.
 Use wake for an explicit request to turn on or wake the TV or Apple TV. It targets the Apple TV only.
-Report sent as a wake request, never confirmation that the display, projector or receiver turned on.
+Report sent as a wake request. It cannot confirm power on any attached display or receiver.
 Do not infer TV commands from dialogue or background media.
 Use open_app only to open an installed app by name. No purchases, PIN entry, raw keys or player-only sleep.
 Skip is one standard step. Report sent as sent, not verified. Never retry a write.
@@ -73,28 +73,60 @@ Do not retry either part. A partial result is not full success.
 """
 
 
-VIEWING_RULES = """
-In this one commissioned room use viewing_session end ALONE for a direct request
-to turn off the Apple TV, TV or projector, finish watching, put the projector away,
-or finish playing a console game. "I'm done watching" and "I'm done gaming"
-are requests to finish that session. Set source to apple_tv, ps5, xbox or game
-if specified, otherwise current. Use status to check the viewing setup.
-The controller ends the active AV service, handling projector cooldown, its lift
-and the screen. Apple TV playback is paused first if playing. Never send a
-separate pause, console power command, shade, scene, light or motor operation.
-Pause alone stays on television. Bare stop, ambiguous "done", a request for
-player-only sleep or a hypothetical needs clarification before any change.
-No shutdown in another room. Never retry or substitute another tool. For
-need_explicit_request ask for a direct request like "turn off the projector".
-For sent say the shutdown was requested, and allow time for cooldown. Only say
-playback paused if playback=paused. If playback is unavailable or unconfirmed,
-say so even when the shutdown was sent. Never promise a device went to sleep. If unconfirmed say which part is uncertain.
-Projector power and stow_signals are controller feedback, never proof the lift
-or screen physically reached the top. Never claim the console powered off.
+VIEWING_COMMON = """
+Use viewing_session end ALONE for a direct request to turn off the local Apple TV,
+turn off the TV, finish watching or finish playing a console game. "I'm done
+watching" and "I'm done gaming" mean end that session. Set source to the named
+source or game for generic gaming, otherwise current. Use status for questions.
+The controller ends the active AV service. Active Apple TV playback gets one
+pause attempt. Never send an extra pause, console power, shade or motor command.
+Pause alone stays on television. Clarify a bare stop, ambiguous "done", player-only
+sleep or a hypothetical. Never retry, substitute or shut down another room.
+For need_explicit_request ask for a direct request like "turn off the TV".
+Keep acknowledgments minimal. No power sequence description, idle playback
+commentary or tips. A failed or uncertain action needs one short specific
+explanation. Say if a pause is unconfirmed. Never promise a device went to sleep.
 """
 
+VIEWING_RULES = (
+    VIEWING_COMMON
+    + """
+This room has a projector. End also covers a request to put it away or turn it off.
+The controller handles cooling, lift and screen. Signals do not prove physical travel.
+"""
+)
+PANEL_RULES = (
+    VIEWING_COMMON
+    + """
+This room has a fixed TV. There are no moving parts. Only Apple TV or Nintendo
+Switch viewing can end here. A bare switch may be a light. Never describe or attempt motor control.
+"""
+)
 
-def viewing_request(text, area):
+
+def shutdown_ack(reply, *, panel):
+    """Map a single verified result to a constant phrase. Never speak tool data."""
+    keys = (
+        ("service_off", "tv_off", "receiver_off")
+        if panel
+        else ("service_off", "projector_off", "stow_signals")
+    )
+    if not isinstance(reply, dict) or not all(type(reply.get(k)) is bool for k in keys):
+        return None
+    complete = all(reply[k] for k in keys)
+    if reply.get("status") == "ok" and reply.get("already") is True and complete:
+        return "Already off."
+    if reply.get("status") != "sent" or reply.get("dispatched") is False:
+        return None
+    if reply.get("source") == "apple_tv":
+        if reply.get("playback") not in ("paused", "off", "idle"):
+            return None
+    elif reply.get("source") not in (("switch",) if panel else ("ps5", "xbox")):
+        return None
+    return "Done." if complete else "Switching off."
+
+
+def viewing_request(text, area, *, panel=False):
     """A final transcript may restrict a proposed shutdown. It never initiates one."""
     if not isinstance(text, str) or not area or len(text) > 240:
         return None
@@ -128,21 +160,30 @@ def viewing_request(text, area):
     t = re.sub(r"\bx ?box(?: (?:one|series [xs]))?\b", "xbox", t)
     t = re.sub(r"\bt v\b", "tv", t)
     t = re.sub(r"\b(?:the|my|our|this) ", "", t)
+    if panel:
+        if re.search(r"\b(?:projector|screen|stow|xbox|ps5)\b|put it away", t):
+            return None
+        t = re.sub(r"\bnintendo switch\b", "nintendo", t)
+        # "Switch off the TV" is a verb. "The switch" alone may be a light.
+        if re.search(r"\b(?:playing|gaming)\b", t):
+            t = re.sub(r"(?<= )switch$", "nintendo", t)
+    elif "nintendo" in t:
+        return None
     done = r"(?:(?:i am|im|we are|were) )?(?:all )?(?:done|finished)"
     stow = r"(?:put projector away|put away projector|(?:raise|retract|stow|put up) (?:projector|screen)|put (?:projector|screen) up)"
-    unit = r"(?:apple tv|tv|television|projector|home theater|home cinema|theater|theatre|xbox|ps5|game system|console)"
+    unit = r"(?:apple tv|tv|television|projector|home theater|home cinema|theater|theatre|xbox|ps5|nintendo|game system|console)"
     off = rf"(?:(?:turn|switch|shut|power) (?:off {unit}|{unit} off)|(?:shut|power) down {unit})"
-    end = rf"(?:{done} (?:watching(?: (?:a )?(?:movie|show|film|tv|television|apple tv))?|(?:playing|gaming)(?: (?:on )?(?:video games|games|a game|game|game system|console|xbox|ps5))?|with (?:{unit}|game|movie|show|film))|stop watching(?: (?:tv|apple tv))?|end (?:viewing|gaming) session)"
+    end = rf"(?:{done} (?:watching(?: (?:a )?(?:movie|show|film|tv|television|apple tv))?|(?:playing|gaming)(?: (?:on )?(?:video games|games|a game|game|game system|console|xbox|ps5|nintendo))?|with (?:{unit}|game|movie|show|film))|stop watching(?: (?:tv|apple tv))?|end (?:viewing|gaming) session)"
     if not re.fullmatch(
         rf"(?:{end}(?: (?:so |and )?(?:please )?(?:{off}|{stow}))?|{off}|{stow})(?: and (?:{stow}|put it away))?",
         t,
     ):
         return None
-    named = [v for v in ("apple tv", "ps5", "xbox") if v in t]
+    named = [v for v in ("apple tv", "ps5", "xbox", "nintendo") if v in t]
     if len(named) > 1:
         return None
     if named:
-        return named[0].replace(" ", "_")
+        return "switch" if named[0] == "nintendo" else named[0].replace(" ", "_")
     if re.search(r"\b(?:playing|gaming|console|game)\b", t):
         return "game"
     return "current"
@@ -196,6 +237,17 @@ VIEWING = tool(
         {
             "action": choices("status", "end"),
             "source": choices("current", "apple_tv", "game", "ps5", "xbox"),
+        },
+        "action",
+    ),
+)
+PANEL = tool(
+    "viewing_session",
+    "Check or end local fixed TV viewing via its active service. No remote room, physical motion or player-only sleep.",
+    obj(
+        {
+            "action": choices("status", "end"),
+            "source": choices("current", "apple_tv", "game", "switch"),
         },
         "action",
     ),

@@ -21,8 +21,22 @@ class Profile:
     inputs: dict
 
 
-def load(folder, policy):
-    path = folder / "viewing.json"
+PANEL_SOURCES = ("apple_tv", "switch")
+PANEL_SIGNALS = ("service_off", "tv_off", "receiver_off")
+
+
+@dataclass(frozen=True)
+class Panel:
+    """The separate fixed display service has no projector or receiver HTTP route."""
+
+    room: str
+    speaker: str
+    satellite: str
+    device: str
+
+
+def _read(folder, name):
+    path = folder / name
     if (
         path.is_symlink()
         or not path.is_file()
@@ -30,19 +44,48 @@ def load(folder, policy):
         or path.stat().st_size > 2048
     ):
         raise ValueError("unsafe profile")
-    p = Profile(**json.loads(path.read_bytes()))
+    return json.loads(path.read_bytes())
+
+
+def _paired(policy, p):
+    return (
+        bool(policy.get("savant"))
+        and policy.get("native_assist") is True
+        and policy.get("playback") is True
+        and policy.get("follow_device_area") is True
+        and all(string(v) for v in (p.room, p.speaker, p.satellite, p.device))
+        and policy.get("apple_tvs", {}).get(p.room) == p.device
+    )
+
+
+def _distinct(a, b):
+    return (
+        all(getattr(a, k) != getattr(b, k) for k in ("speaker", "satellite", "device"))
+        and a.room.strip().casefold() != b.room.strip().casefold()
+    )
+
+
+def load_panel(folder, policy):
+    p = Panel(**_read(folder, "panel.json"))
+    other = policy.get("viewing")
+    if (
+        not _paired(policy, p)
+        or not p.satellite.startswith("assist_satellite.")
+        or (other is not None and not _distinct(p, other))
+        or getattr(policy.get("tv_audio"), "room", None) == p.room
+    ):
+        raise ValueError("invalid display profile")
+    return p
+
+
+def load(folder, policy):
+    p = Profile(**_read(folder, "viewing.json"))
     audio = policy.get("tv_audio")
     if (
         not isinstance(audio, tv_audio.Route)
-        or not policy.get("savant")
-        or policy.get("native_assist") is not True
-        or policy.get("playback") is not True
-        or policy.get("follow_device_area") is not True
-        or not all(
-            string(v) for v in (p.room, p.speaker, p.satellite, p.device, p.receiver)
-        )
+        or not _paired(policy, p)
+        or not string(p.receiver)
         or (p.room, p.device, p.receiver) != (audio.room, audio.device, audio.mac)
-        or policy.get("apple_tvs", {}).get(p.room) != p.device
         or not isinstance(p.inputs, dict)
         or not p.inputs
         or set(p.inputs) - set(SOURCES)
@@ -61,20 +104,32 @@ def load(folder, policy):
     return p
 
 
-def enabled(policy, origin):
-    p = policy.get("viewing")
+def version(policy, origin):
+    """One exact origin opts into either the projection or fixed-display protocol."""
+    p, fixed = policy.get("viewing"), policy.get("panel")
     route = policy.get("tv_audio")
-    return (
+    if isinstance(p, Profile) and isinstance(fixed, Panel) and not _distinct(p, fixed):
+        return None
+    if (
         isinstance(p, Profile)
+        and _paired(policy, p)
         and isinstance(route, tv_audio.Route)
-        and origin == (p.speaker, p.satellite, p.room)
         and (p.room, p.device, p.receiver) == (route.room, route.device, route.mac)
-        and policy.get("apple_tvs", {}).get(p.room) == p.device
-        and bool(policy.get("savant"))
-        and policy.get("follow_device_area") is True
-        and policy.get("native_assist") is True
-        and policy.get("playback") is True
-    )
+        and origin == (p.speaker, p.satellite, p.room)
+    ):
+        return 1
+    if (
+        isinstance(fixed, Panel)
+        and _paired(policy, fixed)
+        and getattr(route, "room", None) != fixed.room
+        and origin == (fixed.speaker, fixed.satellite, fixed.room)
+    ):
+        return 2
+    return None
+
+
+def enabled(policy, origin):
+    return version(policy, origin) is not None
 
 
 def verify_input(raw, inputs, source):
@@ -101,12 +156,14 @@ def verify_input(raw, inputs, source):
         raise Refusal("other_input")
 
 
-def signals(reply):
-    if not isinstance(reply, dict) or not all(
-        type(reply.get(k)) is bool for k in SIGNALS
-    ):
+def signals(reply, panel_room=None):
+    keys = PANEL_SIGNALS if panel_room else SIGNALS
+    if not isinstance(reply, dict) or not all(type(reply.get(k)) is bool for k in keys):
         raise Refusal("unavailable")
-    return {k: reply[k] for k in SIGNALS}
+    if panel_room and reply.get("area") != panel_room:
+        raise Refusal("changed")
+    # Keep controller identity and room labels local.
+    return {k: reply[k] for k in keys}
 
 
 def playback_state(house, player):
@@ -158,21 +215,27 @@ async def pause_if_playing(turn, player, remote, check):
 async def session(turn, args):
     house = turn.house
     policy = house.policy
-    if not enabled(policy, turn.origin) or turn.origin != (
+    protocol = version(policy, turn.origin)
+    if not protocol or turn.origin != (
         policy.get("device_id"),
         policy.get("satellite_id"),
         house.here,
     ):
         raise Refusal("blocked")
+    panel = protocol == 2
+    field = "panel" if panel else "viewing"
+    stem = "panel" if panel else "view"
+    sources = PANEL_SOURCES if panel else SOURCES
     action, requested = args.get("action"), args.get("source", "current")
     if (
         set(args) - {"action", "source"}
         or action not in ("status", "end")
-        or requested not in ("current", "game", *SOURCES)
+        or requested not in ("current", "game", *sources)
         or (action == "end" and "source" not in args)
     ):
         raise Refusal("invalid")
-    profile, route = policy["viewing"], policy["tv_audio"]
+    profile = policy[field]
+    route = None if panel else policy["tv_audio"]
     request = {"action": "status", "room": "here"}
     binding = television.resolve(house, request)
     room, player, remote = binding
@@ -183,9 +246,9 @@ async def session(turn, args):
         turn.check()
         house.verify()
         if (
-            not enabled(policy, turn.origin)
-            or policy.get("viewing") != profile
-            or policy.get("tv_audio") != route
+            version(policy, turn.origin) != protocol
+            or policy.get(field) != profile
+            or (not panel and policy.get("tv_audio") != route)
             or house.here != room
             or turn.origin
             != (policy.get("device_id"), policy.get("satellite_id"), room)
@@ -194,6 +257,9 @@ async def session(turn, args):
             raise Refusal("changed")
 
     async def receiver(source):
+        if panel:
+            # The fixed controller checks its own AVR and HDMI route under lock.
+            return
         tv_audio.verify_identity(route, await tv_audio.http(route, tv_audio.DEVICE))
         raw = await tv_audio.http(route, tv_audio.STATUS, tv_audio.REQUEST)
         verify_input(raw, profile.inputs, source)
@@ -201,13 +267,16 @@ async def session(turn, args):
 
     info = {}
     attempted = False
-    with house.reserve((player, remote, "receiver:" + route.mac, "viewing:" + room)):
+    targets = (player, remote, "viewing:" + room)
+    if not panel:
+        targets += ("receiver:" + route.mac,)
+    with house.reserve(targets):
         try:
             check()
             async with asyncio.timeout(5.65):
-                snap = await savant.exchange(house, "view-status", check)
+                snap = await savant.exchange(house, stem + "-status", check)
                 check()
-                observed = signals(snap)
+                observed = signals(snap, room if panel else None)
                 status = snap.get("status")
                 if status == "off" and all(observed.values()):
                     return dict(status="ok", already=True, **observed)
@@ -217,15 +286,17 @@ async def session(turn, args):
                     return dict(status=status, **observed)
                 source = snap.get("source")
                 if (
-                    source not in SOURCES
-                    or source not in profile.inputs
+                    source not in sources
+                    or (not panel and source not in profile.inputs)
                     or any(observed.values())
                 ):
                     raise Refusal("changed")
                 if (
                     requested != "current"
                     and requested != source
-                    and not (requested == "game" and source in ("xbox", "ps5"))
+                    and not (
+                        requested == "game" and source in ("xbox", "ps5", "switch")
+                    )
                 ):
                     raise Refusal("other_input")
                 await receiver(source)
@@ -239,12 +310,12 @@ async def session(turn, args):
                     check()
                     await receiver(source)
                 # The forced command rechecks the live route inside its own lock.
-                # Only a static label from SOURCES crosses that boundary.
+                # Only a fixed command and an approved source cross that boundary.
                 check()
                 attempted = True
-                reply = await savant.exchange(house, "view-end " + source, check)
+                reply = await savant.exchange(house, stem + "-end " + source, check)
                 check()
-                after = signals(reply)
+                after = signals(reply, room if panel else None)
                 outcome = reply.get("status")
                 if outcome in ("changed", "other_input", "busy", "unavailable"):
                     return dict(status=outcome, dispatched=False, **after, **info)

@@ -162,8 +162,8 @@ class PairedInput(stt.SpeechToTextEntity):
                     ctx["combined_control_version"] = 1
                     if getattr(self.policy.get("tv_audio"), "room", None) == room:
                         ctx["tv_volume_version"] = 1
-                    if viewing.enabled(self.policy, origin):
-                        ctx["viewing_version"] = 1
+                    if version := viewing.version(self.policy, origin):
+                        ctx["viewing_version"] = version
                 ctx["temperature_area"] = voice_area.temperature_label(
                     room, self.policy
                 )

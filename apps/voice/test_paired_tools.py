@@ -544,6 +544,76 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
+        brief = peer.sent[-1]["response"]
+        self.assertIn('Speak exactly "Switching off."', brief["instructions"])
+        self.assertEqual(brief["tools"], [])
+
+        # A second satellite opts in to fixed displays only. A successful
+        # outcome gets a single acknowledgment. A read on the reused socket
+        # gets its own instructions, even if the room was already off.
+        other = {"device_id": "a" * 32, "satellite_id": "assist_satellite.other"}
+        for idx, action in enumerate(("end", "status")):
+            ref, fx, worker = await self.overlap_input(
+                cfg, tls, other, "Study", viewing=2, combined=True
+            )
+            fx.return_value = {
+                "status": "sent" if not idx else "ok",
+                "service_off": True,
+                "tv_off": True,
+                "receiver_off": True,
+                "source": "apple_tv",
+                "playback": "idle",
+                "already": bool(idx),
+            }
+            token = await test_live.LiveTests.pair(self, ref, other)
+            wall = self.peers[-1]
+            self.assertIsNot(wall, peer)
+            await asyncio.wait_for(wall.answer.wait(), 1)
+            prompt = wall.sent[-1]["response"]
+            self.assertIn("fixed TV", prompt["instructions"])
+            self.assertNotIn("projector", prompt["instructions"])
+            menu = next(x for x in prompt["tools"] if x["name"] == "viewing_session")
+            sources = menu["parameters"]["properties"]["source"]["enum"]
+            self.assertIn("switch", sources)
+            self.assertNotIn("ps5", sources)
+            wall.queue.put_nowait(
+                {"type": "input_audio_buffer.committed", "item_id": action}
+            )
+            wall.queue.put_nowait(
+                {
+                    "type": "conversation.item.input_audio_transcription.completed",
+                    "item_id": action,
+                    "transcript": "Turn off the Apple TV."
+                    if not idx
+                    else "Is the TV still on?",
+                }
+            )
+            wall.done(
+                [
+                    call(
+                        "viewing_session",
+                        action,
+                        {"action": action, "source": "apple_tv"},
+                    )
+                ]
+            )
+            wall.delta()
+            wall.done()
+            self.assertEqual(await self.read(token), test_live.PCM)
+            await asyncio.wait_for(worker, 2)
+            fx.assert_awaited_once_with(
+                "viewing_session", {"action": action, "source": "apple_tv"}
+            )
+            brief = wall.sent[-1]["response"]
+            if not idx:
+                self.assertIn('Speak exactly "Done."', brief["instructions"])
+                self.assertEqual(brief["tools"], [])
+                wall.answer.clear()
+            else:
+                self.assertNotIn('Speak exactly "Done."', brief["instructions"])
+                self.assertIn("fixed TV", brief["instructions"])
+        self.assertEqual(len(self.peers), 2)
+
     async def test_combined_control_one_envelope_after_three_reads(self):
         cfg, tls = self.enable()
         self.bridge.cfg.update(
