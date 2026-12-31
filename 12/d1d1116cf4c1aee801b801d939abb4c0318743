@@ -1,0 +1,23 @@
+apps/sensing/behavior/transitions.py
+  s_b8455609f46d52::t_f8e2713e25b879 203-205,214
+apps/sensing/test_transitions.py
+  s_b8455609f46d52::t_70a0639ee74fc7 340-356
+docs/behavior.md
+  s_b8455609f46d52::t_234561160f1693 107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "12d1d1116cf4c1aee801b801d939abb4c0318743",
+  "prompts": {},
+  "sessions": {
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
