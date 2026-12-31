@@ -20,6 +20,8 @@ The [camera bench](docs/camera-bench.md) runs one supervised video decoder per v
 
 The [behavioral replay](docs/behavior.md) consumes short decoded bursts in memory. The original demo derives semantic cues from a mechanical simulation. Independent rules fuse two aligned views and build a static, synthetic-only review file. No shared service, v1 schema, voice client, camera bench, home automation or network input participates.
 
+The [fixed-view rehearsal](docs/behavior.md#nap-and-wake-rehearsal-for-a-fixed-view) separates causal estimates from delivery policy. Synthetic observations can emit a single transition, which the caller can route through an in-memory callback. The first confirmed observation after a reset stays silent. No channel is enabled by default.
+
 The [calibration experiment](docs/calibration.md) fits per-view classifiers in memory and feeds observations into that same private temporal engine. It takes reviewed examples separately from unlabeled queries. Its textile trial has no deployment path.
 
 The separate [zone display](apps/sensing/README.md#zone-evidence-pilot) checks source timestamps, camera health and event completeness. Its private example payload has no path into the diary, authorization or device control. The [doorway scorer](docs/commissioning.md) consumes synthetic transitions independently.
