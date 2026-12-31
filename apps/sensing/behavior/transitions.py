@@ -200,6 +200,9 @@ class TransitionDetector:
             return Estimate(support, "supported", None, evidence, event, self._since)
         reason = "confirming_empty" if support == "empty" else "confirming"
         if long_enough:
+            # Withdraw the baseline itself, not just its displayed state. A
+            # later dense run may confirm a new baseline silently.
+            self._stable = self._since = None
             reason = "sparse"
         elif jumped:
             reason = "discontinuity"
@@ -208,7 +211,7 @@ class TransitionDetector:
         # An occupied view is no longer empty, but an earlier nap or awake state
         # stands until the opposite is confirmed or has been contradicted for as
         # long as confirmation takes without enough samples.
-        held = None if long_enough or self._stable == "empty" else self._stable
+        held = None if self._stable == "empty" else self._stable
         return Estimate(
             held or "unknown",
             reason,

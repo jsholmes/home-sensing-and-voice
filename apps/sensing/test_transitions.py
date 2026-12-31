@@ -337,6 +337,23 @@ class TransitionTest(unittest.TestCase):
         )
         self.assertEqual(self.feed.events, [])
 
+    def test_sparse_contradiction_cannot_resurrect_a_withdrawn_baseline(self):
+        for baseline, other in [(ASLEEP, AWAKE), (AWAKE, ASLEEP), (EMPTY, ASLEEP)]:
+            with self.subTest(baseline=baseline):
+                feed = Feed()
+                feed.run(baseline, 121)
+                self.assertEqual(feed.run(other, 100, step=2).reason, "sparse")
+                restored = feed.run(baseline, 1)
+                self.assertEqual((restored.state, restored.since), ("unknown", None))
+                feed.run(other, 121)
+                self.assertEqual(feed.events, [])
+
+    def test_sparse_recovery_with_the_same_candidate_stays_silent(self):
+        self.napping()
+        self.feed.run(AWAKE, 21, step=2.0)
+        self.assertEqual(self.feed.run(AWAKE, 100).state, "possible_awake")
+        self.assertEqual(self.feed.events, [])
+
     def test_one_missed_sample_is_tolerated(self):
         self.feed.run(ASLEEP, 60)
         self.feed.seq += 1
