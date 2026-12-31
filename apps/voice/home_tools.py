@@ -1,6 +1,7 @@
 """Compact on-demand tools. No states, household labels or HA schemas at startup."""
 
 import math
+import re
 
 NAMED_TV = (
     "TV and video actions require an explicitly named room. Ask which room if missing."
@@ -43,7 +44,7 @@ Use television for TV wake, transport and app control, never music.
 Use wake for an explicit request to turn on or wake the TV or Apple TV. It targets the Apple TV only.
 Report sent as a wake request, never confirmation that the display, projector or receiver turned on.
 Do not infer TV commands from dialogue or background media.
-Use open_app only to open an installed app by name. No purchases, PIN entry, power off or raw keys.
+Use open_app only to open an installed app by name. No purchases, PIN entry, raw keys or player-only sleep.
 Skip is one standard step. Report sent as sent, not verified. Never retry a write.
 Use music for Sonos playback or what's playing on speakers. “Play music” means play without a query.
 On grouped, no command was sent. Say why and report playback.state if available.
@@ -62,14 +63,89 @@ on the local TV. Do any necessary reads in a preceding round.
 Never bundle conditions, sequences,
 whole-house changes, sensitive actions or extra calls. If asked to play the current
 show and that TV is paused, resume it. Resume cannot restart from the beginning.
-A TV power-off or a dedicated Stop is unavailable. Never silently substitute
-pause for either. If that is what the user wants, say what you can do and ask
-whether to pause instead. Do not invent a capability or omit an unfulfilled part.
+TV power-off requires the separate viewing_session tool. If absent, say it is
+unavailable for that room. Never substitute pause for power-off or a dedicated
+Stop. Do not invent a capability or omit an unfulfilled part.
 Report each outcome accurately. verified_playback is the checked result. Say
 the show is paused or playing, or already was if already=true. It proves nothing
 about display power. not_executed means no action was taken for that part. one_command_at_a_time means the combination was refused before dispatch.
 Do not retry either part. A partial result is not full success.
 """
+
+
+VIEWING_RULES = """
+In this one commissioned room use viewing_session end ALONE for a direct request
+to turn off the Apple TV, TV or projector, finish watching, put the projector away,
+or finish playing a console game. "I'm done watching" and "I'm done gaming"
+are requests to finish that session. Set source to apple_tv, ps5, xbox or game
+if specified, otherwise current. Use status to check the viewing setup.
+The controller ends the active AV service, handling projector cooldown, its lift
+and the screen. Apple TV playback is paused first if playing. Never send a
+separate pause, console power command, shade, scene, light or motor operation.
+Pause alone stays on television. Bare stop, ambiguous "done", a request for
+player-only sleep or a hypothetical needs clarification before any change.
+No shutdown in another room. Never retry or substitute another tool. For
+need_explicit_request ask for a direct request like "turn off the projector".
+For sent say the shutdown was requested, and allow time for cooldown. Only say
+playback paused if playback=paused. If playback is unavailable or unconfirmed,
+say so even when the shutdown was sent. Never promise a device went to sleep. If unconfirmed say which part is uncertain.
+Projector power and stow_signals are controller feedback, never proof the lift
+or screen physically reached the top. Never claim the console powered off.
+"""
+
+
+def viewing_request(text, area):
+    """A final transcript may restrict a proposed shutdown. It never initiates one."""
+    if not isinstance(text, str) or not area or len(text) > 240:
+        return None
+
+    def words(value):
+        return " ".join(
+            re.sub(
+                r"[^a-z0-9 ]", " ", value.casefold().replace("’", "").replace("'", "")
+            ).split()
+        )
+
+    t = words(text)
+    room = re.escape(words(area))
+    t = re.sub(
+        r"^(?:(?:okay|ok|hey jarvis|jarvis|please|can you|could you|would you|"
+        r"will you|go ahead and|just|i want you to) )+",
+        "",
+        t,
+    )
+    t = re.sub(
+        r"(?: (?:now|please|thanks|thank you|for me|for the night|tonight))+$", "", t
+    )
+    t = re.sub(
+        rf"^(?:in (?:the )?{room} )|(?: (?:in (?:the )?{room}|here|in here))$", "", t
+    )
+    t = re.sub(rf"\b{room} (?=apple |tv\b|projector\b|television\b)", "", t)
+    t = re.sub(r"\b(?:apple ?t ?v|apple television)\b", "apple tv", t)
+    t = re.sub(
+        r"\b(?:play ?station(?: 5| five)?|ps ?(?:5|five)|p s (?:5|five))\b", "ps5", t
+    )
+    t = re.sub(r"\bx ?box(?: (?:one|series [xs]))?\b", "xbox", t)
+    t = re.sub(r"\bt v\b", "tv", t)
+    t = re.sub(r"\b(?:the|my|our|this) ", "", t)
+    done = r"(?:(?:i am|im|we are|were) )?(?:all )?(?:done|finished)"
+    stow = r"(?:put projector away|put away projector|(?:raise|retract|stow|put up) (?:projector|screen)|put (?:projector|screen) up)"
+    unit = r"(?:apple tv|tv|television|projector|home theater|home cinema|theater|theatre|xbox|ps5|game system|console)"
+    off = rf"(?:(?:turn|switch|shut|power) (?:off {unit}|{unit} off)|(?:shut|power) down {unit})"
+    end = rf"(?:{done} (?:watching(?: (?:a )?(?:movie|show|film|tv|television|apple tv))?|(?:playing|gaming)(?: (?:on )?(?:video games|games|a game|game|game system|console|xbox|ps5))?|with (?:{unit}|game|movie|show|film))|stop watching(?: (?:tv|apple tv))?|end (?:viewing|gaming) session)"
+    if not re.fullmatch(
+        rf"(?:{end}(?: (?:so |and )?(?:please )?(?:{off}|{stow}))?|{off}|{stow})(?: and (?:{stow}|put it away))?",
+        t,
+    ):
+        return None
+    named = [v for v in ("apple tv", "ps5", "xbox") if v in t]
+    if len(named) > 1:
+        return None
+    if named:
+        return named[0].replace(" ", "_")
+    if re.search(r"\b(?:playing|gaming|console|game)\b", t):
+        return "game"
+    return "current"
 
 
 TV_VOLUME_RULES = """
@@ -113,6 +189,17 @@ ROOM = {
     "description": "Room name, 'here' for paired room, 'all' for the entire house.",
 }
 NAME = {"type": "string"}
+VIEWING = tool(
+    "viewing_session",
+    "Check or finish viewing in this room. End turns off the active Savant AV service with its projector lift and screen. No remote rooms or player-only sleep.",
+    obj(
+        {
+            "action": choices("status", "end"),
+            "source": choices("current", "apple_tv", "game", "ps5", "xbox"),
+        },
+        "action",
+    ),
+)
 TV_VOLUME = tool(
     "tv_volume",
     "Current room TV audio on the receiver. Use status, down/up by points, lower_to/raise_to a slider level, set an explicit level, or movie for the configured movie volume. No Sonos or voice volume.",
@@ -327,7 +414,8 @@ def writes(name, args):
     if not isinstance(args, dict):
         return False
     return (
-        (name == "video" and args.get("action") != "find")
+        (name == "viewing_session" and args.get("action") != "status")
+        or (name == "video" and args.get("action") != "find")
         or (name == "music" and args.get("action") not in ("stations", "status"))
         or (name in ("television", "tv_volume") and args.get("action") != "status")
         or (name == "timer" and args.get("action") != "status")

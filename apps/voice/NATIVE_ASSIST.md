@@ -97,6 +97,37 @@ source, ignoring punctuation and treating + as plus. A sent command might still
 be pending. This basic mode excludes title links, power, raw remote keys and purchases.
 Test with synthetic services via `python -m unittest test_television`.
 
+### End a viewing session
+
+“Turn off the Apple TV” and “I'm done playing” can end an active projection
+session in the speaking room. A pause keeps the picture up. A bare “stop”,
+a missing transcript or an ambiguous source needs clarification. A verified
+current-turn transcript and a standalone request are required. No shortcut
+may replay this action.
+
+Enable this only after independently verifying the installed controller's
+service-off command, projection shutdown and native lift and screen interlocks.
+The existing restricted controller connection must support `view-status`
+and `view-end` for explicitly commissioned sources. It must verify the
+local project and live route, reject repeated commands and own all motion.
+Keep the local profile and all controller details outside version control.
+
+Place `viewing.json` (0600) beside the private receiver profile. Set `room`,
+`speaker` (voice device ID), `satellite` (satellite entity ID), `device`
+(paired Apple TV ID) and `receiver` (receiver identity). Map each approved
+source in `inputs` to a three-string array of input code, physical input
+name and displayed name. Validate only the connected sources. Remove this
+profile and reload the adapter to disable the capability.
+
+Start with `python -m unittest test_viewing` and a read-only status check
+on the assigned satellite. The adapter cross-checks the receiver, attempts
+a discrete pause for active Apple TV playback, then rechecks before ending
+the service. Games skip the pause. A sent request, a paused player and
+confirmed power feedback are separate results. Controller signals cannot
+prove physical travel or console sleep. Have the owner observe the first
+shutdown with a clear path and allow for projector cooling. On uncertainty
+check status and the original controller before trying again.
+
 ### Video search and title playback
 
 Use matching versions of the bridge, including `video_catalog.py`, and the entire

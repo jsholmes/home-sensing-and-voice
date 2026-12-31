@@ -618,6 +618,8 @@ async def generate(
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
         if getattr(tools, "combined", False) is True:
             request["instructions"] += home_tools.COMBINED_RULES
+        if getattr(tools, "viewing", False) is True:
+            request["instructions"] += home_tools.VIEWING_RULES
         if getattr(tools, "tv_volume", False) is True:
             request["instructions"] += home_tools.TV_VOLUME_RULES
         if getattr(tools, "video", None) is not None:

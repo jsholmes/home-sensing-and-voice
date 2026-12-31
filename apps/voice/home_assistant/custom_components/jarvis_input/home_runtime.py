@@ -26,7 +26,7 @@ from .home_model import (
     summarize_history,
 )
 from .television import prepare_transport, television, tv_binding
-from . import savant, tv_audio
+from . import savant, tv_audio, viewing
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY = {
@@ -104,7 +104,7 @@ async def recent(hass, points, args, here, aliases):
 
 
 def is_write(name, args):
-    if name == "tv_volume":
+    if name in ("tv_volume", "viewing_session"):
         return args.get("action") != "status"
     if name == "combined_control":
         return True
@@ -461,6 +461,8 @@ class HouseholdTurn:
 
                     args = {**args, "room": canonical(args["room"], house.aliases)}
                 return await self.legacy.call(name, args)
+            if name == "viewing_session":
+                return await viewing.session(self, args)
             if name == "tv_volume":
                 return await tv_audio.volume(self, args)
             if name == "combined_control":

@@ -37,6 +37,10 @@ locations, credentials or private details. Use brief, abstract language suitable
 Decide independently, even when the speaker never complained and the reply sounded confident.
 Infer a useful specific capability from an actual unmet request. Do not invent wishes.
 
+For viewing_session, distinguish pause from ending an active viewing service.
+A sent request may start a delayed shutdown. A projector reporting off and stow
+signals cannot prove the physical positions of a screen or lift. Do not assume
+ending a game display turns off the console. A different source must be refused.
 Judge the current turn. Use the previous pair only for continuity or to interpret a correction.
 Only one previous pair is visible. earlier_weather_lookup means a successful weather read
 occurred earlier in this same conversation. It does not prove a source or a location.
@@ -158,6 +162,24 @@ def evidence(d):
                         and type(s.get("confirmed")) is int
                         and 0 <= s["confirmed"] <= s["targets"] <= total
                     ]
+        if (
+            item["name"] == "viewing_session"
+            and isinstance(result, dict)
+            and isinstance(c.get("arguments"), dict)
+        ):
+            if c["arguments"].get("action") in ("status", "end"):
+                item["action"] = c["arguments"]["action"]
+            for key in ("service_off", "projector_off", "stow_signals", "already"):
+                if type(result.get(key)) is bool:
+                    item[key] = result[key]
+            if result.get("playback") in (
+                "paused",
+                "idle",
+                "off",
+                "unconfirmed",
+                "unavailable",
+            ):
+                item["playback"] = result["playback"]
         if (
             item["name"] == "tv_volume"
             and isinstance(result, dict)

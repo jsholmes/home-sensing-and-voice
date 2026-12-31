@@ -403,6 +403,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         plans=False,
         combined=False,
         tv_audio=None,
+        viewing=None,
         related=None,
     ):
         ch = Channel()
@@ -414,6 +415,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             room_plan_version=1 if plans else None,
             combined_control_version=1 if combined else None,
             tv_volume_version=tv_audio,
+            viewing_version=viewing,
             related_rooms=related,
             depth=depth,
             native_assist=True,
@@ -436,7 +438,12 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         return receipt.text, fake, worker
 
     async def test_volume_uses_one_scoped_request_without_sonos(self):
+        from diagnostics import Dialog
+
         cfg, tls = self.enable()
+        self.bridge.cfg["recover_context"] = True
+        self.bridge.dialog = Dialog(90, None, True)
+        self.bridge.provider.transcribe = True
         self.bridge.cfg.update(
             follow_device_area=True, assigned_voice_pe=True, native_assist=True
         )
@@ -465,6 +472,16 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("West Hallway", req["instructions"])
         self.assertIn("before asking", req["instructions"])
         self.assertNotIn("Guest West Bathroom", req["instructions"])
+        peer.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "volume"}
+        )
+        peer.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "volume",
+                "transcript": "Turn it down three.",
+            }
+        )
         peer.done([call("tv_volume", "v", {"action": "down", "value": 3})])
         peer.delta()
         peer.done()
@@ -477,6 +494,54 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             v["item"] for v in peer.sent if v["type"] == "conversation.item.create"
         ]
         self.assertEqual(json.loads(outputs[0]["output"])["level"], 35)
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
+
+        # On the same authenticated audio path, opt in separately for shutdown.
+        # The final caption can arrive after the model asks for a tool.
+        self.assertNotIn("viewing_session", [tool["name"] for tool in req["tools"]])
+        peer.answer.clear()
+        ref, fx, worker = await self.overlap_input(
+            cfg,
+            tls,
+            test_live.CTX,
+            "West Bedroom",
+            tv_audio=1,
+            viewing=1,
+            combined=True,
+        )
+        fx.return_value = {
+            "status": "sent",
+            "source": "apple_tv",
+            "playback": "paused",
+            "stow_signals": False,
+            "service_off": True,
+            "projector_off": False,
+        }
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        req = peer.sent[-1]["response"]
+        self.assertIn("viewing_session", [tool["name"] for tool in req["tools"]])
+        self.assertIn("finish watching", req["instructions"])
+        peer.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "view"}
+        )
+        peer.done([call("viewing_session", "finish", {"action": "end"})])
+        await asyncio.sleep(0.04)
+        fx.assert_not_awaited()
+        peer.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "view",
+                "transcript": "Turn the Apple TV off, please.",
+            }
+        )
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        fx.assert_awaited_once_with(
+            "viewing_session", {"action": "end", "source": "apple_tv"}
+        )
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
     async def test_combined_control_one_envelope_after_three_reads(self):
