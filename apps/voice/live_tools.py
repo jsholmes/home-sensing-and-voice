@@ -18,6 +18,26 @@ ROOM = {
     "type": "string",
     "description": "Room as spoken. Use here for the current room, all for a whole-home status request.",
 }
+PROCEDURES = {
+    "type": "function",
+    "name": "recall_room_skills",
+    "description": (
+        "Look up confirmed methods from this room for 'what worked last time', unfamiliar "
+        "phrasing or a repeated difficulty. Past results only. Never evidence of present "
+        "state, authorization or a new request. Do not call for ordinary clear commands."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "kind": {
+                "type": "string",
+                "enum": ["light", "shade", "fan", "speaker", "climate", "tv", "any"],
+            }
+        },
+        "required": ["kind"],
+        "additionalProperties": False,
+    },
+}
 LIGHTS = {
     "type": "function",
     "name": "light_status",
@@ -117,6 +137,112 @@ def server_context(folder):
     return ctx
 
 
+def directed_volume(action, trace):
+    """A final caption may narrow a proposed write, never create or broaden it."""
+    user = trace.data.get("user", {}) if trace else {}
+    if (
+        action == "status"
+        or user.get("state") != "complete"
+        or user.get("source") != "realtime"
+    ):
+        return action
+    text = str(user.get("text") or "").casefold()
+    lower = bool(re.search(r"\b(?:lower|down|decrease|reduce|quieter|softer)\b", text))
+    higher = bool(re.search(r"\b(?:raise|up|increase|louder)\b", text))
+    if not (lower or higher):
+        return action
+    if (
+        lower
+        and higher
+        or lower
+        and action in ("up", "raise_to")
+        or higher
+        and action in ("down", "lower_to")
+        or action == "movie"
+    ):
+        return None
+    if action in ("set", "lower_to", "raise_to"):
+        if re.search(r"\b(?:by|notches|points)\b", text):
+            return None
+        if action == "set":
+            return "lower_to" if lower else "raise_to"
+    return action
+
+
+def public_result(result):
+    return {
+        k: v for k, v in result.items() if k not in ("_binding", "_area", "_source")
+    }
+
+
+def playback_receipt(data, action):
+    """Only a version-one transport readback can confirm pause or resume."""
+    if data["status"] != "ok":
+        return {"status": data["status"]}
+    # Transport.run rechecks the device, session and exact requested state
+    # before returning ok. Earlier status reads never reach this function.
+    state = {"pause": "paused", "resume": "playing"}.get(action)
+    if (
+        not state
+        or not isinstance(data.get("_area"), str)
+        or not data["_area"]
+        or not isinstance(data.get("_binding"), str)
+        or not re.fullmatch("[0-9a-f]{64}", data["_binding"])
+        or data.get("state", state) != state
+        or data.get("verified_playback", state) != state
+    ):
+        return {"status": "unconfirmed"}
+    receipt = {
+        "status": "ok",
+        "verified_playback": state,
+        "_binding": data["_binding"],
+        "_area": data["_area"],
+    }
+    if data.get("already") is True:
+        receipt["already"] = True
+    return receipt
+
+
+def split_combined(result, action=None):
+    """A missing receipt cannot mean success. Return only the two requested effects."""
+    out = {}
+    state = result.get("status")
+    for part in ("home_control", "television"):
+        if state in ("ok", "partial"):
+            data = result.get(part)
+            if not isinstance(data, dict) or not isinstance(data.get("status"), str):
+                data = {"status": "unconfirmed"}
+            elif part == "television":
+                data = playback_receipt(data, action)
+            elif data["status"] == "ok":
+                total = data.get("targets")
+                if (
+                    type(total) is not int
+                    or not 0 < total < 24
+                    or type(data.get("confirmed")) is not int
+                    or total != data["confirmed"]
+                ):
+                    data = {"status": "unconfirmed"}
+        elif state == "not_executed":
+            data = {"status": "not_executed", "dispatched": False}
+            if result.get("part") == part and isinstance(result.get("reason"), str):
+                data["reason"] = result["reason"]
+        elif state in (
+            "blocked",
+            "invalid",
+            "unavailable",
+            "changed",
+            "busy",
+            "expired",
+            "overlap",
+        ):
+            data = {"status": state, "dispatched": False}
+        else:
+            data = {"status": "unconfirmed"}
+        out[part] = data
+    return out
+
+
 class Tools:
     def __init__(
         self,
@@ -152,7 +278,7 @@ class Tools:
                 spec["description"] = (
                     "Find or recommend movies or shows, search a streaming catalog or play an exact title. Never pass URLs or personal information."
                     if spec["name"] == "video"
-                    else "Paired Apple TV status, playback, one skip or open an installed app."
+                    else "Paired Apple TV wake (turn on), status, playback, one skip or open an installed app."
                 )
                 params = spec["parameters"]
                 params["properties"]["room"]["description"] = (
@@ -165,6 +291,13 @@ class Tools:
         self.searched = False
         self.domain = None
         self.broken = False
+        self.learning = None
+        self.completed_locally = False
+        self.combined = False
+        self.tv_volume = False
+        self.related_rooms = ()
+        self.recalled = False
+        self.head_start = 0.0
 
     async def arm(self) -> bool:
         """Ask once, with no model-controlled data, just before audio playback."""
@@ -196,6 +329,171 @@ class Tools:
         self.broken = True
         return False
 
+    def enable_tv_volume(self):
+        if not self.tv_volume and self.native and self.area and self.playback:
+            self.tv_volume = True
+            self.specs.append(home_tools.TV_VOLUME)
+            for spec in self.specs:
+                if spec["name"] in ("home_status", "home_control"):
+                    spec["description"] += (
+                        " Speaker refers only to Sonos. For TV sound use tv_volume."
+                    )
+
+    def allow_recall(self):
+        if self.native and self.learning and self.area:
+            self.specs.append(PROCEDURES)
+
+    async def recall(self, kind):
+        if self.recalled or self.used or not self.learning or not self.area:
+            return {"status": "blocked"}
+        self.recalled = True
+        try:
+            active = await asyncio.to_thread(self.learning.available, self.area)
+        except Exception:
+            return {"status": "unavailable"}
+        methods = []
+        for item in active:
+            p = item.plan
+            if "tv_audio" in p.kinds and not self.tv_volume:
+                continue
+            if (
+                kind != "any"
+                and kind not in p.kinds
+                and not (kind == "tv" and "tv_audio" in p.kinds)
+            ):
+                continue
+            if p.transport:
+                if not self.combined or not self.playback:
+                    continue
+                methods.append(
+                    {
+                        "together": [
+                            {"tool": name, "arguments": args}
+                            for name, args in (x.operation() for x in p.parts())
+                        ],
+                        "verified_count": item.count,
+                    }
+                )
+            else:
+                if p.kind == "tv" and not self.playback:
+                    continue
+                name, args = p.operation()
+                methods.append(
+                    {"tool": name, "arguments": args, "verified_count": item.count}
+                )
+            if len(methods) == 8:
+                break
+        return {
+            "status": "ok",
+            "past_methods": methods,
+            "scope": "Past evidence only. Check current state. Require a fresh explicit request for any action.",
+        }
+
+    async def apply_skill(self, skill):
+        """The internal expected binding cannot be supplied through the model schema."""
+        name, args = skill.plan.operation()
+        if name == "combined_control":
+            if not self.learning or self.area != skill.plan.origin or self.sequence:
+                return {"status": "blocked"}
+            results = await self.invoke_combined(args, expected=skill.stamp)
+            statuses = {n: r.get("status") for n, r in results.items()}
+            ok = sum(value == "ok" for value in statuses.values())
+            status = (
+                "ok"
+                if ok == 2
+                else "partial"
+                if ok
+                else "changed"
+                if "changed" in statuses.values()
+                else "unconfirmed"
+            )
+            return {
+                "status": status,
+                "parts": {
+                    n: "verified"
+                    if value == "ok"
+                    else "not executed"
+                    if value
+                    in ("not_executed", "changed", "blocked", "busy", "invalid")
+                    else "unconfirmed"
+                    for n, value in statuses.items()
+                },
+            }
+        schema = next((s["parameters"] for s in self.specs if s["name"] == name), None)
+        if (
+            not self.native
+            or not self.learning
+            or (name == "television" and not self.playback)
+            or (name == "tv_volume" and (not self.tv_volume or not self.playback))
+            or self.area != skill.plan.origin
+            or self.broken
+            or self.used
+            or self.sequence
+            or not schema
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+            or not home_tools.validate(schema, args)
+        ):
+            return {"status": "blocked"}
+        self.used = True
+        return await self._exchange(name, {**args, "_expect": skill.stamp}, name)
+
+    async def invoke_combined(self, pair, *, expected=None):
+        # This envelope is private to the paired link, never a model tool.
+        def refused(status):
+            return {k: {"status": status} for k in ("home_control", "television")}
+
+        if (
+            not self.combined
+            or not self.native
+            or not self.playback
+            or not self.area
+            or self.used
+            or self.broken
+            or self.sequence >= 5
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return refused("blocked")
+        # A rejected pair cannot turn into a second, narrower write in a later round.
+        self.used = True
+        if not isinstance(pair, dict) or set(pair) != {"home_control", "television"}:
+            return refused("invalid")
+        schemas = {s["name"]: s["parameters"] for s in self.specs}
+        if any(
+            n not in schemas or not home_tools.validate(schemas[n], a)
+            for n, a in pair.items()
+        ):
+            return refused("invalid")
+        control, tv = pair["home_control"], dict(pair["television"])
+        tv.setdefault("room", "here")
+        if (
+            set(tv) != {"room", "action"}
+            or tv["action"] not in ("pause", "resume")
+            or control.get("preview", False)
+            or any(
+                s.keys() - {"room", "kind", "name", "action", "value"}
+                or not (
+                    s["kind"] == "light"
+                    and s["action"] in ("on", "off", "set")
+                    or s["kind"] == "shade"
+                    and s["action"] in ("open", "close", "set")
+                )
+                for s in control["steps"]
+            )
+        ):
+            return refused("one_command_at_a_time")
+        args = {"home_control": {"steps": control["steps"]}, "television": tv}
+        if expected is not None:
+            if not isinstance(expected, str) or not re.fullmatch(
+                r"[a-f0-9]{64}", expected
+            ):
+                return refused("invalid")
+            args["_expect"] = expected
+        if len(json.dumps(args)) > 2048:
+            return refused("invalid")
+        return await self._exchange("combined_control", args, "combined_control")
+
     async def invoke(self, name, args):
         if self.broken or self.sequence >= 5 or not isinstance(args, dict):
             return {"status": "unavailable"}
@@ -223,6 +521,24 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "tv_volume":
+            if (
+                not self.tv_volume
+                or not self.native
+                or not self.area
+                or not self.playback
+                or not self.turn.paired.is_set()
+                or self.turn.finished.is_set()
+            ):
+                return {"status": "blocked"}
+            args.setdefault("room", "here")
+            action = directed_volume(args["action"], self.turn.trace)
+            if action is None:
+                self.used = True
+                return {"status": "direction_conflict", "dispatched": False}
+            args["action"] = action
+        if name == "recall_room_skills":
+            return await self.recall(args["kind"])
         if self.area is not None and (
             name == "television" or (name == "video" and args["action"] != "find")
         ):
@@ -237,7 +553,13 @@ class Tools:
                 return {"status": "blocked"}
             self.used = True
         if name == "video":
-            if self.video_lookups or self.sequence > 3:
+            # A discovery can precede one explicit play. The write guard
+            # above still covers all devices and services on this turn.
+            if (
+                self.video_lookups >= 2
+                or self.sequence > 3
+                or (self.video_lookups and args["action"] != "play_title")
+            ):
                 return {"status": "blocked"}
             self.video_lookups += 1
             return await self.video.perform(args, self._exchange, self.turn.trace)
@@ -307,10 +629,20 @@ class Tools:
         self.sequence += 1
         self.turn.mark(mode + "_start")
         trace = self.turn.trace
+        combined = name == "combined_control"
         if trace:
-            service = trace.begin(name, args, "adapter")
+            if combined:
+                trace.event("combined_plan")
+                parts = {
+                    k: trace.begin(k, args[k], "adapter")
+                    for k in ("home_control", "television")
+                }
+                for part in parts.values():
+                    part["combined_plan"] = True
+            else:
+                service = trace.begin(name, args, "adapter")
         try:
-            timeout = 6.6 if name == "home_control" else 4.6
+            timeout = 6.6 if name in ("home_control", "combined_control") else 4.6
             async with asyncio.timeout(0.8 if verify else timeout):
                 await async_write_event(
                     Event(
@@ -344,8 +676,16 @@ class Tools:
         if verify:
             result = playback_read(result)
         status = result.get("status")
-        if trace:
-            trace.end(service, result)
+        if combined:
+            results = split_combined(result, args["television"]["action"])
+            if trace:
+                for k, v in results.items():
+                    trace.end(parts[k], v)
+            result = {k: public_result(v) for k, v in results.items()}
+        else:
+            if trace:
+                trace.end(service, result)
+            result = public_result(result)
         label = (
             status
             if status

@@ -61,6 +61,50 @@ def source(hass, run, cfg, policy):
     return device, satellite, room
 
 
+def related_labels(room, labels):
+    """Bounded names for a local suite. No device lists, states or implied actions."""
+    if not room or " " not in room:
+        return []
+    prefix = room.rsplit(" ", 1)[0].casefold()
+    suffixes = {
+        "bedroom",
+        "bathroom",
+        "bath",
+        "hallway",
+        "hall",
+        "closet",
+        "suite",
+        "bed",
+    }
+    if room.rsplit(" ", 1)[1].casefold() not in suffixes:
+        return []
+    return sorted(
+        {
+            name
+            for name in labels
+            if isinstance(name, str)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 '-]{0,47}", name)
+            and name.casefold() != room.casefold()
+            and name.rsplit(" ", 1)[0].casefold() == prefix
+            and name.rsplit(" ", 1)[-1].casefold() in suffixes
+        }
+    )[:6]
+
+
+def suite_rooms(hass, room, policy):
+    if not room or " " not in room:
+        return []
+    try:
+        from homeassistant.helpers import area_registry as ar
+
+        areas = ar.async_get(hass).async_list_areas()
+        return related_labels(
+            room, (canonical(a.name, policy.get("room_aliases", {})) for a in areas)
+        )
+    except (ImportError, AttributeError, TypeError, ValueError):
+        return []
+
+
 def temperature_label(room, policy):
     if not room:
         return ""

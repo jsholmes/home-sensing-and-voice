@@ -4,6 +4,7 @@ import json
 import sys
 import types
 import unittest
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
@@ -18,9 +19,10 @@ pkg.__path__ = [
     str(Path(__file__).parent / "home_assistant/custom_components/jarvis_input")
 ]
 sys.modules["video_fixture"] = pkg
-from video_fixture import video
-from video_fixture.home_model import Refusal
-from video_fixture.home_runtime import House, HouseholdTurn, is_write
+video = import_module("video_fixture.video")
+Refusal = import_module("video_fixture.home_model").Refusal
+runtime = import_module("video_fixture.home_runtime")
+House, HouseholdTurn, is_write = runtime.House, runtime.HouseholdTurn, runtime.is_write
 
 APPLE = "https://tv.apple.com/us/movie/the-snow-clock/umc.cmc.1234567890abcd"
 NET = "https://www.netflix.com/title/12345678"
@@ -64,6 +66,22 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         ):
             tools = Tools(None, None, None, catalog=None, video=object(), **args)
             self.assertNotIn("video", [s["name"] for s in tools.specs])
+
+    def test_hbo_alias_and_public_titles(self):
+        from video_catalog import provider
+
+        self.assertEqual(provider("HBO"), "HBO Max")
+        path = "show/01234567-0123-0123-0123-0123456789ab"
+        app, found = route("https://www.hbomax.com/" + path)
+        self.assertEqual(
+            video.destination(app, found), "https://play.hbomax.com/" + path
+        )
+        for url in (
+            "https://www.hbomax.com/settings/profile",
+            "https://www.hbomax.com.evil/" + path,
+            "https://www.hbomax.com/show/abc",
+        ):
+            self.assertIsNone(route(url))
 
     def test_destinations(self):
         uuid = "00000000-0000-0000-0000-000000000000"
@@ -291,6 +309,17 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         )
         self.fetch.assert_not_called()
         self.assertFalse(self.commands)
+
+    async def test_discovery_then_one_verified_request(self):
+        found = await self.tools.invoke(
+            "video", {"action": "find", "query": "winter films", "app": "Netflix"}
+        )
+        self.assertEqual(found["status"], "ok")
+        self.assertFalse(self.tools.used)
+        result = await self.ask()
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual((await self.ask())["status"], "blocked")
+        self.assertEqual([cmd[1] for cmd in self.commands], ["play_media"])
 
     async def test_discovery_read_only(self):
         self.assertFalse(home_tools.writes("video", {"action": "find"}))

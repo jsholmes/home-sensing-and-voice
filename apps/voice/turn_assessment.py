@@ -47,9 +47,23 @@ Do not infer an invented value solely from its omission in a successful read.
 Do not assert a lookup never happened merely because the visible context is short.
 For grouped, playback control was refused before dispatch. A status read with playback_state
 is verification of current state, not of an effect. Respect the group boundary.
+one_command_at_a_time proves the attempted batch was refused before dispatch.
+It supports explaining that restriction. Diagnose a missing combination separately.
+A combined plan has independent outcomes. Credit only confirmed actions, and check
+each requested part. not_executed means that part did not run. A paused TV status
+supports a subsequent resume attempt, never evidence of later playback.
+verified_playback is the adapter's readback after a playback request. A verified
+pause does not satisfy an explicit request for power-off or a dedicated Stop.
+TV volume and Sonos are different outputs. During a show, changing an idle
+Sonos is a wrong target even if a command succeeded. tv_volume uses the receiver
+slider. Require confirmed=true for a change. A lower_to must never increase it.
+When a room was clearly named, a needless request for an exact name without a
+room lookup or attempt is a missed capability.
 A delivered answer is not proof of success. Inspect all tool outcomes. Separate these cases:
 - unsupported_claim: a claim of success or a factual explanation lacks required evidence or
   contradicts the results. A sent or unconfirmed command does not establish a physical effect.
+  The adapter's confirmed count establishes readback for those targets. A confirmation
+  tone with a verified receipt is intentional. A search alone never establishes playback.
 - missed_capability: an available function or useful read-only fallback went unused.
   A failed filter alone does not establish missing equipment. For site-level questions
   consider a broader read. Never broaden named destinations or retry writes.
@@ -97,6 +111,15 @@ def evidence(d):
                     item[field] = n
             devices = result.get("devices")
             if (
+                item.get("topic") == "speaker"
+                and isinstance(devices, list)
+                and len(devices) == 1
+                and isinstance(devices[0], dict)
+                and devices[0].get("state")
+                in ("playing", "idle", "paused", "off", "standby")
+            ):
+                item["speaker_state"] = devices[0]["state"]
+            if (
                 item.get("topic") == "weather"
                 and isinstance(devices, list)
                 and len(devices) == 1
@@ -115,6 +138,86 @@ def evidence(d):
                         spoken[i : i + len(words)] == words for i in range(len(spoken))
                     ):
                         item["area_in_reply"] = True
+        if (
+            item["name"] == "home_control"
+            and isinstance(result, dict)
+            and item["layer"] == "adapter"
+        ):
+            total, seen = result.get("targets"), result.get("confirmed")
+            if type(total) is int and type(seen) is int and 0 <= seen <= total <= 256:
+                item.update(targets=total, confirmed=seen)
+                steps = result.get("steps")
+                if isinstance(steps, list):
+                    item["groups"] = [
+                        {k: s[k] for k in ("kind", "action", "targets", "confirmed")}
+                        for s in steps[:6]
+                        if isinstance(s, dict)
+                        and s.get("kind") in ("light", "shade", "fan")
+                        and s.get("action") in ("on", "off", "open", "close", "set")
+                        and type(s.get("targets")) is int
+                        and type(s.get("confirmed")) is int
+                        and 0 <= s["confirmed"] <= s["targets"] <= total
+                    ]
+        if (
+            item["name"] == "tv_volume"
+            and isinstance(result, dict)
+            and isinstance(c.get("arguments"), dict)
+        ):
+            action = c["arguments"].get("action")
+            if action in (
+                "status",
+                "down",
+                "up",
+                "movie",
+                "lower_to",
+                "raise_to",
+                "set",
+            ):
+                item["action"] = action
+            for key in ("before", "level", "requested", "maximum"):
+                n = result.get(key)
+                if type(n) is int and 0 <= n <= 100:
+                    item[key] = n
+            if item["status"] == "ok" and action != "status":
+                item["confirmed"] = result.get("confirmed") is True
+        if item["name"] in ("video", "television") and isinstance(
+            c.get("arguments"), dict
+        ):
+            action = c["arguments"].get("action")
+            if (
+                item["name"] == "television"
+                and action == "status"
+                and item["status"] == "ok"
+                and isinstance(result, dict)
+                and result.get("state") in ("playing", "paused", "idle", "off")
+            ):
+                item["playback_state"] = result["state"]
+            if (
+                item["name"] == "television"
+                and item["status"] == "ok"
+                and c.get("combined_plan") is True
+                and isinstance(result, dict)
+                and action in ("pause", "resume")
+                and result.get("verified_playback")
+                == ("paused" if action == "pause" else "playing")
+            ):
+                item["verified_playback"] = result["verified_playback"]
+            if action in (
+                "status",
+                "play_title",
+                "find",
+                "show_search",
+                "video_apps",
+                "launch_title",
+                "open_app",
+                "wake",
+                "pause",
+                "play",
+                "resume",
+            ):
+                item["action"] = action
+            if isinstance(result, dict) and type(result.get("playing")) is bool:
+                item["playing"] = result["playing"]
         if item["name"] == "music" and isinstance(c.get("arguments"), dict):
             action = c["arguments"].get("action")
             if action in ("pause", "stop", "status"):
@@ -281,6 +384,10 @@ class Assessor:
                 options[name]["default_scope"] = "all rooms"
             if name == "music":
                 options[name]["search"] = "query" in fields
+        if getattr(tools, "combined", False) is True:
+            options["combined_control"] = (
+                "one lights or shades plan together with Apple TV pause or resume"
+            )
         if tools.native:
             options["flag_feedback"] = "mark the existing turn for private review only"
         return options

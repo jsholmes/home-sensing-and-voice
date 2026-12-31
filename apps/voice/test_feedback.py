@@ -184,6 +184,33 @@ class FeedbackTests(unittest.TestCase):
         enabled[0] = False
         self.assertEqual(post(), 403)
         enabled[0] = True
+        from test_room_skills import OFF, record
+        from room_skills import Learning
+
+        endpoint = "/api/learning/" + OFF.id
+        pause = '{"action":"pause"}'
+        self.assertEqual(post(url=endpoint, body=pause), 404)
+        self.desk.learning_dir = self.notes / "learning"
+        notebook = Learning(self.desk.learning_dir)
+        notebook.observe(record())
+        for required in valid:
+            self.assertEqual(
+                post(
+                    {k: v for k, v in valid.items() if k != required}, endpoint, pause
+                ),
+                403,
+            )
+        self.assertEqual(post(url=endpoint, body='{"action":"play"}'), 400)
+        self.assertEqual(
+            post(url=endpoint, body='{"action":"forget","extra":"bad"}'), 400
+        )
+        self.assertEqual(post(url=endpoint, body=pause), 200)
+        self.assertTrue(self.desk.lessons()["skills"][0]["paused"])
+        enabled[0] = False
+        self.assertEqual(post(url=endpoint, body='{"action":"forget"}'), 403)
+        enabled[0] = True
+        self.assertEqual(post(url=endpoint, body='{"action":"forget"}'), 200)
+        self.assertFalse(self.desk.lessons()["skills"])
         self.assertEqual(post(url="/api/index"), 405)
         self.assertEqual(post(url=path + "?cmd=test"), 405)
         self.assertEqual(post(body="{"), 400)

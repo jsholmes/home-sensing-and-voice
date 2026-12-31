@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 import re
 import secrets
@@ -337,13 +339,94 @@ def make_step(points, request, here, aliases):
     )
 
 
+def binding(steps, requests=None):
+    """Stable identity of an immediate, reversible room plan, never of its state.
+
+    A learned request still needs a fresh plan, authorization, reservation, live
+    fingerprint check and readback. Bind each step including names and setpoints.
+    """
+    if not 1 <= len(steps) <= 6 or sum(len(s.targets) for s in steps) > 24:
+        return None
+    unique = []
+    for req in requests or []:
+        if not isinstance(req, dict) or not {
+            "kind",
+            "action",
+            "room",
+        } <= req.keys() <= {"kind", "action", "room", "name", "value"}:
+            return None
+        if req not in unique:
+            unique.append(req)
+    if requests is not None and len(unique) != len(steps):
+        return None
+    rows = []
+    for index, s in enumerate(steps):
+        request = unique[index] if unique else {}
+        if (
+            s.review
+            or s.fixed
+            or s.partner
+            or s.kind not in {"light", "shade", "fan", "speaker", "climate"}
+            or s.action not in ACTIONS[s.kind]
+            or s.action in ("stop", "join", "separate")
+            or any(p.platform == "paired_savant" for p in s.targets)
+            or (
+                request
+                and (request["action"] != s.action or request.get("value") != s.value)
+            )
+            or (
+                "name" in request
+                and (
+                    len(s.targets) != 1
+                    or normalize(request["name"]) != normalize(s.targets[0].name)
+                )
+            )
+            or not s.targets
+            or len({p.room for p in s.targets}) != 1
+        ):
+            return None
+        for p in s.targets:
+            if not p.identity or not p.room or not p.allowed:
+                return None
+            rows.append(
+                (
+                    s.kind,
+                    s.action,
+                    p.room,
+                    p.eid,
+                    p.identity,
+                    p.name,
+                    p.platform,
+                    p.exposed,
+                    # Keep the digest for existing group receipts unchanged.
+                    *(
+                        (s.value, "name" in request)
+                        if s.value is not None or "name" in request
+                        else ()
+                    ),
+                )
+            )
+    return hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest()
+
+
 def plan(points, steps, here, aliases):
     if not isinstance(steps, list) or not 1 <= len(steps) <= 6:
         raise Refusal("invalid")
     output = []
     touched = set()
-    for request in steps:
+    for i, request in enumerate(steps):
         step = make_step(points, request, here, aliases)
+        # Repeating the identical room step once per shade is still one
+        # request. Keep the overlap refusal for mixed scopes and conflicts.
+        if (
+            request in steps[:i]
+            and not step.review
+            and (
+                (step.kind == "shade" and step.action in ("open", "close"))
+                or (step.kind == "light" and step.action in ("on", "off"))
+            )
+        ):
+            continue
         ids = {p.eid for p in step.targets}
         if step.partner:
             ids.add(step.partner.eid)
@@ -423,6 +506,14 @@ def project(p, here=None):
             "room": p.room or "unassigned",
             **({"keypad": p.attrs["keypad"]} if p.attrs.get("keypad") else {}),
         }
+    if p.platform == "paired_savant" and p.kind == "climate":
+        result.update(
+            {
+                k: p.attrs[k]
+                for k in ("programs", "heat", "cool")
+                if p.attrs.get(k) is not None
+            }
+        )
     if p.kind == "camera":
         result["state"] = "unavailable" if p.state in OFFLINE else "available"
     if p.state not in OFFLINE:

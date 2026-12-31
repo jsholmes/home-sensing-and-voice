@@ -1,8 +1,11 @@
 """A private room-to-device allowlist for paired Apple TVs. Never accept URLs or raw keys."""
 
 import asyncio
+import hashlib
+import json
 import re
 import unicodedata
+from dataclasses import dataclass
 
 from . import video
 from .home_model import HERE, OFFLINE, WORLD, Refusal, normalize, string
@@ -47,13 +50,21 @@ def resolve_app(request, sources):
         raise Refusal("invalid")
     if not isinstance(sources, (list, tuple)) or not sources:
         raise Refusal("catalog_unavailable")
-    matches = [s for s in sources if string(s) and app_key(s) == app_key(request)]
+    matches = [
+        s
+        for s in sources
+        if string(s)
+        and (
+            app_key(s) == app_key(request)
+            or (video.matches("HBO Max", request) and video.matches("HBO Max", s))
+        )
+    ]
     if len(matches) != 1:
         raise Refusal("ambiguous" if matches else "not_found")
     return matches[0]
 
 
-async def television(house, args, context, check):
+def resolve(house, args):
     action, room = args.get("action"), args.get("room")
     if action not in (
         "status",
@@ -61,6 +72,7 @@ async def television(house, args, context, check):
         "resume",
         "skip_forward",
         "skip_backward",
+        "wake",
         "open_app",
         "video_apps",
         "show_search",
@@ -68,6 +80,12 @@ async def television(house, args, context, check):
     ):
         raise Refusal("invalid")
     expected = {"room", "action"}
+    reusable = (
+        action in ("pause", "resume", "open_app")
+        and house.policy.get("follow_device_area") is True
+    )
+    if reusable and "_expect" in args:
+        expected.add("_expect")
     if action == "open_app":
         expected.add("app")
     elif action == "show_search":
@@ -96,75 +114,199 @@ async def television(house, args, context, check):
     target = matches[0]
     hass = house.hass
     player_id, remote_id = entities(hass, devices[target], target)
-    with house.reserve((player_id, remote_id)):
-        player = hass.states.get(player_id)
-        remote = hass.states.get(remote_id)
-        if not player or player.state in OFFLINE or player.attributes.get("restored"):
-            raise Refusal("unavailable")
-        if action == "status":
-            result = {"status": "ok", "room": target, "state": player.state}
-            if string(app := player.attributes.get("app_name")):
-                result["app"] = app
-            return result
-        if (
-            not remote
-            or remote.state != "on"
-            or remote.attributes.get("restored")
-            or player.state == "off"
-        ):
-            raise Refusal("unavailable")
-        if action == "video_apps":
-            sources = player.attributes.get("source_list")
-            if not isinstance(sources, (list, tuple)) or not sources:
-                raise Refusal("catalog_unavailable")
-            return {
-                "status": "ok",
-                "apps": [
-                    app
-                    for app in video.ROUTES
-                    if sum(video.matches(app, s) for s in sources) == 1
-                ],
-            }
-        if action == "show_search":
-            return await video.search(house, player_id, args["query"], context, check)
-        if action == "launch_title":
-            return await video.launch(house, player_id, args, context, check)
-        domain, data = "media_player", {"entity_id": player_id}
-        if action == "open_app":
-            service = "select_source"
-            data["source"] = resolve_app(
-                args["app"], player.attributes.get("source_list")
-            )
+    return target, player_id, remote_id
 
-            def confirmed(state):
-                return state.attributes.get("app_name") == data["source"]
-        elif action in ("skip_forward", "skip_backward"):
-            domain, service = "remote", "send_command"
-            data = {"entity_id": remote_id, "command": [action]}
-            confirmed = None
-        else:
-            service, desired = (
-                ("media_pause", "paused")
-                if action == "pause"
-                else ("media_play", "playing")
-            )
 
-            def confirmed(state):
-                return state.state == desired
+@dataclass(frozen=True)
+class Transport:
+    """One existing playback session. Its identity stays in HA memory."""
 
-        if confirmed and confirmed(player):
-            return {"status": "ok", "already": True}
-        if not hass.services.has_service(domain, service):
-            raise Refusal("not_configured")
-        check()
-        house.verify()
-        await hass.services.async_call(
-            domain, service, data, blocking=True, context=context
+    room: str
+    player: str
+    remote: str
+    device: str
+    action: str
+    state: str
+    app: str | None
+    content: str | None
+
+    @property
+    def keys(self):
+        return self.player, self.remote
+
+    async def run(self, house, context, check):
+        args = {"room": self.room, "action": self.action}
+        if prepare_transport(house, args) != self:
+            raise Refusal("changed")
+        result = await _reserved(
+            house, args, context, check, self.room, self.player, self.remote
         )
-        if confirmed:
-            for _ in range(9):
-                current = hass.states.get(player_id)
-                if current and current.state not in OFFLINE and confirmed(current):
-                    return {"status": "ok"}
-                await asyncio.sleep(0.1)
-        return {"status": "sent"}
+        if result.get("status") == "ok":
+            try:
+                current = prepare_transport(house, args)
+            except Refusal:
+                return {"status": "unconfirmed"}
+            if (
+                current.device != self.device
+                or current.keys != self.keys
+                or current.room != self.room
+                or current.state != transport_command(self.action)[1]
+                or self.app
+                and current.app != self.app
+                or self.content
+                and current.content != self.content
+            ):
+                return {"status": "unconfirmed"}
+        return result
+
+
+def prepare_transport(house, args):
+    """Only explicit pause/resume on an already active or paused Apple TV."""
+    if (
+        not isinstance(args, dict)
+        or set(args) != {"room", "action"}
+        or args["action"] not in ("pause", "resume")
+    ):
+        raise Refusal("invalid")
+    room, player_id, remote_id = resolve(house, args)
+    player = house.hass.states.get(player_id)
+    remote = house.hass.states.get(remote_id)
+    if (
+        not player
+        or player.state not in ("playing", "paused")
+        or player.attributes.get("restored")
+        or not remote
+        or remote.state != "on"
+        or remote.attributes.get("restored")
+    ):
+        raise Refusal("unavailable")
+    service, desired = transport_command(args["action"])
+    if player.state != desired and not house.hass.services.has_service(
+        "media_player", service
+    ):
+        raise Refusal("not_configured")
+    attrs = player.attributes
+    return Transport(
+        room,
+        player_id,
+        remote_id,
+        house.policy["apple_tvs"][room],
+        args["action"],
+        player.state,
+        attrs.get("app_name"),
+        attrs.get("media_content_id") or attrs.get("media_title"),
+    )
+
+
+def tv_binding(target, device, player_id, remote_id, action, source=None):
+    target_data = (target, device, player_id, remote_id, action, source)
+    return hashlib.sha256(
+        json.dumps(target_data, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def transport_command(action):
+    return ("media_pause", "paused") if action == "pause" else ("media_play", "playing")
+
+
+async def television(house, args, context, check):
+    target, player_id, remote_id = resolve(house, args)
+    with house.reserve((player_id, remote_id)):
+        return await _reserved(
+            house, args, context, check, target, player_id, remote_id
+        )
+
+
+async def _reserved(house, args, context, check, target, player_id, remote_id):
+    hass = house.hass
+    action = args["action"]
+    devices = house.policy["apple_tvs"]
+    reusable = (
+        action in ("pause", "resume", "open_app")
+        and house.policy.get("follow_device_area") is True
+    )
+    player = hass.states.get(player_id)
+    remote = hass.states.get(remote_id)
+    if not player or player.state in OFFLINE or player.attributes.get("restored"):
+        raise Refusal("unavailable")
+    if action == "status":
+        result = {"status": "ok", "room": target, "state": player.state}
+        if string(app := player.attributes.get("app_name")):
+            result["app"] = app
+        return result
+    if (
+        not remote
+        or remote.state != "on"
+        or remote.attributes.get("restored")
+        or (player.state == "off" and action != "wake")
+    ):
+        raise Refusal("unavailable")
+    if action == "video_apps":
+        sources = player.attributes.get("source_list")
+        if not isinstance(sources, (list, tuple)) or not sources:
+            raise Refusal("catalog_unavailable")
+        return {
+            "status": "ok",
+            "apps": [
+                app
+                for app in video.ROUTES
+                if sum(video.matches(app, s) for s in sources) == 1
+            ],
+        }
+    if action == "show_search":
+        return await video.search(house, player_id, args["query"], context, check)
+    if action == "launch_title":
+        return await video.launch(house, player_id, args, context, check)
+    domain, data = "media_player", {"entity_id": player_id}
+    if action == "open_app":
+        service = "select_source"
+        data["source"] = resolve_app(args["app"], player.attributes.get("source_list"))
+
+        def confirmed(state):
+            return state.attributes.get("app_name") == data["source"]
+    elif action in ("wake", "skip_forward", "skip_backward"):
+        domain, service = "remote", "send_command"
+        # The remote's on/off state is the control connection. Only the
+        # dedicated wake key requests physical power. No playback fallback.
+        key = "wakeup" if action == "wake" else action
+        data = {"entity_id": remote_id, "command": [key]}
+        confirmed = None
+    else:
+        service, desired = transport_command(action)
+
+        def confirmed(state):
+            return state.state == desired
+
+    receipt = {"status": "ok"}
+    if reusable:
+        # Resolve the allowlist, area, installed source and remote afresh
+        # even for a no-op. A replacement set must not inherit a shortcut.
+        stamp = tv_binding(
+            target, devices[target], player_id, remote_id, action, data.get("source")
+        )
+        if "_expect" in args and args["_expect"] != stamp:
+            raise Refusal("changed")
+        receipt.update(_binding=stamp, _area=target)
+        if action == "open_app":
+            receipt["_source"] = data["source"]
+    if confirmed and confirmed(player):
+        return {**receipt, "already": True}
+    if not hass.services.has_service(domain, service):
+        raise Refusal("not_configured")
+    check()
+    house.verify()
+    await hass.services.async_call(
+        domain, service, data, blocking=True, context=context
+    )
+    if confirmed:
+        for _ in range(9):
+            current = hass.states.get(player_id)
+            if (
+                current
+                and current.state not in OFFLINE
+                and not current.attributes.get("restored")
+                and confirmed(current)
+            ):
+                return receipt
+            await asyncio.sleep(0.1)
+    return {"status": "sent"}

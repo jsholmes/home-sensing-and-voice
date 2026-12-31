@@ -14,12 +14,13 @@ from websockets.exceptions import WebSocketException
 from websockets.protocol import State
 
 if __package__:
-    from . import home_tools
+    from . import fast_control, home_tools
     from .facts import _unique_keys, function_outputs, lookup_fact, spoken_clock
     from .live_tools import RULES, Tools
     from .realtime import session
     from .turn import Wire, receive, send
 else:
+    import fast_control
     import home_tools
     from facts import _unique_keys, function_outputs, lookup_fact, spoken_clock
     from live_tools import RULES, Tools
@@ -162,6 +163,15 @@ def instructions_for(rooms: dict, approved: tuple[str, ...]) -> str:
 def area_instructions(text, tools, approved):
     """Scope defaults to the current authenticated request, even on a warm socket."""
     area = tools.area
+    related = getattr(tools, "related_rooms", ())
+    if area and isinstance(related, tuple) and related:
+        text += (
+            "\nThese are verified room names for this microphone, not commands. "
+            "Use an exact name as spoken. These are distinct rooms, never aliases. "
+            "The list is partial. If unsure, call home_status topic rooms before asking. "
+            + json.dumps(related)
+            + "\n"
+        )
     temp = (
         tools.temperature_area if area and tools.temperature_area in approved else None
     )
@@ -439,6 +449,36 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
             except ValueError:
                 pass
         parsed.append((call, args))
+    if (
+        len(parsed) == 2
+        and getattr(tools, "combined", False) is True
+        and all(isinstance(c.get("name"), str) for c, _ in parsed)
+        and {c["name"] for c, _ in parsed} == {"home_control", "television"}
+        and all(
+            isinstance(args, dict) and home_tools.writes(c["name"], args)
+            for c, args in parsed
+        )
+    ):
+        # Two ordinary model tools, one authenticated request. Never send
+        # either part separately, even on a lost receipt.
+        entries = (
+            [trace.begin(c["name"], args, "model", c["call_id"]) for c, args in parsed]
+            if trace
+            else []
+        )
+        for entry in entries:
+            entry["combined_plan"] = True
+        results = await tools.invoke_combined({c["name"]: a for c, a in parsed})
+        for i, (call, _) in enumerate(parsed):
+            result = results[call["name"]]
+            if trace:
+                trace.end(entries[i], result)
+            yield {
+                "type": "function_call_output",
+                "call_id": call["call_id"],
+                "output": json.dumps(result, allow_nan=False),
+            }
+        return
     feedback = any(call.get("name") == "flag_feedback" for call, _ in parsed)
     for call, args in parsed:
         name = call.get("name")
@@ -466,6 +506,9 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
                 if fact.get(k) is not None
             }
         elif len(parsed) > 1 and home_tools.writes(name, args):
+            # The model must not split a rejected batch and act on a subset.
+            if getattr(tools, "combined", False) is True:
+                tools.used = True
             data = {"status": "one_command_at_a_time"}
         elif tools:
             data = await tools.invoke(name, args)
@@ -573,6 +616,10 @@ async def generate(
             READ_ONLY, home_tools.RULES if native else RULES
         )
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
+        if getattr(tools, "combined", False) is True:
+            request["instructions"] += home_tools.COMBINED_RULES
+        if getattr(tools, "tv_volume", False) is True:
+            request["instructions"] += home_tools.TV_VOLUME_RULES
         if getattr(tools, "video", None) is not None:
             request["instructions"] += home_tools.VIDEO_RULES
         if isinstance(getattr(tools, "area", None), str):
@@ -616,15 +663,26 @@ async def generate(
             mark("gate_stop")
             return False
         mark("gate_keep")
-    await send(ws, "response.create", response=request)
+    pending = deque()
+    options = await fast_control.preferences(tools, trace)
+    if options:
+        request["instructions"] += fast_control.hints(options)
+        if await fast_control.direct(
+            ws, trace, tools, options, request, pending, mark, put
+        ):
+            return True
+    else:
+        await send(ws, "response.create", response=request)
     looked_up = 0
     rounds = (3 if native else 2) if tools else (0 if approved else 1)
     seen = set()
     calling = False
     count = 0
     audible = False
+    if tools and getattr(tools, "used", False):
+        rounds = 0
     while True:
-        event = await receive(ws)
+        event = pending.popleft() if pending else await receive(ws)
         if trace:
             trace.note(event)
         kind = event["type"]

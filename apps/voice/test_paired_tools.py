@@ -392,13 +392,29 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(path, str(peer.sent))
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
-    async def overlap_input(self, cfg, tls, identity, room, depth=0):
+    async def overlap_input(
+        self,
+        cfg,
+        tls,
+        identity,
+        room,
+        depth=0,
+        *,
+        plans=False,
+        combined=False,
+        tv_audio=None,
+        related=None,
+    ):
         ch = Channel()
         await ch.open(cfg, tls)
         self.addCleanup(ch.close)
         ctx = dict(
             identity,
             voice_area=room,
+            room_plan_version=1 if plans else None,
+            combined_control_version=1 if combined else None,
+            tv_volume_version=tv_audio,
+            related_rooms=related,
             depth=depth,
             native_assist=True,
             playback=True,
@@ -418,6 +434,217 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         worker = asyncio.create_task(ch.serve(receipt.text, fake))
         self.addCleanup(worker.cancel)
         return receipt.text, fake, worker
+
+    async def test_volume_uses_one_scoped_request_without_sonos(self):
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            follow_device_area=True, assigned_voice_pe=True, native_assist=True
+        )
+        ref, fx, worker = await self.overlap_input(
+            cfg,
+            tls,
+            test_live.CTX,
+            "West Bedroom",
+            tv_audio=1,
+            related=["West Bathroom", "West Hallway"],
+        )
+        fx.return_value = {
+            "status": "ok",
+            "source": "apple_tv",
+            "before": 38,
+            "level": 35,
+            "confirmed": True,
+        }
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        req = peer.sent[-1]["response"]
+        self.assertIn("tv_volume", [x["name"] for x in req["tools"]])
+        self.assertIn("notches", req["instructions"])
+        self.assertIn("West Bathroom", req["instructions"])
+        self.assertIn("West Hallway", req["instructions"])
+        self.assertIn("before asking", req["instructions"])
+        self.assertNotIn("Guest West Bathroom", req["instructions"])
+        peer.done([call("tv_volume", "v", {"action": "down", "value": 3})])
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        fx.assert_awaited_once_with(
+            "tv_volume", {"action": "down", "value": 3, "room": "here"}
+        )
+        outputs = [
+            v["item"] for v in peer.sent if v["type"] == "conversation.item.create"
+        ]
+        self.assertEqual(json.loads(outputs[0]["output"])["level"], 35)
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
+
+    async def test_combined_control_one_envelope_after_three_reads(self):
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            follow_device_area=True, assigned_voice_pe=True, native_assist=True
+        )
+        ref, fx, worker = await self.overlap_input(
+            cfg, tls, test_live.CTX, "Study", combined=True
+        )
+        fx.side_effect = [
+            {"status": "ok"},
+            {"status": "ok"},
+            {"status": "ok", "state": "paused"},
+            {
+                "status": "ok",
+                "home_control": {"status": "ok", "confirmed": 2, "targets": 2},
+                "television": {"status": "ok", "_binding": "5" * 64, "_area": "Study"},
+            },
+        ]
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        self.assertIn(
+            "exactly these two calls", peer.sent[-1]["response"]["instructions"]
+        )
+        self.assertIn("power-off", peer.sent[-1]["response"]["instructions"])
+        peer.done(
+            [
+                call("home_status", "a", {"topic": "rooms"}),
+                call("home_status", "b", {"topic": "devices", "room": "here"}),
+                call("television", "c", {"action": "status"}),
+            ]
+        )
+        steps = [{"kind": "light", "action": "off", "room": "Landing"}]
+        peer.done(
+            [
+                call("home_control", "d", {"steps": steps}),
+                call("television", "e", {"action": "resume"}),
+            ]
+        )
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        self.assertEqual(fx.await_count, 4)
+        self.assertEqual(
+            fx.await_args.args,
+            (
+                "combined_control",
+                {
+                    "home_control": {"steps": steps},
+                    "television": {"action": "resume", "room": "here"},
+                },
+            ),
+        )
+        outputs = [
+            v["item"] for v in peer.sent if v["type"] == "conversation.item.create"
+        ]
+        self.assertEqual([v["call_id"] for v in outputs], list("abcde"))
+        self.assertEqual(
+            json.loads(outputs[-1]["output"])["verified_playback"], "playing"
+        )
+        self.assertNotIn("verified_playback", json.loads(outputs[2]["output"]))
+        self.assertTrue(all(json.loads(v["output"])["status"] == "ok" for v in outputs))
+        self.assertNotIn("_binding", str(peer.sent))
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
+
+    async def test_learning_over_paired_link_with_a_second_room(self):
+        from diagnostics import Dialog
+        from fast_control import CHIME
+        from test_room_skills import AREA, ASK, OFF, STAMP, receipt
+        from room_skills import Learning
+
+        cfg, tls = self.enable()
+        book = Learning(
+            Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        )
+        self.bridge.learning = book
+        self.bridge.cfg.update(
+            follow_device_area=True,
+            assigned_voice_pe=True,
+            native_assist=True,
+            recover_context=True,
+        )
+        self.bridge.dialog = Dialog(90, None, True)
+        self.bridge.provider.transcribe = True
+        pair = test_live.LiveTests.pair
+
+        async def transcribed(peer, ident, words):
+            await asyncio.wait_for(peer.answer.wait(), 1)
+            peer.queue.put_nowait(
+                {"type": "input_audio_buffer.committed", "item_id": ident}
+            )
+            peer.queue.put_nowait(
+                {
+                    "type": "conversation.item.input_audio_transcription.completed",
+                    "item_id": ident,
+                    "transcript": words,
+                }
+            )
+
+        # First authenticated turn needs the ordinary planner and a verified readback.
+        ref, fx, job = await self.overlap_input(
+            cfg, tls, test_live.CTX, AREA, plans=True
+        )
+        fx.return_value = receipt(OFF)
+        token = await pair(self, ref, test_live.CTX)
+        primary = self.peers[0]
+        await transcribed(primary, "first", ASK)
+        primary.done([call("home_control", args={"steps": OFF.steps})])
+        primary.delta()
+        primary.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(job, 1)
+        fx.assert_awaited_once_with("home_control", {"steps": OFF.steps})
+        self.assertNotIn(STAMP, json.dumps(primary.sent))
+        async with asyncio.timeout(1):
+            while not book.available(AREA):
+                await asyncio.sleep(0.005)
+
+        # A second satellite must not inherit the same implicit command.
+        other = {"device_id": "a" * 32, "satellite_id": "assist_satellite.other"}
+        primary.answer.clear()
+        a, fa, wa = await self.overlap_input(cfg, tls, test_live.CTX, AREA, plans=True)
+        b, fb, wb = await self.overlap_input(cfg, tls, other, "Left Wing", plans=True)
+        fa.return_value = receipt(OFF)
+        rb = await pair(self, b, other)
+        ra = await pair(self, a, test_live.CTX)
+        peer = self.peers[-1]
+        await transcribed(peer, "other", ASK)
+        # Send the second caption as soon as audio commits, before a new response.
+        async with asyncio.timeout(1):
+            while (
+                len(
+                    [
+                        m
+                        for m in primary.sent
+                        if m["type"] == "input_audio_buffer.commit"
+                    ]
+                )
+                < 2
+            ):
+                await asyncio.sleep(0.001)
+        primary.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "second"}
+        )
+        primary.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "second",
+                "transcript": ASK,
+            }
+        )
+        self.assertEqual(await self.read(ra), CHIME)
+        fa.assert_awaited_once_with(
+            "home_control", {"steps": OFF.steps, "_expect": STAMP}
+        )
+        await asyncio.wait_for(wa, 1)
+        fb.assert_not_awaited()
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(rb), test_live.PCM)
+        await asyncio.wait_for(wb, 1)
+        async with asyncio.timeout(1):
+            while not book.report()["skills"][0]["fast"]:
+                await asyncio.sleep(0.005)
+        self.assertEqual(book.report()["skills"][0]["attempts"], 2)
 
     async def test_simultaneous_devices(self):
         import base64

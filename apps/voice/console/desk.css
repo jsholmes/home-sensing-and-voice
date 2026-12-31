@@ -1908,3 +1908,407 @@ dialog::backdrop {
     transition: none !important;
   }
 }
+
+/* Room learning: the same two bars share a scale per skill. */
+.workbook {
+  max-width: 1120px;
+  font-variant-numeric: tabular-nums;
+}
+.workbook h2 {
+  font-size: 21px;
+  letter-spacing: -0.035em;
+}
+.workbook h3 {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.workbook small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+.lesson-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 22px 0;
+  background: linear-gradient(97deg, #f4f4ff, var(--tint));
+  border-block: 1px solid #e4e6f7;
+  margin-bottom: 38px;
+}
+.lesson-metrics div {
+  display: block;
+  margin: 0;
+  padding: 0 23px;
+}
+.lesson-metrics div + div {
+  border-left: 1px solid #dee1f0;
+}
+.lesson-metrics dt {
+  font-weight: 550;
+  font-size: 13px;
+  color: #525f7c;
+}
+.lesson-metrics dd {
+  text-align: left;
+  white-space: nowrap;
+  font-size: 30px;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+  font-weight: 630;
+  margin: 6px 0;
+}
+.lesson-metrics div:first-child dd {
+  color: var(--violet);
+}
+.lesson-head,
+.lesson-controls,
+.lesson-fact,
+.lesson-fact > div,
+.lesson-name,
+.lesson-history button,
+.lesson-warning,
+.learning-method summary,
+.lesson-controls button,
+.lesson-fact strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lesson-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.lesson-labels,
+.lesson > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(116px, 0.6fr) minmax(210px, 1fr) 18px;
+  gap: 22px;
+  padding: 18px 12px;
+  align-items: center;
+}
+.lesson-labels {
+  padding-block: 9px;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 530;
+}
+.lesson,
+.lesson-fact {
+  border-top: 1px solid var(--line);
+}
+.lesson:last-of-type,
+.lesson-fact:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.lesson > summary:hover,
+.lesson[open] > summary {
+  background: #f8f9fe;
+}
+.lesson[open] .expand-icon,
+.learning-method[open] svg:last-child {
+  transform: rotate(180deg);
+}
+.expand-icon {
+  color: var(--muted);
+  display: flex;
+}
+.lesson summary::-webkit-details-marker,
+.learning-method summary::-webkit-details-marker {
+  display: none;
+}
+.object-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  color: var(--violet);
+  background: #eeefff;
+  border-radius: 12px;
+}
+.lesson-name,
+.lesson-fact {
+  overflow-wrap: anywhere;
+}
+.lesson-name strong,
+.lesson-fact strong {
+  font-weight: 590;
+  letter-spacing: -0.016em;
+  font-size: 15px;
+  line-height: 1.38;
+}
+.measured {
+  display: grid;
+  grid-template-columns: 44px 1fr 58px;
+  gap: 10px;
+  align-items: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+.measured svg {
+  width: 100%;
+  height: 6px;
+}
+.measured .rail-line {
+  fill: #eceef5;
+}
+.before svg {
+  color: #929dbb;
+}
+.after svg {
+  color: var(--blue);
+}
+.measured + .measured {
+  margin-top: 5px;
+}
+.measured strong {
+  font-size: 12px;
+  font-weight: 530;
+  text-align: right;
+  color: var(--ink);
+}
+.measured.after strong {
+  color: var(--violet);
+}
+.lesson-note,
+.lesson-blank,
+.learning-method p,
+.lesson-info p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.lesson-note {
+  margin-top: 14px;
+}
+.lesson-blank {
+  padding: 24px 0;
+  border-block: 1px solid var(--line);
+}
+.lesson-info {
+  padding: 18px 24px 16px 58px;
+  background: #f8f9fe;
+}
+.lesson-info .lesson-warning {
+  color: var(--amber);
+  margin-bottom: 18px;
+}
+.receipt-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin-bottom: 26px;
+}
+.receipt-grid p + p,
+.receipt-grid .link {
+  margin-top: 6px;
+}
+.lesson-history {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+}
+.lesson-history li {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 0.7fr 72px;
+  gap: 12px;
+  font-size: 13px;
+  align-items: center;
+  color: var(--muted);
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.lesson-history strong {
+  text-align: right;
+  color: var(--ink);
+  font-weight: 520;
+}
+.lesson-history button {
+  color: var(--blue);
+  text-align: left;
+}
+.lesson-controls {
+  gap: 8px;
+}
+.lesson-controls button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 11px;
+  font-weight: 530;
+  font-size: 13px;
+  gap: 6px;
+  background: white;
+}
+.lesson-controls button:hover {
+  background: #edefef;
+}
+.lesson-controls [data-lesson="forget"] {
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
+}
+.lesson-controls [data-lesson="forget"]:hover {
+  background: #fdf0ec;
+  color: #932e22;
+}
+.lesson-relations {
+  margin: 35px 0 10px;
+}
+.lesson-relations h2 {
+  margin-bottom: 16px;
+}
+.lesson-fact {
+  padding: 16px 12px;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.lesson-fact strong {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lesson-fact .link {
+  margin-left: auto;
+}
+.learning-method {
+  margin-top: 26px;
+}
+.learning-method summary {
+  color: var(--blue);
+  font-weight: 530;
+  font-size: 13px;
+}
+.learning-method p {
+  max-width: 780px;
+  margin-top: 12px;
+}
+@media (min-width: 731px) and (max-width: 1130px) {
+  nav:has([href="#learning"]) {
+    gap: 17px;
+    padding-inline: 12px;
+  }
+  .topbar:has([href="#learning"]) .brand {
+    width: auto;
+    margin-right: 18px;
+  }
+}
+@media (min-width: 731px) and (max-width: 906px) {
+  nav:has([href="#learning"]) .icon {
+    display: none;
+  }
+  nav:has([href="#learning"]) {
+    font-size: 13px;
+    gap: 14px;
+  }
+  .topbar:has([href="#learning"]) .brand {
+    margin-right: 0;
+  }
+}
+@media (max-width: 880px) {
+  .lesson-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 18px;
+  }
+  .lesson-metrics div:nth-child(3) {
+    border-left: none;
+  }
+  .lesson-metrics div {
+    padding: 0 16px;
+  }
+  .lesson > summary,
+  .lesson-labels {
+    gap: 12px;
+  }
+}
+@media (max-width: 730px) {
+  nav:has([href="#learning"]) {
+    grid-template-columns: 1.42fr 1fr 1fr 0.78fr 0.88fr;
+  }
+  nav:has([href="#learning"]) a {
+    font-size: 10.5px;
+  }
+  .lesson-labels {
+    display: none;
+  }
+  .lesson > summary {
+    grid-template-columns: 1fr auto 14px;
+    gap: 12px 6px;
+    padding: 18px 0;
+  }
+  .lesson-name {
+    grid-column: 1 / 3;
+  }
+  .lesson-name .object-glyph {
+    width: 32px;
+    height: 32px;
+  }
+  .expand-icon {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .lesson-info {
+    padding: 16px 10px;
+  }
+  .lesson-history li {
+    grid-template-columns: 1fr auto;
+    gap: 5px;
+  }
+  .lesson-history li span:nth-child(2) {
+    text-align: right;
+  }
+  .lesson-history button {
+    font-size: 12px;
+    gap: 0;
+  }
+  .receipt-grid {
+    grid-template-columns: 1fr;
+    gap: 19px;
+  }
+  .compare {
+    grid-column: 2/4;
+    min-width: 158px;
+  }
+  .measured {
+    grid-template-columns: 35px minmax(38px, 1fr) 53px;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .lesson-metrics {
+    margin-bottom: 24px;
+  }
+  .lesson-metrics dt {
+    font-size: 12px;
+  }
+  .lesson-metrics dd {
+    font-size: 26px;
+  }
+  .lesson-fact {
+    gap: 12px;
+    padding: 16px 0;
+  }
+  .lesson-fact .link {
+    margin-left: 0;
+    margin-right: auto;
+  }
+  .workbook .segments button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 375px) {
+  nav:has([href="#learning"]) a {
+    font-size: 9.5px;
+  }
+  .lesson-metrics div {
+    padding-inline: 10px;
+  }
+  .workbook small {
+    font-size: 11px;
+  }
+  .result-stat .badge {
+    font-size: 10px;
+    padding: 4px 6px;
+  }
+}

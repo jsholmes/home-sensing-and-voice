@@ -154,6 +154,14 @@ class PairedInput(stt.SpeechToTextEntity):
             ctx = {k: cfg[k] for k in ("device_id", "satellite_id")}
             if routed:
                 ctx["voice_area"] = room
+                ctx["room_plan_version"] = 1
+                suite = voice_area.suite_rooms(self.hass, room, self.policy)
+                if suite:
+                    ctx["related_rooms"] = suite
+                if room and self.policy.get("playback") is True:
+                    ctx["combined_control_version"] = 1
+                    if getattr(self.policy.get("tv_audio"), "room", None) == room:
+                        ctx["tv_volume_version"] = 1
                 ctx["temperature_area"] = voice_area.temperature_label(
                     room, self.policy
                 )

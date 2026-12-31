@@ -1,4 +1,4 @@
-"""Serve the owner console. An optional endpoint writes review comments only."""
+"""Serve the owner console. Optional owner endpoints manage comments and learning preferences."""
 
 from __future__ import annotations
 
@@ -176,7 +176,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         match = re.fullmatch(f"/api/turn/({KEY})/comments", self.path)
-        if not match:
+        lesson = re.fullmatch(r"/api/learning/([a-f0-9]{24})", self.path)
+        if not match and not lesson:
             self.send_error(405)
             return
         lengths = self.headers.get_all("Content-Length", [])
@@ -192,7 +193,11 @@ class Handler(BaseHTTPRequestHandler):
             if len(raw) != int(lengths[0]):
                 raise ValueError("Truncated body")
             change = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
-            result = self.server.desk.comment(match[1], change)
+            result = (
+                self.server.desk.manage_lesson(lesson[1], change)
+                if lesson
+                else self.server.desk.comment(match[1], change)
+            )
             self.body(
                 json.dumps(result, allow_nan=False).encode(),
                 "application/json; charset=utf-8",
@@ -236,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
             )
             result["online"] = bridge_online(desk)
             result["asof"] = time.time()
+        elif self.path == "/api/learning":
+            result = desk.lessons()
         elif self.path == "/api/logs":
             result = desk.logs()
         elif m := re.fullmatch(r"/api/history\?offset=(\d{1,8})", self.path):

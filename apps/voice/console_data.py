@@ -17,11 +17,13 @@ if __package__:
     from .diagnostics import FILENAME, files, private_root, scrub
     from .feedback import Feedback
     from .review_turns import OPPORTUNITIES, private_json, project, receipt
+    from .room_skills import Learning, request_change
     from .turn_storage import Archive, accepted, text_only
 else:
     from diagnostics import FILENAME, files, private_root, scrub
     from feedback import Feedback
     from review_turns import OPPORTUNITIES, private_json, project, receipt
+    from room_skills import Learning, request_change
     from turn_storage import Archive, accepted, text_only
 
 KEY = r"[a-f0-9]{16}"
@@ -198,6 +200,8 @@ class Console:
         self.feedback = (
             Feedback(cfg["feedback_dir"]) if cfg.get("feedback_dir") else None
         )
+        self.learning_dir = cfg.get("learning_dir")
+        self.learning_socket = cfg.get("learning_socket")
         self.hours = cfg.get("trace_hours", 24)
         if type(self.hours) is not int or not 1 <= self.hours <= 48:
             raise ValueError("Invalid retention")
@@ -231,7 +235,30 @@ class Console:
             release=self.release.name[8:],
             hours=self.hours,
             permanent=self.archive is not None,
+            learning=bool(self.learning_dir),
         )
+
+    def lessons(self):
+        if not self.learning_dir:
+            raise LookupError
+        return {
+            **Learning(self.learning_dir, readonly=True).report(),
+            "editable": bool(self.feedback),
+        }
+
+    def manage_lesson(self, sid, change):
+        # The owner endpoint has no HA connection. On split services it can
+        # only pass one bounded preference to the process owning the DB.
+        if not self.learning_dir or not self.feedback:
+            raise LookupError
+        root = private_root(self.learning_dir)
+        if self.learning_socket:
+            request_change(self.learning_socket, sid, change)
+        elif root.parent == self.feedback.folder:
+            Learning(root).change(sid, change)
+        else:
+            raise LookupError
+        return self.lessons()
 
     def index(self):
         turns = []

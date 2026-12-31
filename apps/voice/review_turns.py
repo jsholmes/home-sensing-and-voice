@@ -26,6 +26,11 @@ else:
 # Only these fixed labels can appear in the index. Tool names, results, speech
 # and even failure strings can contain text controlled by somebody else.
 TOOLS = {
+    "recall_room_skills",
+    "television",
+    "tv_volume",
+    "video",
+    "video.find",
     "home_status",
     "home_history",
     "home_control",
@@ -37,6 +42,9 @@ TOOLS = {
     "flag_feedback",
 }
 TOPICS = {
+    "rooms",
+    "shade",
+    "temperature",
     "weather",
     "light",
     "climate",
@@ -75,6 +83,15 @@ CHOICES = {
 }
 NOTES = ("evidence", "expected", "test")
 ISSUES = {
+    "overlap",
+    "changed",
+    "unsupported_app",
+    "focus_unconfirmed",
+    "keyboard_busy",
+    "not_installed",
+    "catalog_unavailable",
+    "no_new_matches",
+    "need_room",
     "unknown_room",
     "ambiguous_room",
     "not_found",
@@ -91,6 +108,19 @@ ISSUES = {
     "unsupported_history",
     "not_dimmable",
     "one_topic_per_turn",
+    "one_command_at_a_time",
+    "not_enabled",
+    "direction_conflict",
+    "inactive_sonos",
+    "wrong_room",
+    "other_input",
+    "receiver_off",
+    "receiver_muted",
+    "volume_limit",
+    "split_request",
+    "separate_request",
+    "busy",
+    "expired",
     "rejected",
 }
 OUTCOMES = {
@@ -235,6 +265,7 @@ def call_summary(call):
             | {
                 "ok",
                 "sent",
+                "search_sent",
                 "approval_required",
                 "preview",
                 "flagged",
@@ -244,6 +275,13 @@ def call_summary(call):
             },
         ),
     }
+    if (
+        status == "not_executed"
+        and isinstance(result, dict)
+        and isinstance(result.get("reason"), str)
+        and result.get("reason") in ISSUES
+    ):
+        info["reason"] = result["reason"]
     args = call.get("arguments")
     # This exact adapter refusal is meaningful to the reviewer. Keep status
     # reads, other tools and untrusted group details out of the exception.

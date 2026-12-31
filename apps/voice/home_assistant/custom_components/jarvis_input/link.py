@@ -67,6 +67,19 @@ def load_policy(folder: Path, pair: dict):
         ):
             raise ValueError("invalid player")
     policy["stations"] = station_targets(policy)
+    # Keep site identity out of the provider, logs and general policy file.
+    policy.pop("tv_audio", None)
+    if (folder / "tv_audio.json").exists():
+        from . import tv_audio
+
+        try:
+            policy["tv_audio"] = tv_audio.load(folder, policy)
+        except (OSError, ValueError, TypeError, AttributeError):
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "TV audio profile invalid, receiver control disabled"
+            )
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
     ctx.load_verify_locations(cafile=str(folder / "bridge.pem"))
@@ -139,7 +152,9 @@ class Channel:
                             "home_status",
                             "home_history",
                             "home_control",
+                            "combined_control",
                             "television",
+                            "tv_volume",
                             "timer",
                             "shopping",
                         }

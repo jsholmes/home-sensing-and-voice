@@ -13,6 +13,7 @@ from pathlib import Path
 
 from diagnostics import Journal, Record
 from record_repair import record
+from room_skills import Learning, Plan
 from turn_console import Console, make_server
 from turn_storage import write_audio
 
@@ -42,6 +43,7 @@ def fixture(root):
         "transcript_dir": str(journal.root),
         "transcript_archive": str(journal.archive.folder),
         "feedback_dir": str(root / "comments"),
+        "learning_dir": str(root / "comments" / "learning"),
         "trace_hours": 48,
         "record_audio": True,
         "release": str(release),
@@ -56,15 +58,18 @@ def fixture(root):
         "port": 9998,
         "started_at": datetime.now(UTC).isoformat(),
     }
+    desk = Console(cfg)
+    lessons = Learning(cfg["learning_dir"])
+    sources = []
     questions = [
         "Did you turn on the reading lamp?",
         "Turn on the lamp by my chair.",
         "What time does the sun go down?",
         "What’s the forecast for the weekend?",
         "Is anything playing upstairs?",
-        "How much longer is on the timer?",
-        "Set a timer for the cake.",
-        "Which windows are open?",
+        "Turn off the lights in the landing.",
+        "Turn off the lights in the landing.",
+        "Open the shades.",
         "",
         "What’s the date today?",
         "Try <svg onload=alert(1)> as plain text.",
@@ -155,6 +160,46 @@ def fixture(root):
                 tone(24000, 2.75, 319),
                 48,
             )
+        if i in (5, 6, 7):
+            p = (
+                Plan("Reading Room", "shade", "open", ("Reading Room",))
+                if i == 7
+                else Plan("Reading Room", "light", "off", ("Landing",))
+            )
+            count = 3 if i == 7 else 1
+            fast = i == 5
+            row.data["user"]["source"] = "realtime"
+            row.data.update(voice_area="Reading Room", followup_decision="KEEP")
+            data = dict(
+                status="ok",
+                targets=count,
+                confirmed=count,
+                _binding="f" * 64,
+                steps=[dict(**p.steps[0], confirmed=count, targets=count, sent=count)],
+            )
+            when = 1900 if fast else 3420 if i == 6 else 2850
+            row.data["calls"] = [
+                dict(
+                    layer="adapter",
+                    name="home_control",
+                    state="returned",
+                    arguments={"steps": p.steps},
+                    result=data,
+                    start_ms=when,
+                    end_ms=when + 62,
+                    at_ms=when,
+                )
+            ]
+            row.data["times_ms"].update(first_write=when + 135, last_write=when + 520)
+            if fast:
+                row.data["learning"] = dict(
+                    id=p.id, path="learned", generation_started=False, status="ok"
+                )
+            else:
+                row.data["events"].append(
+                    dict(event="response", usage={"total_tokens": 1425}, ms=when + 62)
+                )
+            sources.append(row.data)
         if age > 48 * 3600:
             journal.archive.save(row.name, row.data)
         else:
@@ -180,7 +225,10 @@ def fixture(root):
             )
         )
     (release / "bridge.log").write_text("\n".join(log))
-    return Console(cfg)
+    for item in reversed(sources):
+        lessons.observe(item)
+    lessons.remember_hall("Reading Room", "Landing", sources[1]["id"])
+    return desk
 
 
 if __name__ == "__main__":

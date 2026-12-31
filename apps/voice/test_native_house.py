@@ -80,6 +80,14 @@ class BoundaryTests(unittest.TestCase):
     def make(self, *steps):
         return plan(self.points, list(steps), "Fixture A", {})
 
+    def test_three_identical_room_shade_requests_are_one_action(self):
+        close = dict(kind="shade", action="close", room="here")
+        self.assertEqual(self.make(close, close, close), self.make(close))
+        with self.assertRaises(Refusal):
+            self.make(close, {**close, "action": "open"})
+        with self.assertRaises(Refusal):
+            self.make(close, {**close, "name": "Fabric"})
+
     def test_local_weather_uses_unassigned_station(self):
         station = as_point(
             eid="weather.fixture",
@@ -443,6 +451,39 @@ class DispatchTests(unittest.IsolatedAsyncioTestCase):
         return await self.house.control(
             {"steps": steps, **args}, self.assist, lambda: None
         )
+
+    async def test_room_guard_ignores_transient_state_never_a_new_identity(self):
+        from dataclasses import replace
+
+        self.records = [replace(p, identity=p.eid + "-fixture") for p in self.records]
+        req = [dict(kind="light", action="on")]
+        result = await self.do(req)
+        guard = result["_binding"]
+        self.assertEqual(len(guard), 64)
+        self.assertEqual((await self.do(req, _expect=guard))["status"], "ok")
+        self.calls.clear()
+        for mutation in (
+            {"identity": "replaced"},
+            {"room": "Different"},
+            {"name": "Renamed"},
+            {"platform": "other"},
+            {"exposed": False},
+            {"allowed": False},
+        ):
+            original = self.records[0]
+            self.records[0] = replace(original, **mutation)
+            with self.assertRaises(Refusal):
+                await self.do(req, _expect=guard)
+            self.records[0] = original
+        with self.assertRaises(Refusal):
+            await self.do([dict(kind="light", action="off")], _expect=guard)
+        with self.assertRaises(Refusal):
+            await self.do([dict(kind="light", action="on", room="all")], _expect=guard)
+        self.records.append(replace(device("light", "New"), identity="new"))
+        with self.assertRaises(Refusal):
+            await self.do(req, _expect=guard)
+        self.assertFalse(self.calls)
+        self.assertIsNone(self.house.review.get())
 
     async def test_no_scope_no_effect(self):
         with self.assertRaisesRegex(Refusal, "need_room"):

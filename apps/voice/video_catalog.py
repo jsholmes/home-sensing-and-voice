@@ -33,6 +33,7 @@ ALIASES = {
     "itunes": "Apple TV",
     "itunesstore": "Apple TV",
     "max": "HBO Max",
+    "hbo": "HBO Max",
     "amazonprime": "Prime Video",
     "amazonprimevideo": "Prime Video",
     "appletvplus": "Apple TV",
@@ -80,7 +81,7 @@ def route(url):
     except ValueError:
         return None
     host = parts.netloc.lower()
-    if host == "play.max.com":
+    if host in {"play.max.com", "www.hbomax.com", "hbomax.com"}:
         host = "play.hbomax.com"
     app = next(
         (s for s, h in HOSTS.items() if host in (h, h.removeprefix("www."))), None
@@ -88,6 +89,10 @@ def route(url):
     if not app:
         return None
     path = parts.path.strip("/")
+    if app == "HBO Max" and not re.fullmatch(
+        r"(?:show|movie)/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", path
+    ):
+        return None
     if app == "YouTube":
         ids = urllib.parse.parse_qs(parts.query).get("v", [])
         if (
@@ -215,7 +220,10 @@ class VideoCatalog:
             "tools": [
                 {
                     "type": "web_search",
-                    "filters": {"allowed_domains": [HOSTS[s] for s in services]},
+                    "filters": {
+                        "allowed_domains": [HOSTS[s] for s in services]
+                        + (["www.hbomax.com"] if "HBO Max" in services else [])
+                    },
                     "search_context_size": "low",
                     "user_location": {"type": "approximate", "country": "US"},
                 }
