@@ -497,6 +497,9 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
                 if fact.get(k) is not None
             }
         elif len(parsed) > 1 and home_tools.writes(name, args):
+            # The model must not split a rejected batch and act on a subset.
+            if getattr(tools, "combined", False) is True:
+                tools.used = True
             data = {"status": "one_command_at_a_time"}
         elif tools:
             data = await tools.invoke(name, args)

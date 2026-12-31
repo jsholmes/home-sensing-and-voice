@@ -248,6 +248,20 @@ class Combined(unittest.IsolatedAsyncioTestCase):
             )
         )
 
+    async def test_rejected_extra_write_cannot_be_split_into_a_retry(self):
+        res = await self.run_batch(
+            [*batch(), proposal("timer", {"action": "start", "seconds": 20}, "c")]
+        )
+        self.assertEqual(
+            [v["status"] for v in res.values()], ["one_command_at_a_time"] * 3
+        )
+        self.assertTrue(self.tools.used)
+        self.assertEqual(
+            (await self.tools.invoke("television", TV))["status"], "blocked"
+        )
+        self.assertEqual((await self.run_batch())["a"]["status"], "blocked")
+        self.assertFalse(self.wire or self.calls)
+
     async def test_unsupported_and_malformed_pairs(self):
         for args in (
             dict(action="wake"),
