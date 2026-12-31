@@ -56,6 +56,8 @@ Begin each explicitly requested coding pass with the [repair workflow](REPAIRS.m
 4. Within the current authorization, make the smallest repair on an isolated branch. Run `make test`, `make demo-voice` and `make replay-voice`. Test uncertainty and rollback as well as success. A voice flag alone never authorizes editing, publishing, deploying or changing the house. Use simulated effects for tests.
 5. Report evidence, confidence, intervention, before and after results, and what remains unverified. Public handoffs contain only generic findings, synthetic tests and code revisions. Keep private cases, quotes, names, device data, times, identifiers, tool payloads and credentials out of source, tickets and permanent notes. On the next review, check whether the failure recurs on the repaired revision.
 
+An offline repair stays in its dedicated worktree until an authorized maintainer has reviewed the diff, reproduced it synthetically and [tracked the change](../../JARVIS.md#track-and-release-a-change). Preserve uncommitted work. Keep raw review data private.
+
 ## Rollback
 
 The review command is optional. To remove voice marking, restore the prior matching bridge release and launcher. To roll back the weather fix, restore the saved adapter module and reload Core during an approved idle window. Verify the paired pipeline and the existing default. Preserve existing access controls and the journal's expiry.

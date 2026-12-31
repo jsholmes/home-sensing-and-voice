@@ -1,4 +1,5 @@
 PYTHON ?= python3.12
+.PHONY: voice-release-check
 .PHONY: demo-calibration-ui check-calibration-ui demo-calibration demo-behavior evaluate-behavior check-behavior setup test demo evaluate demo-voice demo-sensing replay-voice bench-voice demo-zones demo-cameras check-cameras
 setup:
 	$(PYTHON) -m venv .venv
@@ -6,6 +7,8 @@ setup:
 test:
 	.venv/bin/python -m unittest discover -s apps/voice -v
 	.venv/bin/python -m unittest discover -s apps/sensing -v
+voice-release-check:
+	@.venv/bin/python -I -B apps/voice/release_check.py
 demo-voice:
 	.venv/bin/python apps/voice/demo.py
 replay-voice:

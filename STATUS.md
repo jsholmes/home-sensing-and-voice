@@ -13,13 +13,15 @@ make evaluate
 
 Setup downloads locked dependencies. After that these four targets require no account, live provider, device or recording. Allow local loopback TCP. The demos use invented data. Their scores cannot establish what anyone heard. No end-to-end acoustic target in [VISION.md](VISION.md) has been demonstrated with the benchmark yet.
 
+Use the [release checklist](JARVIS.md#track-and-release-a-change) before staging any voice release. The voice changes in #73 and #78 include operator feedback, offline review, receiver routing and verified multi-action room shortcuts. The open shared-wake and TV acceptance gaps are tracked in #71 and #72.
+
 ## What runs together
 
 [Apple TV discovery and title playback](apps/voice/NATIVE_ASSIST.md#video-search-and-title-playback) is opt-in on both ends. Local tests cover a simulated player and the paired connection. Physical title playback, search focus and live provider results remain separate acceptance checks.
 
-The optional [phone intercom](apps/voice/INTERCOM.md) adds a private panel for one commissioned satellite or all enabled rooms. It uses incoming voice messages and one speech-gated response per room. Track physical acceptance independently of browser and Core simulation in [#39](https://github.com/jsholmes/home-sensing-and-voice/issues/39).
+The optional [phone intercom](apps/voice/INTERCOM.md) adds a private panel for one commissioned satellite or all enabled rooms. It uses incoming voice messages and one speech-gated response per room. Record physical acceptance privately. The software history and simulated checks are in [#39](https://github.com/jsholmes/home-sensing-and-voice/issues/39).
 
-The [paired recovery experiment](apps/voice/DIAGNOSTICS.md) delays the playback signal until audio exists, carries bounded context through interruption and supports a separate, local 24-hour transcript when explicitly enabled. Track acoustic acceptance and context checks in [#35](https://github.com/jsholmes/home-sensing-and-voice/issues/35).
+The [paired recovery experiment](apps/voice/DIAGNOSTICS.md) delays the playback signal until audio exists, carries bounded context through interruption and supports a separate, local 24-hour transcript when explicitly enabled. Record acoustic acceptance privately. See the software history in [#35](https://github.com/jsholmes/home-sensing-and-voice/issues/35).
 
 The [single-satellite reference](apps/voice/REALTIME.md) connects a paired Wyoming turn to a frontier voice provider. It can request measured room temperatures and host time. The default path buffers the utterance and validated response. An optional connection can open early without uploading speech before pairing.
 

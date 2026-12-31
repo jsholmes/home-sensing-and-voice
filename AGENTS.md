@@ -28,4 +28,6 @@ Keep sensor processing local by default, use consent and visible controls, and r
 
 ## Review and delivery
 
+Before staging a new Jarvis release, follow [Track and release a change](JARVIS.md#track-and-release-a-change). Require `make voice-release-check` on clean, current main. Reconcile issues, the board, private deployment evidence and the review checkout after each release. Keep an offline reviewer’s uncommitted work intact for review. A historical audit cannot approve a new release.
+
 Keep the relevant guides and roadmap current as decisions change. Review the full diff for correctness, privacy and conflicts. Run applicable checks, resolve findings and merge reviewed project changes into main when required checks and repository rules permit. Verify main afterward. If blocked, report what remains open. Respect any explicit request for review only or a draft.
