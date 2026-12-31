@@ -1,0 +1,57 @@
+apps/voice/home_assistant/custom_components/jarvis_input/home_runtime.py
+  s_6cf5b9998f878d::t_4009c45d892670 29,107,464-465
+apps/voice/home_assistant/custom_components/jarvis_input/viewing.py
+  s_6cf5b9998f878d::t_4009c45d892670 1,3-25,32-34,50-51,57-67,70-72,77-81,87-90,101-104,108-115,121-129,136-140,146-160,166-167,174-184,194-218,224,229-235,239-260
+  s_6cf5b9998f878d::t_cd8caf23517f49 2,26-31,35-49,52-56,68-69,73-76,82-86,91-100,105-107,116-120,130-135,141-145,161-165,168-173,185-193,219-223,225-228,236-238
+JARVIS.md
+  s_6cf5b9998f878d::t_71d7758176b63b 42-43
+apps/voice/test_paired_tools.py
+  s_6cf5b9998f878d::t_893948dec0bed4 406,418,441-442,444-446,475-484,498-544
+  s_6cf5b9998f878d::t_fd30bd42547709 545
+apps/voice/test_viewing.py
+  s_6cf5b9998f878d::t_cd8caf23517f49 2,6-56,59-406,408-413,415-447,454-456
+  s_6cf5b9998f878d::t_893948dec0bed4 57-58
+  s_6cf5b9998f878d::t_ac8bf85eb3512a 1,3-5,448-453,457-458
+  s_6cf5b9998f878d::t_1e8faf9fd72dcd 407,414
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_cd8caf23517f49 103-107,111-122,125-127,136-139,196-199
+  s_6cf5b9998f878d::t_23088b782833ef 4,47,66-68,76-86,89,92-102,108-110,123-124,128-134,140-150,192-195,200-202,417-418
+  s_6cf5b9998f878d::t_893948dec0bed4 87-88,90-91,135
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_893948dec0bed4 557-561
+  s_6cf5b9998f878d::t_cd8caf23517f49 532-537,562-570,695-699
+  s_6cf5b9998f878d::t_23088b782833ef 298,333-337,530-531,538-556,571-573
+apps/voice/home_assistant/custom_components/jarvis_input/link.py
+  s_6cf5b9998f878d::t_4009c45d892670 83-85,87-94,170
+  s_6cf5b9998f878d::t_cd8caf23517f49 86,179-181
+apps/voice/live.py
+  s_6cf5b9998f878d::t_cd8caf23517f49 584-589
+  s_6cf5b9998f878d::t_23088b782833ef 590
+apps/voice/turn_assessment.py
+  s_6cf5b9998f878d::t_23088b782833ef 40-43,165,168-174,182
+  s_6cf5b9998f878d::t_cd8caf23517f49 166-167,175-181
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_23088b782833ef 621-622
+apps/voice/review_turns.py
+  s_6cf5b9998f878d::t_23088b782833ef 32,115
+apps/voice/home_assistant/custom_components/jarvis_input/stt.py
+  s_6cf5b9998f878d::t_4009c45d892670 19,165-166
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_71d7758176b63b 100-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3d5a237d191f0e7080ba26d25efb91156cbe6133",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
