@@ -1,0 +1,53 @@
+apps/sensing/radar/__init__.py
+  s_b8455609f46d52::t_2770e6492855b2 1
+apps/sensing/radar/__main__.py
+  s_b2eb0abbe00b14::t_8f3565e2f954b4 1-38
+apps/sensing/radar/browser.cjs
+  s_b8455609f46d52::t_01762054f66862 1-152
+apps/sensing/radar/explorer.css
+  s_6cf5b9998f878d::t_4e413fc3a30837 1-124
+apps/sensing/radar/explorer.html
+  s_b8455609f46d52::t_f9ffaf6c8e8c38 1-85
+apps/sensing/radar/explorer.js
+  s_b8455609f46d52::t_2e9a4bcb7e65dd 1-239
+apps/sensing/radar/scenes.py
+  s_b8455609f46d52::t_7070439b1a4708 1-218
+apps/sensing/radar/stream.py
+  s_b2eb0abbe00b14::t_8068bb1c6e932c 1-96
+apps/sensing/test_radar.py
+  s_b2eb0abbe00b14::t_f0c2b37e2388d5 1-182
+docs/radar-explorer.md
+  s_b8455609f46d52::t_a7dec7712d7ac6 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a20d5f7433f79f5fd0a8b4fcf2b81ccc744c8ac9",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_b2eb0abbe00b14": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b908-afbf-7340-b183-5e22c08d6b5a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
