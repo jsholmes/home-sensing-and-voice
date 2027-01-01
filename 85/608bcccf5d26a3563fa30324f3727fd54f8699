@@ -1,0 +1,51 @@
+STATUS.md
+  s_30d738ad4453fc::t_b09205009f9784 52
+apps/sensing/c5/README.md
+  s_30d738ad4453fc::t_705aefb027f817 1-60
+apps/sensing/c5/browser.cjs
+  s_30d738ad4453fc::t_c60ea677441904 1-75
+apps/sensing/c5/c5-radio.service
+  s_30d738ad4453fc::t_40356a3f39ed0c 1-30
+apps/sensing/c5/firmware/.gitignore
+  s_30d738ad4453fc::t_efa0db39800ce6 1-6
+apps/sensing/c5/firmware/CMakeLists.txt
+  s_30d738ad4453fc::t_1edded2af1ec4b 1-4
+apps/sensing/c5/firmware/main/CMakeLists.txt
+  s_30d738ad4453fc::t_1c86e24dd8aec3 1
+apps/sensing/c5/firmware/main/radio.c
+  s_30d738ad4453fc::t_6cc8338b802b36 1-250
+apps/sensing/c5/firmware/partitions.csv
+  s_30d738ad4453fc::t_c73ada70d91e1e 1-7
+apps/sensing/c5/firmware/sdkconfig.defaults
+  s_30d738ad4453fc::t_f61985a12ccbed 1-14
+apps/sensing/c5/node.example.json
+  s_30d738ad4453fc::t_273d2a733cc5f4 1-5
+apps/sensing/c5/provision.py
+  s_30d738ad4453fc::t_2bdda7a4a3ff8c 1-53
+apps/sensing/c5/receiver.py
+  s_30d738ad4453fc::t_c47ede0eb3728a 1-222
+apps/sensing/c5/score.py
+  s_30d738ad4453fc::t_f4a4444c0b2b50 1-54
+apps/sensing/c5/test_receiver.py
+  s_30d738ad4453fc::t_fbbe6ed1e5ad45 1-99
+apps/sensing/c5/watch.html
+  s_30d738ad4453fc::t_eb3a134b670000 1-473
+docs/commissioning.md
+  s_30d738ad4453fc::t_f52f75455507d5 114-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "85608bcccf5d26a3563fa30324f3727fd54f8699",
+  "prompts": {},
+  "sessions": {
+    "s_30d738ad4453fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d286-686f-7940-8770-adb2978b613e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
