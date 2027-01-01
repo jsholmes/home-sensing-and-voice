@@ -218,6 +218,47 @@ independent observation. Simulate first. Leave first physical use to the
 operator. To disable, remove the flag, reload and restore the matched
 end-only controller and bridge. Do not clear an in-progress reservation.
 
+### Movie night
+
+A commissioned projection room can offer `movie_night` when both peers support
+media programs, local light control and receiver volume. This requires the
+version 3 viewing profile and `movie_night_version` 1 on the authenticated
+turn. The fixed display and earlier peers retain their existing capabilities.
+
+* “Get everything ready for a movie.” Start Apple TV through the room service,
+  or reuse a route that is already active. Use the calibrated movie level.
+  Lower lit dimmers in this room to at most 15%. Leave darker lamps, fixed
+  switches, shades, other rooms and music groups alone.
+* “Let's watch Netflix. Set everything up for a movie.” Also open the exact
+  installed app. “Set up Apple TV, open Netflix, dim to 20 and use movie
+  volume” supplies a different ceiling for this session. Reject a conflicting
+  app or level, a different room, another playing app or an active game.
+  An app opening proves neither a title selection nor playback.
+* “Is movie night ready?” Read the current operation. “Cancel movie night
+  setup” withdraws pending steps. It cannot reverse a command already sent.
+* “Take a movie break.” Pause an identifiable item and restore the dimmers
+  changed by the session. “Resume movie night” requires the same paused
+  item and app. “Restore pre-movie lighting” touches only the saved dimmers,
+  even if the theater is already off. Skip manual changes. The record belongs
+  to this speaker, room and equipment for up to six hours in memory. Reloading
+  clears it. Use a separate explicit room shutdown to put the theater away.
+
+A start receipt means work has begun. Keep the exact route, receiver, player
+and lamps reserved during one bounded warm-up. Never retry controller motion.
+The controller may supply `observed_source` on a read-only busy result only
+when the complete live service and signal checks pass during a movement lock.
+The lock remains in force for all further starts and stops. Require separate
+receiver identity, input and volume checks. Stop on drift, uncertainty, loss
+of the original authority or the 82-second deadline. The service may wake a
+sleeping player once after both route checks. Re-read app and audio before
+lighting. No saved command queue or delayed action survives a restart.
+
+Test with `python -m unittest test_movie_night test_paired_tools`. For attended
+commissioning, observe a cold start and each physical travel limit separately.
+Check the app, measured sound and lamp levels, move one lamp by hand, then
+verify break, resume and restore. Check the existing room shutdown separately.
+Keep configuration and field observations in the private runbook.
+
 ### End a viewing session
 
 “Turn off the Apple TV” and “I'm done playing” can end an active projection

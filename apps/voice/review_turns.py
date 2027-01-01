@@ -34,6 +34,7 @@ TOOLS = {
     "room_run",
     "room_program",
     "stopwatch",
+    "movie_night",
     "viewing_session",
     "video",
     "web_lookup",
@@ -91,6 +92,11 @@ CHOICES = {
 }
 NOTES = ("evidence", "expected", "test")
 ISSUES = {
+    "cancelled",
+    "no_session",
+    "unknown_content",
+    "restore_first",
+    "active_session",
     "overlap",
     "changed",
     "unsupported_app",

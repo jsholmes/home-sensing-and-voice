@@ -426,6 +426,51 @@ def proposals_to_check(proposals):
     return changes
 
 
+def movie_batch(tools, words, proposals):
+    """Translate only a complete, equivalent representation of the same request."""
+    if getattr(tools, "movie", False) is not True:
+        return
+    requested = ht.movie_request(words, tools.area)
+    if not requested or requested["action"] != "start" or not requested.get("app"):
+        return
+    steps = []
+    schemas = {s["name"]: s["parameters"] for s in tools.specs}
+    for name, args in proposals:
+        if (
+            not isinstance(name, str)
+            or name not in schemas
+            or not ht.validate(schemas[name], args)
+        ):
+            return
+        if (
+            name == "room_program"
+            and len(proposals) == 1
+            or name == "home_control"
+            and not args.get("preview")
+        ):
+            steps.extend(dict(step) for step in args["steps"])
+        elif name in ("viewing_session", "television", "tv_volume"):
+            steps.append(
+                dict(args, kind="viewing" if name == "viewing_session" else name)
+            )
+        else:
+            return
+    expected = [
+        dict(kind="viewing", action="start", source="apple_tv"),
+        dict(kind="television", action="open_app", app=requested["app"]),
+        dict(kind="light", action="set", value=requested.get("dim", 15)),
+        dict(kind="tv_volume", action="movie"),
+    ]
+    for step in steps:
+        if step.pop("room", "here").casefold() not in ("here", tools.area.casefold()):
+            return
+        if step not in expected:
+            return
+        expected.remove(step)
+    if not expected:
+        return requested
+
+
 async def compatible(tools, proposals):
     """Check the first-party speech for a proposed write, across all entry points."""
     if getattr(tools, "media_programs", False) is not True:
@@ -434,6 +479,9 @@ async def compatible(tools, proposals):
     if not changes:
         return True
     words = await speech(tools)
+    if getattr(tools, "movie", False) is True and ht.movie_request(words, tools.area):
+        # A single lamp/app proposal must never silently drop the rest of a movie session.
+        return False
     return bool(words) and not conflicts(words, changes)
 
 

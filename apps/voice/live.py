@@ -652,6 +652,11 @@ class LiveBridge(Bridge):
                         media=type(ctx.get("room_media_version")) is int
                         and ctx["room_media_version"] == 1,
                     )
+                    if (
+                        type(ctx.get("movie_night_version")) is int
+                        and ctx["movie_night_version"] == 1
+                    ):
+                        turn.tools.enable_movie()
                 if (
                     native
                     and origin

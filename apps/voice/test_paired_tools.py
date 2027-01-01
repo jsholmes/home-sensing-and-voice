@@ -406,6 +406,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         combined=False,
         tv_audio=None,
         viewing=None,
+        movie=None,
         related=None,
     ):
         ch = Channel()
@@ -420,6 +421,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             combined_control_version=1 if combined else None,
             tv_volume_version=tv_audio,
             viewing_version=viewing,
+            movie_night_version=movie,
             related_rooms=related,
             depth=depth,
             native_assist=True,
@@ -489,6 +491,62 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Night Harbour", str(peer.sent[-2]))
         self.assertNotIn("https://", str(peer.sent[-2]))
 
+    async def test_movie_session_requires_fresh_paired_capability(self):
+        from diagnostics import Dialog
+
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            recover_context=True,
+            follow_device_area=True,
+            assigned_voice_pe=True,
+            native_assist=True,
+            room_programs=True,
+        )
+        self.bridge.dialog = Dialog(90, None, True)
+        self.bridge.provider.transcribe = True
+        ref, fx, worker = await self.overlap_input(
+            cfg,
+            tls,
+            test_live.CTX,
+            "Fixture West",
+            combined=True,
+            programs=True,
+            media_programs=True,
+            tv_audio=1,
+            viewing=3,
+            movie=1,
+        )
+        fx.return_value = dict(
+            status="sent", phase="starting", confirmed=["start_requested"]
+        )
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        req = peer.sent[-1]["response"]
+        self.assertIn("movie_night", {x["name"] for x in req["tools"]})
+        self.assertIn("movie_night start", req["instructions"])
+        peer.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "film"}
+        )
+        peer.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "film",
+                "transcript": "Let's watch Netflix. Set everything up for a movie.",
+            }
+        )
+        peer.done([call("movie_night", "film", {"action": "start"})])
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        fx.assert_awaited_once_with(
+            "movie_night", {"action": "start", "app": "Netflix"}
+        )
+        brief = peer.sent[-1]["response"]
+        self.assertIn('Speak exactly "Setting up movie night."', brief["instructions"])
+        self.assertEqual(brief["tools"], [])
+
     async def test_program_roundtrip_uses_authenticated_origin(self):
         from diagnostics import Dialog
 
@@ -544,6 +602,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("tv_volume", step_fields["kind"]["enum"])
         self.assertIn("open_app", step_fields["action"]["enum"])
         self.assertIn("room_program", specs)
+        self.assertNotIn("movie_night", specs)
         self.assertIn("stopwatch", specs)
         self.assertNotIn("end ALONE", req["instructions"])
         self.assertEqual(specs["find_tv_app"]["parameters"]["required"], ["app"])

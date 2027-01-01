@@ -41,6 +41,10 @@ When web_lookup is offered, a public fact search or a movie identification
 request with plot or cast clues warrants a lookup before asking for more.
 A public performer clue is not biometric identification. A search cannot prove
 private viewing history. A failed lookup is different from refusing to try.
+For movie_night, sent acknowledges a single bounded setup in progress. It proves neither
+readiness nor physical movement. A ready session confirms the route, selected app when
+requested, movie volume and the eligible dimmers. It never proves title playback.
+Break and resume preserve manual changes. Restore changes only the saved lighting.
 For viewing_session, distinguish pause, end and start. Start can select a new input.
 A sent start may still be warming up. selected means a verified route, not console
 power or a visible picture. A player wake alone does not prepare a projection room.
@@ -255,6 +259,54 @@ def evidence(d):
                         and type(s.get("confirmed")) is int
                         and 0 <= s["confirmed"] <= s["targets"] <= total
                     ]
+        if (
+            item["name"] == "movie_night"
+            and isinstance(result, dict)
+            and isinstance(c.get("arguments"), dict)
+        ):
+            action = c["arguments"].get("action")
+            if action in ("start", "break", "resume", "status", "cancel", "restore"):
+                item["action"] = action
+            if result.get("phase") in (
+                "starting",
+                "stopped",
+                "ready",
+                "break",
+                "restored",
+                "cancelling",
+            ):
+                item["phase"] = result["phase"]
+            if result.get("stage") in (
+                "route",
+                "player",
+                "app",
+                "receiver",
+                "volume",
+                "lights",
+                "complete",
+                "break",
+                "resume",
+                "restore",
+            ):
+                item["stage"] = result["stage"]
+            if isinstance(result.get("confirmed"), list):
+                item["verified"] = [
+                    label
+                    for label in result["confirmed"][:8]
+                    if label
+                    in (
+                        "start_requested",
+                        "route",
+                        "app",
+                        "volume",
+                        "lights",
+                        "paused",
+                        "resumed",
+                    )
+                ]
+            for key in ("lighting", "preserved", "manual_changes"):
+                if type(result.get(key)) is int and 0 <= result[key] <= 24:
+                    item[key] = result[key]
         if (
             item["name"] == "viewing_session"
             and isinstance(result, dict)

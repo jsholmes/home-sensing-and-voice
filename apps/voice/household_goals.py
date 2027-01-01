@@ -37,6 +37,7 @@ TOOLS = {
     "web": "web_lookup",
     "find": "find_tv_app",
     "panel": "viewing_session",
+    "movie": "movie_night",
     "view": "viewing_session",
 }
 CONTROL = {"speaker", "switch", "pool", "climate", "scene", "fan", "shade", "light"}
@@ -100,6 +101,7 @@ def tools_for(profile="cinema", *, media=True):
     tools.enable_lookup(object())
     tools.combined = True
     tools.enable_programs(room_program.Stopwatch(), media=media)
+    tools.enable_movie()
     return tools
 
 
@@ -168,9 +170,10 @@ def operation(part):
                 "tv": "app",
                 "video": "query",
                 "music": "query",
+                "movie": "dim",
                 "volume": "value",
             }[family]
-            args[field] = int(arg) if field in {"value", "seconds"} else arg
+            args[field] = int(arg) if field in {"value", "seconds", "dim"} else arg
     return TOOLS[family], args
 
 
@@ -208,6 +211,9 @@ def supported(tools, calls, words):
             continue
         if name not in schemas or not home_tools.validate(schemas[name], args):
             return "schema"
+        if name == "movie_night" and args["action"] != "status":
+            if len(calls) != 1 or not home_tools.bind_movie(words, tools.area, args):
+                return "speech"
         if (
             len(calls) == 1
             and name == "viewing_session"
@@ -225,6 +231,14 @@ def supported(tools, calls, words):
                 return "speech"
     if not calls:
         return "no_effect"
+    if room_program.movie_batch(tools, words, calls):
+        return "accepted"
+    if (
+        tools.movie
+        and home_tools.movie_request(words, tools.area)
+        and room_program.proposals_to_check(calls)
+    ):
+        return "speech"
     changes = room_program.proposals_to_check(calls)
     if room_program.conflicts(words, changes):
         return "speech"

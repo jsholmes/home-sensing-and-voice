@@ -1,0 +1,661 @@
+"""A bounded projection-room transaction. No stored macros, service names or retries."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+from contextlib import ExitStack
+from dataclasses import dataclass, field, replace
+import logging
+import time
+
+from . import savant, television, tv_audio, viewing
+from .home_model import Refusal
+
+_LOGGER = logging.getLogger(__name__)
+WARMUP = 82
+POLL = 1.8
+APP_WAIT = 2.0
+MAX_AGE = 6 * 3600
+MOVIE = {"action": "movie", "room": "here"}
+START = {"action": "start", "source": "apple_tv"}
+
+
+def require(ok, reason="changed"):
+    if not ok:
+        raise Refusal(reason)
+
+
+def options(args):
+    action = args.get("action")
+    if action == "start":
+        require(not set(args) - {"action", "app", "dim"}, "invalid")
+        require(
+            type(args.get("dim", 15)) is int and 1 <= args.get("dim", 15) <= 100,
+            "invalid",
+        )
+        if "app" in args:
+            app = args["app"]
+            require(
+                isinstance(app, str)
+                and 0 < len(app) <= 48
+                and app == app.strip()
+                and all(c.isalnum() or c in " .+'-" for c in app)
+                and television.app_key(app) not in ("", "appstore"),
+                "invalid",
+            )
+    else:
+        require(
+            set(args) == {"action"}
+            and action in ("status", "cancel", "break", "restore", "resume"),
+            "invalid",
+        )
+    return action
+
+
+def lamps(house, dim):
+    (step,) = house.prepare([dict(kind="light", room="here", action="set", value=dim)])
+    require(not step.review and len(step.targets) <= 24, "need_review")
+    for p in step.targets:
+        require(
+            p.room == house.here and p.identity and p.state in ("on", "off"),
+            "unavailable",
+        )
+        if p.state == "on":
+            require(
+                type(p.attrs.get("level")) is int and 1 <= p.attrs["level"] <= 100,
+                "unavailable",
+            )
+    return step
+
+
+def stamp(house, p):
+    state = house.hass.states.get(p.eid)
+    return (p, getattr(state, "last_updated", None))
+
+
+def capture(house, step):
+    return {p.eid: stamp(house, p) for p in step.targets}
+
+
+@dataclass
+class Record:
+    origin: tuple
+    held: tuple
+    app: str | None
+    dim: int
+    at: float = field(default_factory=time.monotonic)
+    phase: str = "starting"
+    stage: str = "route"
+    reason: str | None = None
+    lights: dict = field(default_factory=dict)
+    pending: dict = field(default_factory=dict)
+    preserved: int = 0
+    paused: tuple | None = None
+    task: asyncio.Task | None = None
+    done: list = field(default_factory=list)
+    stop: bool = False
+
+    def result(self):
+        data = dict(
+            phase=self.phase,
+            stage=self.stage,
+            confirmed=list(self.done),
+            lighting=len(self.lights),
+            preserved=self.preserved,
+        )
+        if self.phase == "starting":
+            return dict(data, status="sent")
+        if self.reason:
+            return dict(data, status=self.reason)
+        if self.phase == "ready":
+            if self.app:
+                data["app"] = self.app
+            data.update(volume=self.held[2].movie, dim=self.dim)
+        return dict(data, status="ok")
+
+    def end(self, reason):
+        self.phase = "stopped"
+        self.reason = reason
+        _LOGGER.info("Movie setup stopped at %s (%s)", self.stage, reason)
+        return self.result()
+
+
+def active(reply):
+    obs = viewing.signals(reply)
+    status = reply["status"]
+    if status == "ready":
+        require("observed_source" not in reply)
+        source = reply.get("source")
+    elif status == "busy" and "observed_source" in reply:
+        require("source" not in reply)
+        source = reply["observed_source"]
+    elif status == "off" and all(obs.values()):
+        return "off"
+    elif status == "busy" and not reply.get("source"):
+        return "busy"
+    else:
+        raise Refusal("other_input" if status == "other_input" else "unavailable")
+    require(source == "apple_tv", "other_input")
+    require(not any(obs.values()))
+    return source
+
+
+class Operation:
+    def __init__(self, turn, rec):
+        self.turn = turn
+        self.house = turn.house
+        self.rec = rec
+        self.keys, self.profile, self.route, version = rec.held
+        self.player, self.remote = self.keys[:2]
+        self.tv = (self.route, (self.player, self.remote))
+        require(version == 3, "blocked")
+
+    def check(self):
+        self.turn.check()
+        self.house.verify()
+        require(not self.rec.stop, "cancelled")
+        require(
+            self.rec.origin == self.turn.origin
+            and viewing.resources(self.turn) == self.rec.held
+        )
+        require(self.house.movies.get(self.house.here) is self.rec)
+        require(time.monotonic() - self.rec.at < MAX_AGE, "expired")
+
+    async def source(self):
+        self.check()
+        reply = await savant.exchange(self.house, "view-status", self.check)
+        self.check()
+        return active(reply)
+
+    def state(self):
+        return viewing.playback_state(self.house, self.player)
+
+    def app(self):
+        if not self.rec.app:
+            return None
+        app = television.prepare_app(
+            self.house, dict(room="here", action="open_app", app=self.rec.app)
+        )
+        require(app.keys == (self.player, self.remote) and app.room == self.house.here)
+        require(
+            app.state not in ("playing", "buffering") or app.app == app.installed,
+            "other_input",
+        )
+        return app
+
+    async def audio(self, *, preset=True):
+        self.check()
+        if not preset:
+            tv_audio.verify_identity(
+                self.route, await tv_audio.http(self.route, tv_audio.DEVICE)
+            )
+            result = await tv_audio.read(self.route)
+        else:
+            result = await tv_audio.volume(self.turn, MOVIE, held=self.tv, probe=True)
+            require(isinstance(result, tv_audio.State), "unavailable")
+        self.check()
+        return result
+
+    async def verify_route(self, *, preset=False):
+        require(await self.source() == "apple_tv", "changed")
+        return await self.audio(preset=preset)
+
+    def compile(self, steps):
+        return [replace(c, intent=None, slots=None) for c in self.house.compile(steps)]
+
+    def check_lamps(self, baseline):
+        step = lamps(self.house, self.rec.dim)
+        require(capture(self.house, step) == baseline)
+        return step
+
+    def reconcile(self, *, immediate=False):
+        """Recover levels on readback even if dispatch lost its response.
+
+        A later observation needs the same HA service context or its child.
+        Do not take ownership of someone else's matching manual adjustment.
+        """
+        r = self.rec
+        if not r.pending:
+            return 0
+        current = {p.eid: p for p in lamps(self.house, r.dim).targets}
+        hit = 0
+        for eid, (prior, before, expected, request_id) in tuple(r.pending.items()):
+            now = current.get(eid)
+            if not now or now.identity != prior.identity:
+                del r.pending[eid]
+                continue
+            if now == prior:
+                continue
+            state = self.house.hass.states.get(eid)
+            ctx = getattr(state, "context", None)
+            same = request_id and request_id in (
+                getattr(ctx, "id", None),
+                getattr(ctx, "parent_id", None),
+            )
+            if (
+                now.state == "on"
+                and abs(now.attrs["level"] - expected) <= 1
+                and (same or immediate)
+            ):
+                r.lights[eid] = (before, stamp(self.house, now))
+                hit += 1
+            del r.pending[eid]
+        return hit
+
+    async def illuminate(self, step, changes):
+        if not changes:
+            return
+        steps = [
+            replace(
+                step,
+                targets=tuple(p for p in step.targets if changes.get(p.eid) == value),
+                value=value,
+            )
+            for value in sorted(set(changes.values()))
+        ]
+        self.check()
+        commands = self.compile(steps)
+        request_id = getattr(self.turn.assist.context.context, "id", None)
+        self.rec.pending = {
+            p.eid: (
+                p,
+                self.rec.lights.get(p.eid, (p.attrs["level"],))[0],
+                changes[p.eid],
+                request_id,
+            )
+            for p in step.targets
+            if p.eid in changes
+        }
+        try:
+            receipt = await self.house._dispatch(
+                self.turn.assist, steps, commands, self.check
+            )
+        except BaseException:
+            # Including cancellation. Never issue a second service call or
+            # let a failed readback hide the original timeout.
+            try:
+                self.reconcile(immediate=True)
+            except Exception:
+                _LOGGER.info("Movie light observation still pending")
+            raise
+        hit = self.reconcile(immediate=True)
+        self.check()
+        require(hit == len(changes) == receipt.get("confirmed"), "unconfirmed")
+
+    async def finish(self, baseline):
+        r = self.rec
+        self.check()
+        self.check_lamps(baseline)
+        r.stage = "app"
+        plan = self.app()
+        r.stage = "receiver"
+        old = await self.verify_route(preset=True)
+        r.done.append("route")
+        self.check_lamps(baseline)
+        if plan:
+            r.stage = "app"
+            result = await plan.run(
+                self.house, self.turn.assist.context.context, self.check
+            )
+            if result.get("status") == "sent" and not result.get("verified_app"):
+                # A cold app can take longer than the normal transport turn.
+                # Observe only. Never launch the app a second time.
+                until = time.monotonic() + APP_WAIT
+                while time.monotonic() < until:
+                    await asyncio.sleep(0.15)
+                    self.check()
+                    pending = self.app()
+                    require(
+                        (pending.device, pending.keys, pending.installed)
+                        == (plan.device, plan.keys, plan.installed)
+                    )
+                    if pending.app == plan.installed:
+                        result = {"verified_app": True}
+                        break
+                    require(pending.app in (None, plan.app))
+            require(result.get("verified_app") is True, "unconfirmed")
+            r.done.append("app")
+        r.stage = "volume"
+        self.check_lamps(baseline)
+        require(await self.source() == "apple_tv")
+        if plan:
+            require(self.app().app == plan.installed)
+        result = await tv_audio.volume(self.turn, MOVIE, held=self.tv, baseline=old)
+        require(
+            result.get("confirmed") is True and result.get("level") == self.route.movie,
+            "unconfirmed",
+        )
+        r.done.append("volume")
+        r.stage = "lights"
+        require((await self.verify_route(preset=True)).level == self.route.movie)
+        if plan:
+            require(self.app().app == plan.installed)
+        step = self.check_lamps(baseline)
+        changes = {
+            p.eid: r.dim
+            for p in step.targets
+            if p.state == "on" and p.attrs["level"] > r.dim
+        }
+        await self.illuminate(step, changes)
+        r.done.append("lights")
+        r.phase = "ready"
+        r.stage = "complete"
+        _LOGGER.info("Movie setup verified (%d dimmers)", len(r.lights))
+        return r.result()
+
+    async def warm(self, locks, baseline, woke):
+        r = self.rec
+        try:
+            with locks:
+                first = time.monotonic()
+                observed = False
+                async with asyncio.timeout(WARMUP):
+                    while True:
+                        await asyncio.sleep(POLL)
+                        self.check_lamps(baseline)
+                        source = await self.source()
+                        if source == "busy" and not observed:
+                            continue
+                        if (
+                            source == "off"
+                            and not observed
+                            and "start_requested" in r.done
+                            and time.monotonic() - first < 6
+                        ):
+                            continue
+                        require(source == "apple_tv")
+                        observed = True
+                        if self.state() == "off" and not woke:
+                            # One discrete player wake after the controller and
+                            # its independently pinned receiver agree on input.
+                            await self.audio(preset=False)
+                            self.check_lamps(baseline)
+                            if self.state() == "off":
+                                control = self.house.hass.states.get(self.remote)
+                                require(
+                                    control
+                                    and control.state == "on"
+                                    and not control.attributes.get("restored")
+                                    and self.house.hass.services.has_service(
+                                        "remote", "send_command"
+                                    ),
+                                    "unavailable",
+                                )
+                                self.check()
+                                r.stage = "player"
+                                woke = True
+                                await self.house.hass.services.async_call(
+                                    "remote",
+                                    "send_command",
+                                    {"entity_id": self.remote, "command": ["wakeup"]},
+                                    blocking=True,
+                                    context=self.turn.assist.context.context,
+                                )
+                            continue
+                        if self.state() == "off":
+                            continue
+                        require(self.state() != "unavailable", "unavailable")
+                        if r.app and not self.house.hass.states.get(
+                            self.player
+                        ).attributes.get("source_list"):
+                            continue
+                        await self.finish(baseline)
+                        return
+        except Refusal as exc:
+            r.end(exc.data["status"])
+        except TimeoutError:
+            r.end("unconfirmed")
+        except asyncio.CancelledError:
+            r.end("cancelled")
+            raise
+        except Exception:
+            r.end("unconfirmed")
+        finally:
+            r.task = None
+
+    async def start(self, locks, step):
+        r = self.rec
+        baseline = capture(self.house, step)
+        self.compile([step])
+        player = self.house.hass.states.get(self.player)
+        remote = self.house.hass.states.get(self.remote)
+        require(
+            self.state() != "unavailable"
+            and remote
+            and remote.state == "on"
+            and not remote.attributes.get("restored"),
+            "unavailable",
+        )
+        if r.app:
+            r.stage = "app"
+            catalog = player.attributes.get("source_list")
+            if catalog or self.state() != "off":
+                television.resolve_app(r.app, catalog)
+            if self.state() != "off":
+                self.app()
+            require(
+                self.house.hass.services.has_service("media_player", "select_source"),
+                "not_configured",
+            )
+        r.stage = "route"
+        initial = await self.source()
+        require(initial != "busy", "busy")
+        self.check_lamps(baseline)
+        if initial == "off":
+            result = await viewing.session(
+                self.turn, START, held=r.held, expected="off"
+            )
+            require(
+                result.get("status") in ("ok", "sent")
+                and result.get("source") == "apple_tv",
+                result.get("status", "unconfirmed"),
+            )
+            r.done.append("start_requested")
+        elif self.state() != "off":
+            return await self.finish(baseline)
+        # An accepted request may outlive the response, never the configuration,
+        # paired origin, exact route, or monotonic deadline. No durable queue.
+        self.check()
+        self.turn = copy.copy(self.turn)
+        self.turn.check = self.house.check
+        held = locks.pop_all()
+        try:
+            r.task = asyncio.create_task(self.warm(held, baseline, False))
+        except BaseException:
+            held.close()
+            raise
+        return r.result()
+
+    def transport(self, action):
+        cmd = television.prepare_transport(self.house, dict(action=action, room="here"))
+        require(cmd.keys == (self.player, self.remote))
+        require(cmd.content and cmd.app, "unknown_content")
+        if self.rec.app:
+            current = self.app()
+            require(current.app == current.installed)
+        return cmd
+
+    def pause_stamp(self, cmd):
+        return (
+            cmd.app,
+            cmd.content,
+            getattr(self.house.hass.states.get(self.player), "last_changed", None),
+        )
+
+    async def change(self, action, step):
+        r = self.rec
+        resume = action == "resume"
+        r.stage = action
+        r.done = []
+        if action != "restore":
+            await self.verify_route()
+            cmd = self.transport("resume" if resume else "pause")
+            if resume:
+                require(cmd.state == "paused" and r.paused == self.pause_stamp(cmd))
+            else:
+                require(cmd.state in ("playing", "paused"))
+                result = await cmd.run(
+                    self.house, self.turn.assist.context.context, self.check
+                )
+                require(result.get("status") == "ok", "unconfirmed")
+                r.done.append("paused")
+                paused = self.transport("resume")
+                require(
+                    paused.state == "paused"
+                    and (paused.app, paused.content) == (cmd.app, cmd.content)
+                )
+                r.paused = self.pause_stamp(paused)
+        self.check()
+        current = capture(self.house, lamps(self.house, r.dim))
+        original = capture(self.house, step)
+        changes = {}
+        for eid, (before, expected) in tuple(r.lights.items()):
+            if expected != current.get(eid) or expected != original.get(eid):
+                # A person touched a lamp. Relinquish it even if the level later matches.
+                r.preserved += 1
+                del r.lights[eid]
+                continue
+            goal = r.dim if resume else before
+            if expected[0].attrs["level"] != goal:
+                changes[eid] = goal
+        await self.illuminate(step, changes)
+        r.done.append("lights")
+        if resume:
+            await self.verify_route()
+            require(self.pause_stamp(self.transport("resume")) == r.paused)
+            result = await cmd.run(
+                self.house, self.turn.assist.context.context, self.check
+            )
+            require(result.get("status") == "ok", "unconfirmed")
+            r.done.append("resumed")
+            r.paused = None
+        r.phase = {"break": "break", "resume": "ready", "restore": "restored"}[action]
+        r.stage = "complete"
+        r.reason = None
+        result = r.result()
+        if resume:
+            result.pop("volume", None)
+        return result
+
+    async def report(self):
+        r = self.rec
+        result = r.result()
+        if r.phase in ("ready", "break"):
+            now = await self.verify_route()
+            result["volume"] = now.level
+            result["muted"] = now.muted
+            if r.app:
+                plan = self.app()
+                require(plan.app == plan.installed)
+                result["app"] = plan.installed
+            current = capture(self.house, lamps(self.house, r.dim))
+            result["manual_changes"] = sum(
+                expected != current.get(eid) for eid, (_, expected) in r.lights.items()
+            )
+            result["playback"] = self.state()
+            if result["manual_changes"] or now.muted or now.level != self.route.movie:
+                result["adjusted"] = True
+        return result
+
+
+async def session(turn, args):
+    action = options(args)
+    house = turn.house
+    held = viewing.resources(turn)
+    require(
+        held[3] == 3
+        and house.policy.get("lights") is True
+        and house.policy.get("playback") is True
+        and house.policy.get("follow_device_area") is True
+        and turn.origin
+        == (
+            house.policy.get("device_id"),
+            house.policy.get("satellite_id"),
+            house.here,
+        ),
+        "blocked",
+    )
+    r = house.movies.get(house.here)
+    if r:
+        require(r.origin == turn.origin and r.held == held)
+        if time.monotonic() - r.at >= MAX_AGE:
+            house.movies.pop(house.here)
+            r = None
+    if r and r.pending and not r.task and r.phase == "stopped":
+        Operation(turn, r).reconcile()
+    if action == "cancel":
+        require(r and r.task and r.phase == "starting", "not_running")
+        r.stop = True
+        return {"status": "ok", "phase": "cancelling", "confirmed": list(r.done)}
+    if action == "status":
+        require(r, "no_session")
+        return await Operation(turn, r).report()
+    if r and r.task:
+        if (
+            not r.stop
+            and action == "start"
+            and (r.app, r.dim)
+            == (
+                args.get("app"),
+                args.get("dim", 15),
+            )
+        ):
+            return r.result()
+        raise Refusal("busy")
+    if action == "start":
+        app, dim = args.get("app"), args.get("dim", 15)
+        if r and r.phase in ("ready", "break"):
+            source = await Operation(turn, r).source()
+            if source != "off":
+                require(
+                    (r.app, r.dim) == (app, dim) and r.phase == "ready",
+                    "active_session",
+                )
+                return await Operation(turn, r).report()
+        if r and r.phase == "stopped" and r.lights:
+            raise Refusal("restore_first")
+        previous = r
+        r = Record(turn.origin, held, app, dim)
+        if previous and previous.phase == "ready":
+            # A separate shutdown may have left these lamps dimmed. Preserve
+            # the original levels only if the exact fixtures are untouched.
+            current = capture(house, lamps(house, dim))
+            r.lights = {
+                k: entry
+                for k, entry in previous.lights.items()
+                if current.get(k) == entry[1]
+            }
+    else:
+        require(r, "no_session")
+        require(
+            (action == "break" and r.phase == "ready")
+            or (action == "resume" and r.phase == "break")
+            or (
+                action == "restore"
+                and (
+                    r.phase in ("ready", "break") or (r.phase == "stopped" and r.lights)
+                )
+            ),
+            "not_running",
+        )
+    op = Operation(turn, r)
+    step = lamps(house, r.dim)
+    with ExitStack() as locks:
+        locks.enter_context(house.reserve((*held[0], *(p.eid for p in step.targets))))
+        house.movies[house.here] = r
+        if action == "restore":
+            r.stop = False
+        try:
+            op.check()
+            async with asyncio.timeout(8.4):
+                if action == "start":
+                    return await op.start(locks, step)
+                return await op.change(action, step)
+        except asyncio.CancelledError:
+            r.end("unconfirmed")
+            raise
+        except Refusal as exc:
+            return r.end(exc.data["status"])
+        except Exception:
+            return r.end("unconfirmed")
