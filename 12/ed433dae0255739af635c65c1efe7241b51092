@@ -1,0 +1,31 @@
+apps/sensing/radar/ods.py
+  s_b8455609f46d52::t_be83454c9a3fcb 209-217
+  s_b8455609f46d52::t_239e163fd06fac 42,44,70-76,81,83-86,116-126,129-130,133,137-139,141-143,145-175,181-182,188,190,193,201-202,204-205,219,222-228,230-233,236,241-242,246-254,256-257,263-267,269-271,277-278
+apps/sensing/test_ods.py
+  s_b8455609f46d52::t_02fa32e62ddee8 261,273-285,373
+  s_b8455609f46d52::t_de124057cc4512 5,7,81-83,85,89,93,98,106,133-134,139-140,162-180,188,190-192,194-260,262-272,301-338,341-355,363-372,374-377,396
+docs/commissioning.md
+  s_b8455609f46d52::t_be83454c9a3fcb 137-141
+docs/ods-decoder.md
+  s_b8455609f46d52::t_be83454c9a3fcb 27,79-85,87,89-100,110,115-117,124
+STATUS.md
+  s_b8455609f46d52::t_be83454c9a3fcb 52
+apps/sensing/radar/ods_fixture.py
+  s_b8455609f46d52::t_f14f496f95ff6a 9,12,75-102,104-105,108-110,121-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "12ed433dae0255739af635c65c1efe7241b51092",
+  "prompts": {},
+  "sessions": {
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
