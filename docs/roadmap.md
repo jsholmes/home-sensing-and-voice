@@ -27,6 +27,8 @@ For the [optional household tools](../apps/voice/NATIVE_ASSIST.md), run syntheti
 
 **Camera bench.** The [offline monitor](camera-bench.md) covers the decoder and recovery portion of item 03. Run `make check-cameras` to verify the synthetic baseline. Optics, concurrent physical feeds and motion inference remain open.
 
+**Person events.** The [offline benchmark](person-benchmark.md) freezes how entry, dwell, exit and unknown time are scored before comparing detectors. Run `.venv/bin/python -m apps.sensing.person_benchmark` to check day and night examples. Field accuracy remains unmeasured.
+
 **Zone pilot.** [Rehearse the doorway trial](commissioning.md) with `make demo-zones`. Verify event coverage and source timestamps before private commissioning. Live adapters, timing calibration and held-out comparisons remain open.
 
 ## First integration review
