@@ -25,6 +25,7 @@ from .home_model import (
     select,
     summarize_history,
 )
+from .television import position as seek_position
 from .television import prepare_transport, resolve as resolve_tv, television, tv_binding
 from . import cinema, room_program, savant, tv_audio, viewing
 
@@ -106,7 +107,7 @@ async def recent(hass, points, args, here, aliases):
 def is_write(name, args):
     if name in ("tv_volume", "viewing_session", "movie_night"):
         return args.get("action") != "status"
-    if name == "combined_control":
+    if name in ("combined_control", "tv_position"):
         return True
     if name == "television":
         return args.get("action") not in ("status", "video_apps", "find_app")
@@ -482,6 +483,11 @@ class HouseholdTurn:
 
                     args = {**args, "room": canonical(args["room"], house.aliases)}
                 return await self.legacy.call(name, args)
+            if name == "tv_position":
+                result = await seek_position(self, args)
+                if result.get("advanced") is True:
+                    self.video_started = True
+                return result
             if name == "movie_night":
                 result = await cinema.session(self, args)
                 if (

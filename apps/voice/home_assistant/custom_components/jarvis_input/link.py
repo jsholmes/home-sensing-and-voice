@@ -177,6 +177,7 @@ class Channel:
                             "home_history",
                             "home_control",
                             "room_prepare",
+                            "tv_position",
                             "movie_night",
                             "room_run",
                             "combined_control",
@@ -194,7 +195,8 @@ class Channel:
                             9
                             if obj["name"] in ("room_run", "movie_night")
                             else 6
-                            if obj["name"] in ("home_control", "viewing_session")
+                            if obj["name"]
+                            in ("home_control", "viewing_session", "tv_position")
                             else 4
                         ):
                             data = await dispatch(obj["name"], obj.get("args"))

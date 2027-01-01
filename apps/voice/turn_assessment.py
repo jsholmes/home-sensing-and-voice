@@ -41,6 +41,9 @@ When web_lookup is offered, a public fact search or a movie identification
 request with plot or cast clues warrants a lookup before asking for more.
 A public performer clue is not biometric identification. A search cannot prove
 private viewing history. A failed lookup is different from refusing to try.
+For tv_position require a confirmed change or an already matched target. An
+unconfirmed seek or next episode must never be described as a success. A
+fixed skip is no substitute for a precise time, episode, ad or chapter.
 For movie_night, sent acknowledges a single bounded setup in progress. It proves neither
 readiness nor physical movement. A ready session confirms the route, selected app when
 requested, movie volume and the eligible dimmers. It never proves title playback.
@@ -259,6 +262,17 @@ def evidence(d):
                         and type(s.get("confirmed")) is int
                         and 0 <= s["confirmed"] <= s["targets"] <= total
                     ]
+        if (
+            item["name"] == "tv_position"
+            and isinstance(result, dict)
+            and isinstance(c.get("arguments"), dict)
+        ):
+            action = c["arguments"].get("action")
+            if action in ("back", "forward", "restart", "jump", "next_episode"):
+                item["action"] = action
+            for flag in ("advanced", "already", "confirmed"):
+                if type(result.get(flag)) is bool:
+                    item[flag] = result[flag]
         if (
             item["name"] == "movie_night"
             and isinstance(result, dict)

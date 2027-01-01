@@ -259,6 +259,33 @@ Check the app, measured sound and lamp levels, move one lamp by hand, then
 verify break, resume and restore. Check the existing room shutdown separately.
 Keep configuration and field observations in the private runbook.
 
+### Playback position
+
+With a commissioned local viewing profile and paired media programs, the
+adapter offers `tv_position_version` 1. The bridge requires both peers to
+participate. Earlier peers keep the ordinary playback keys. Use the active
+player in the speaking area only. Examples include “Go back exactly 45
+seconds”, “Jump to one hour and twelve minutes”, “Restart this movie from
+the beginning” and “Play the next episode”.
+
+* Home Assistant checks the bound player, remote, selected input and player
+  capability before issuing a single seek or next-track command. This cannot
+  wake equipment, start a source, press an arbitrary key or change rooms.
+* Require a recent timestamp and stable program identity. Seek within a
+  finite duration. Account for elapsed play time and preserve play or pause.
+  Confirm with a newer position observation. A missing update is uncertain.
+* Next episode requires a numbered series. Confirm a new item one episode
+  ahead within the same series, season and app. The app can ignore the
+  command or change to a different item. Never retry or claim that an
+  uncertain operation succeeded. Keep program IDs and titles inside HA.
+* Ask for units for two-part times. A standard skip cannot stand in for
+  seconds, chapters, ads, language tracks or credits.
+
+Run `python -m unittest test_playback_position test_paired_tools` in the
+voice app with the development environment. To withdraw the capability,
+restore the previous bridge and component together and restart Core. No
+profile or permission change is needed.
+
 ### End a viewing session
 
 “Turn off the Apple TV” and “I'm done playing” can end an active projection
