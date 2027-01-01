@@ -50,7 +50,11 @@ async def preferences(tools, trace):
         # A near-repeat in the last 15 minutes may defer a speculative response.
         # This is a cost optimization only, never evidence of intent.
         end = tools.turn.times.get("input_end")
-        if (
+        if getattr(tools, "effect_review", None) is not None:
+            # Let the voice model run in parallel with recognition. Never wait
+            # on a guessed speech duration for an unrelated question.
+            tools.head_start = 0
+        elif (
             end
             and trace.data.get("followup")
             and options
@@ -183,15 +187,29 @@ async def direct(ws, trace, tools, options, request, pending, mark, put):
             if not await listen_for_caption(ws, trace, pending):
                 return False
     text = caption(trace.data)
-    matches = [s for s in options if text and s.plan.matches(text, s.hall)]
-    if len(matches) == 1 and not tools.used and not tools.broken and not tools.sequence:
+    semantic = getattr(tools, "effect_review", None) is not None
+    match = (
+        tools.learning.resolve(tools.area, text, options, semantic=semantic)
+        if text and options and (not semantic or not trace.data.get("followup"))
+        else None
+    )
+    if match and not tools.used and not tools.broken and not tools.sequence:
         # Recheck owner controls and identity after ASR, including other-room changes.
         try:
-            current = await asyncio.to_thread(tools.learning.match, tools.area, text)
+            current = await asyncio.to_thread(
+                tools.learning.match, tools.area, text, semantic=semantic
+            )
         except Exception:
             trace.event("learning_unavailable")
             current = None
-        if current == matches[0] and not tools.turn.finished.is_set():
+        if (
+            current == match
+            and not tools.turn.finished.is_set()
+            and tools.turn.paired.is_set()
+            and tools.turn.trace is trace
+            and trace.data.get("voice_area") == tools.area
+            and caption(trace.data) == text
+        ):
             p = current.plan
             meta = trace.data["learning"] = dict(
                 id=p.id,
@@ -273,7 +291,9 @@ async def remember(book, trace, previous):
                 if last:
                     await asyncio.to_thread(book.flag, last.plan.id, "correction")
                     trace.event("skill_correction")
-        sid = await asyncio.to_thread(book.observe, data)
+        sid = await asyncio.to_thread(
+            book.observe, data, lesson=getattr(trace, "checked_lesson", None)
+        )
         if sid:
             if "learning" not in data:
                 calls = candidates(data)

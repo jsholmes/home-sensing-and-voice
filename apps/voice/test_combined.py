@@ -687,6 +687,102 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         book.observe(self.t.trace.data)
         return book
 
+    async def test_semantic_learning_requires_a_real_pair_and_rechecks_its_identity(
+        self,
+    ):
+        import tempfile
+        from pathlib import Path
+        from fast_control import CHIME, remember
+        from room_skills import Learning, caption
+        from live_session import generate
+        from test_room_skills import Wire
+
+        book = Learning(
+            Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        )
+        self.light = replace(self.light, room=ROOM)
+        self.points = [self.light]
+        self.tools.enable_programs(media=True)
+        self.tools.enable_effect_review(AsyncMock(return_value="SELF_CONTAINED"))
+        self.tools.learning = book
+        words = (
+            "Please extinguish the lights in here and let the television roll again."
+        )
+        self.t.trace.input(words, "complete", "realtime")
+        self.t.mark("input_end")
+        self.t.mark("submitted")
+        results = await self.run_batch(
+            [
+                proposal(
+                    "home_control",
+                    dict(steps=[dict(kind="light", action="off", room="here")]),
+                    "c",
+                ),
+                proposal("television", TV, "d"),
+            ]
+        )
+        self.assertEqual([r["status"] for r in results.values()], ["ok", "ok"])
+        self.t.trace.finish("answer_written", None, self.t.times, True)
+        await remember(book, self.t.trace, None)
+        exact = caption(self.t.trace.data)
+        skill = book.match(ROOM, exact, semantic=True)
+        self.assertIsNotNone(skill)
+        self.assertIsNone(book.match(ROOM, exact))
+        self.assertIsNone(book.match(OTHER, exact, semantic=True))
+        self.assertIsNone(book.match(ROOM, exact + " later", semantic=True))
+        self.assertIsNone(
+            book.match(ROOM, exact.replace("extinguish", "raise"), semantic=True)
+        )
+        self.assertNotIn("extinguish", str(book.report()))
+        self.assertNotIn(b"extinguish", book.path.read_bytes())
+        self.assertIsNone(Learning(book.folder).match(ROOM, exact, semantic=True))
+        self.assertEqual(skill.count, 2)
+        for changed in (False, True):
+            self.t = Turn(2, True, False)
+            self.t.paired.set()
+            self.t.trace = Record(None, 2, "s", self.t.start, "voice", "asr")
+            self.t.trace.data["voice_area"] = ROOM
+            self.t.trace.input(words, "complete", "realtime")
+            self.turn = self.new_turn()
+            self.player.state = "paused"
+            self.points = [self.light]
+            self.calls.clear()
+            self.tools = Tools(None, None, self.t, True, None, native=True, area=ROOM)
+            self.tools.combined = True
+            self.tools.enable_programs(media=True)
+            review = AsyncMock(
+                side_effect=AssertionError("exact repeats cannot need another review")
+            )
+            self.tools.enable_effect_review(review)
+            self.tools.learning = book
+            wire = Wire()
+            if changed:
+                self.policy["apple_tvs"][ROOM] = "replacement"
+                wire.answer()
+            async with asyncio.timeout(2):
+                await generate(
+                    wire,
+                    {},
+                    self.t.offer,
+                    self.t.mark,
+                    tools=self.tools,
+                    trace=self.t.trace,
+                )
+            review.assert_not_awaited()
+            self.assertEqual(self.wire[-1]["name"], "combined_control")
+            self.assertEqual(self.wire[-1]["args"]["_expect"], skill.stamp)
+            if changed:
+                self.assertFalse(self.calls)
+                self.assertFalse(book.available(ROOM))
+                self.assertEqual(wire.sent[-1]["response"]["tools"], [])
+            else:
+                self.assertEqual(len(self.calls), 2)
+                self.assertTrue(self.tools.completed_locally)
+                self.assertEqual(self.t.outgoing.get_nowait(), CHIME)
+                self.assertEqual(
+                    [m["type"] for m in wire.sent], ["input_audio_buffer.commit"]
+                )
+
     async def test_pair_learns_and_rechecks_both_bound_targets(self):
         book = await self.teach()
         skill = book.match(ROOM, "turn off the landing lights and resume the tv")

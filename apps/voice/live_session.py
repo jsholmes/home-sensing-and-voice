@@ -474,10 +474,13 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
         parsed.append((call, args))
     names = [c.get("name") for c, _ in parsed]
     # One decision on the original calls, before any possible lower-level route.
-    refusal = await effect_review.check(
+    decision = await effect_review.check(
         tools, [(call.get("name"), args) for call, args in parsed]
     )
-    if refusal is not None:
+    checked = isinstance(decision, effect_review.Agreement)
+    kwargs = {"agreement": decision} if checked else {}
+    if decision is not None and not checked:
+        refusal = decision
         for call, args in parsed:
             if trace:
                 row = trace.begin(call.get("name"), args, "model", call["call_id"])
@@ -507,7 +510,7 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
         )
         for entry in logs:
             entry["program"] = True
-        results = await tools.program([(c["name"], a) for c, a in parsed])
+        results = await tools.program([(c["name"], a) for c, a in parsed], **kwargs)
         for i, (call, _) in enumerate(parsed):
             if trace:
                 trace.end(logs[i], results[i])
@@ -536,7 +539,9 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
         )
         for entry in entries:
             entry["combined_plan"] = True
-        results = await tools.invoke_combined({c["name"]: a for c, a in parsed})
+        results = await tools.invoke_combined(
+            {c["name"]: a for c, a in parsed}, **kwargs
+        )
         for i, (call, _) in enumerate(parsed):
             result = results[call["name"]]
             if trace:
@@ -588,7 +593,7 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
                 tools.used = True
             data = {"status": "one_command_at_a_time"}
         elif tools:
-            data = await tools.invoke(name, args)
+            data = await tools.invoke(name, args, **kwargs)
             if getattr(tools, "read_only_retry", False) is True:
                 tools.used = True
         else:
@@ -757,7 +762,9 @@ async def generate(
         elif native:
             request["instructions"] += home_tools.NAMED_TV
         if getattr(tools, "effect_review", None) is not None:
-            request["instructions"] += effect_review.RETRY_RULES
+            request["instructions"] += effect_review.PLAN_RULES
+            if getattr(tools, "viewing", False) is True:
+                request["instructions"] += effect_review.DISPLAY_CONTRACT
         if can_flag(tools, trace):
             request["tools"].append(REVIEW)
             request["instructions"] += REVIEW_RULES
@@ -845,14 +852,41 @@ async def generate(
             if count:
                 mark("preamble")
             mark("lookup_start")
+            results = []
             async for item in tool_outputs(rooms, calls, tools, approved, seen, trace):
+                results.append(json.loads(item["output"]))
                 await send(ws, "conversation.item.create", item=item)
             mark("lookup_end")
             looked_up += 1
             calling, audible = False, False
             if getattr(tools, "read_only_retry", False) is True and not tools.used:
                 request = dict(
-                    request, tools=effect_review.read_tools(request["tools"])
+                    request,
+                    tools=effect_review.read_tools(request["tools"]),
+                    instructions=request["instructions"] + effect_review.RETRY_RULES,
+                )
+            elif results and all(
+                isinstance(result, dict)
+                and result.get("status") in ("intent_mismatch", "review_unavailable")
+                and result.get("dispatched") is False
+                for result in results
+            ):
+                request = dict(
+                    request,
+                    tools=[],
+                    tool_choice="none",
+                    instructions=STYLES[voice_style] + effect_review.REFUSED_RULES,
+                )
+            elif (
+                results == [{"status": "sent"}]
+                and getattr(tools, "used", False) is True
+            ):
+                # A bare dispatch receipt proves no state change, for any device.
+                request = dict(
+                    request,
+                    tools=[],
+                    tool_choice="none",
+                    instructions=STYLES[voice_style] + effect_review.SENT_RULES,
                 )
             if looked_up >= rounds or (tools and tools.used):
                 request = {**request, "tool_choice": "none"}
