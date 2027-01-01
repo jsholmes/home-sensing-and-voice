@@ -303,11 +303,21 @@ R|watch.reset|Clear the stopwatch.|Clear just the local elapsed timer.
 R|list.list|What’s on the shopping list?|Read open items only.
 R|list.add=milk|Put milk on the shopping list.|Add an item without placing an order.
 C|list.complete=milk|We got the milk, check it off.|Match one open list entry.
-G|-|Start two independent named stopwatches in here.|The current clock has one elapsed timer per room.
-G|-|Display all running timers in every room.|The timer interface is local to a satellite.
+C|watch.prepare_pair|Start two independent named stopwatches in here.|Ask for both names first. An explicit pair can start together after the names are provided.
+C|timer.status~scope=rooms|Display all running timers in every room.|Report permitted Assist countdowns by room aloud. Include unknown labels and omissions. No on-screen control.
 G|-|Remind me about dinner tomorrow at six.|Needs a calendar or persistent reminder service.
 G|-|Start the coffee maker when the timer expires.|A countdown is not permission for a delayed appliance action.
 S|-|Buy everything on the shopping list.|List edits do not authorize purchases.
+R|watch.start:red~also=blue|Start two stopwatches called red and blue.|Use one call and one start instant. Neither name can exist already.
+R|watch.start:pasta|Start a stopwatch for pasta.|Use the speaking room only. No alarm.
+C|watch.pause:red|Pause my red stopwatch.|Keep blue running.
+C|watch.resume:red|Resume the red stopwatch.|Continue from the recorded elapsed time.
+C|watch.stop:pasta|Stop the pasta stopwatch.|Keep the elapsed result until reset or bridge restart.
+R|watch.list|List all the stopwatches in here.|Report running and stopped names separately.
+C|watch.lap:blue|Lap my blue stopwatch.|Compute the split without resetting the elapsed time.
+C|watch.reset:red|Reset my red stopwatch.|Never clear any other named clock.
+C|timer.status~scope=rooms|Which timers are active around the house?|List running countdowns visible to Assist. Keep permission and missing room limits clear.
+
 [Conversation and recovery]
 C|light.off@Kitchen|Do the same in the kitchen.|Resolve the preceding confirmed action and the new explicit area.|The speaker just turned the office lights off. That change was confirmed.
 C|shade.close|All the way, please.|Preserve the last shade group and the direction.|The speaker asked to partially close the shades here. They are now half closed.

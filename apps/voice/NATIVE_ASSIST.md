@@ -51,10 +51,9 @@ or service is required. Older peers keep the previous behavior.
   controller and the active source, confirms the lights, then ends Apple TV
   viewing. A game on a different input blocks the plan. A viewing change
   requires explicit current speech, must come last, and cannot be conditional.
-* “Start a stopwatch”, “lap”, “how long has it been?”, “pause the stopwatch”,
-  “resume”, “stop” and “reset the stopwatch” use a monotonic timer per room.
-  It survives conversation changes and is cleared by a bridge restart. Use
-  the countdown timer for an alarm.
+* “Start stopwatches called tea and rice.” “Lap the tea stopwatch.” “What’s running?”
+  [Room clocks](#room-clocks) keep those elapsed times independent. “Which timers are
+  active around the house?” checks visible countdowns separately.
 * “Search for a TV app” with an app name checks the paired player's app list
   without launching anything. “Open the App Store” opens only a unique,
   advertised App Store. The person at the TV handles installs, PINs and payment.
@@ -109,6 +108,16 @@ Run `python -m unittest test_household_goals test_room_program test_combined tes
 with fixtures before enabling. To disable the feature, remove the bridge opt-in
 and restart the bridge while idle. Restore the matching adapter tree and
 restart Core for a full rollback. Keep the existing private profiles intact.
+
+### Room clocks
+
+Use a stopwatch to count up without sounding an alarm. “Start a stopwatch” still works. “Start two stopwatches called pasta and sauce” uses one start instant. If you ask for two without naming them, give both names when asked, within 45 seconds in that room. You can always repeat the full request with both names.
+
+* “Pause the pasta stopwatch” leaves sauce running. “Resume the pasta stopwatch” continues from that elapsed time. A lap records a split and keeps counting.
+* “List my stopwatches” includes stopped results. “Reset the sauce stopwatch” clears just that one. If multiple exist, use the name, or “unnamed” for the original one. A conflicting pair, duplicate name or full room starts neither new clock.
+* There are up to eight independent clocks per speaking area. Elapsed time uses a monotonic clock. A bridge restart clears the watches and any pending request for names.
+
+Countdown timers belong to Home Assistant. “Which timers are running in every room?” reads the timer status available to the speaking satellite. The summary is spoken. Where HA supplies a device with a clear area, give that area alongside the remaining time. Otherwise report an unknown room. Include totals, paused state when requested and any omissions past the first twelve. Running timers come first. No remote controls or delayed household commands are added.
 
 ### Bathroom path
 

@@ -16,6 +16,8 @@ TIMERS = {
 
 
 def timer_input(args):
+    if args == {"action": "status", "scope": "rooms"}:
+        return TIMERS["status"], {}
     if not isinstance(args, dict) or args.keys() - {"action", "name", "seconds"}:
         raise Refusal("invalid")
     action = args.get("action")
@@ -50,20 +52,59 @@ def shopping_input(args):
     return action, clean(args["item"], 96)
 
 
-def timer_result(data):
+def room_label(hass, device):
+    """Resolve a permitted timer's current device area. Never expose IDs."""
+    from homeassistant.helpers import area_registry as ar, device_registry as dr
+
+    if not isinstance(device, str) or not device:
+        return None
+    entry = dr.async_get(hass).async_get(device)
+    if not entry or entry.disabled_by or not entry.area_id:
+        return None
+    area = ar.async_get(hass).async_get_area(entry.area_id)
+    return clean(area.name, 48) if area else None
+
+
+def timer_result(data, *, room_for=None):
     slots = getattr(getattr(data, "original", None), "speech_slots", None) or {}
-    if "timers" not in slots:
+    rows = slots.get("timers") if isinstance(slots, dict) else None
+    if not isinstance(rows, list) or any(not isinstance(t, dict) for t in rows):
         return {"status": "unconfirmed"}
     timers = []
-    for timer in slots["timers"][:12]:
+    active = unlocated = 0
+    if room_for is not None:
+        if any(
+            type(t.get("is_active")) is not bool
+            or type(t.get("total_seconds_left")) is not int
+            for t in rows
+        ):
+            return {"status": "unconfirmed"}
+        active = sum(t["is_active"] for t in rows)
+        rows = sorted(rows, key=lambda t: (not t["is_active"], t["total_seconds_left"]))
+    for timer in rows[:12]:
         left = timer.get("total_seconds_left")
         item = {"name": clean(timer.get("name"), 48)}
         if type(left) is int:
-            item["seconds_left"] = left
-        if isinstance(timer.get("is_active"), bool):
+            item["seconds_left"] = max(0, left)
+        if type(timer.get("is_active")) is bool:
             item["running"] = timer["is_active"]
+        if room_for is not None:
+            device = timer.get("device_id")
+            room = room_for(device) if isinstance(device, str) and device else None
+            if room and clean(room, 48) and clean(room, 48) != device:
+                item["room"] = clean(room, 48)
+            else:
+                unlocated += 1
         timers.append(item)
-    return {"status": "ok", "timers": timers, "total": len(slots["timers"])}
+    out = {"status": "ok", "timers": timers, "total": len(rows)}
+    if room_for is not None:
+        out.update(
+            scope="visible_rooms",
+            running=active,
+            omitted=len(rows) - len(timers),
+            unlocated=unlocated,
+        )
+    return out
 
 
 class Assist:
@@ -180,6 +221,11 @@ class Assist:
         check()
         data = await self.invoke(key, slots)
         if args["action"] == "status":
+            check()
+            if args.get("scope") == "rooms":
+                return timer_result(
+                    data, room_for=lambda device: room_label(self.hass, device)
+                )
             return timer_result(data)
         return {
             "status": "ok",

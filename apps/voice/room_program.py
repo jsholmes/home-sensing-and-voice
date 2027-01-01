@@ -52,10 +52,9 @@ SPEC = ht.tool(
 )
 
 RULES = """
-Use stopwatch alone for elapsed time, timing an activity without a duration or
-a count-up. Say just “Started.” after starting. A lap keeps it running. It is local to this room and resets on a
-bridge restart. Use timer for a duration with an alarm. Never ask for a duration
-for a stopwatch. For an app search or installation question, call find_tv_app with the exact app name. Do not confuse a TV app with a movie. If absent and store_available
+Use stopwatch for timing without an alarm. Start two named watches with ONE call, name and also. If two names are missing call prepare_pair, then ask what to call them. On a quick reply with two names use ONE start with name and also. Never invent labels. Name one watch to pause, lap, resume, stop or reset it. Clear the stopwatch means reset. Use list only to read all. The bridge handles ambiguous names. Watches end on bridge restart. A lap keeps counting. After starting, say just “Started.”
+Use timer for a countdown with an alarm. For a named timer use status and its name only. Use scope rooms ONLY for an explicit request across rooms. Give room and remaining time for running timers only unless asked for paused ones. Mention omitted results and unknown rooms. This is a spoken summary limited to visible timers. Never claim to have displayed a screen. No cross-room edits. A timed intermission with automatic playback is unsupported. Offer a manual break or an alarm instead, and wait for the choice.
+For an app search or installation question, call find_tv_app with the exact app name. Do not confuse a TV app with a movie. If absent and store_available
 offer to open the App Store. Only after an explicit request to open it, use
 television open_store. Never install or pay. Never substitute a similar app.
 For independent lights/shades together with TV pause or resume, send home_control
@@ -1005,40 +1004,303 @@ FIND_APP = ht.tool(
 
 STOPWATCH = ht.tool(
     "stopwatch",
-    "Room stopwatch for elapsed time. No alarm or countdown. Memory only until a bridge restart.",
+    "Room count-up clock, no alarm. Optional name. To start two at once use name AND also in this ONE call. If two requested without names, prepare_pair asks for both. list reads every watch in the speaking room. Memory only.",
     ht.obj(
         {
             "action": ht.choices(
-                "start", "status", "pause", "resume", "lap", "stop", "reset"
-            )
+                "start",
+                "status",
+                "pause",
+                "resume",
+                "lap",
+                "stop",
+                "reset",
+                "list",
+                "prepare_pair",
+            ),
+            "name": ht.NAME,
+            "also": ht.NAME,
         },
         "action",
     ),
 )
 
 
+def watch_label(value):
+    if not isinstance(value, str):
+        return None
+    value = " ".join(value.split()).casefold()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9 '-]{0,30}[a-z0-9]|[a-z0-9]", value):
+        return None
+    if value in (
+        "all",
+        "also",
+        "every",
+        "both",
+        "another",
+        "here",
+        "default",
+        "untitled",
+        "stopwatch",
+        "the",
+        "first",
+        "other",
+        "second",
+        "new",
+        "one",
+        "two",
+    ) or re.search(r"\b(?:and|or|then|timer|timers|stopwatches?|please)\b", value):
+        return None
+    return value
+
+
+def timer_scope(words, args):
+    """Label visible timers only when the user requested a room breakdown."""
+    text = " ".join(words.casefold().split()) if isinstance(words, str) else ""
+    whole = bool(
+        re.search(r"\b(?:timers?|countdowns?)\b", text)
+        and re.search(
+            r"\b(?:(?:all|every|each|other|both|different) rooms?|whole house|by room|around the house|across the house|throughout the house|everywhere)\b",
+            text,
+        )
+    )
+    if whole:
+        if args.get("action") != "status" or set(args) - {"action", "scope"}:
+            return None
+        if re.search(
+            r"\b(?:cancel|stop|delete|add|set|remove|pause|start|reset|resume|increase|decrease|clear)\b",
+            text,
+        ):
+            return None
+        return {"action": "status", "scope": "rooms"}
+    if "scope" in args:
+        spoken = named_countdown(words)
+        if (
+            spoken
+            and args.get("action") == "status"
+            and set(args) <= {"action", "name", "scope"}
+            and args.get("name", spoken).casefold() == spoken
+        ):
+            return {"action": "status", "name": spoken}
+        return None
+    return args
+
+
+def match_clock(words, args):
+    """Require explicit names for named clock changes, including parallel starts."""
+    if not isinstance(words, str) or len(words) > 260:
+        return False
+    text = " ".join(
+        re.sub(r"[,.!?\"“”]", " ", words.casefold().replace("’", "'"))
+        .replace("stop watch", "stopwatch")
+        .split()
+    )
+    action = args.get("action")
+    if re.search(
+        r"\b(?:don't|cancel my timer|do not|never|not|except|when|once|after|unless|until|in the|in my|in another|in our|elsewhere|upstairs|downstairs|tomorrow|later|instead)\b",
+        text,
+    ):
+        return False
+    if re.search(
+        r"\b(?:timers?|alarms?|seconds?|minutes?|hours?|countdowns?)\b", text
+    ) and action not in ("status", "list"):
+        return False
+    labels = [watch_label(args[k]) for k in ("name", "also") if k in args]
+    if "also" in args and ("name" not in args or action != "start"):
+        return False
+    if not all(labels) or len(set(labels)) != len(labels):
+        return False
+    if re.search(
+        r"\b(?:don't|do not|turn|switch|open|close|start (?:a |the )?(?:film|movie|game)|play my|instead of)\b",
+        text,
+    ):
+        return False
+    if "unnamed" in labels and action == "start":
+        return False
+    if (
+        action == "start"
+        and not labels
+        and "stopwatch" not in text
+        and not re.search(
+            r"\b(?:time me|start timing|time this|time how long|count up|time us)\b",
+            text,
+        )
+    ):
+        return False
+    if (
+        not labels
+        and "stopwatch" not in text
+        and action not in ("start", "status", "list")
+    ):
+        return action in ("lap", "resume", "stop", "pause", "reset") and text in (
+            action,
+            action + " it",
+            action + " please",
+        )
+
+    if action == "prepare_pair":
+        return not labels and bool(
+            re.search(r"\b(?:two|2|a pair of)\b.*\bstopwatches\b", text)
+        )
+    if len(labels) == 2 and action == "start" and "stopwatch" not in text:
+        return bool(
+            re.fullmatch(
+                r"(?:please )?(?:(?:begin|start)(?: them| both)?(?: as| called)? |(?:name|call) them )?"
+                + re.escape(labels[0])
+                + r" (?:and|plus) "
+                + re.escape(labels[1])
+                + r"(?: please)?",
+                text,
+            )
+        )
+    if labels or "stopwatch" in text:
+        if "stopwatch" not in text and not (
+            action in ("status", "list", "lap", "stop", "pause", "resume") and labels
+        ):
+            return False
+        if action == "list":
+            return not labels
+        if action != "status" and not re.search(
+            {
+                "start": r"\b(?:start|begin|time|run|set|launch|create)\b",
+                "pause": r"\b(?:pause|freeze|hold)\b",
+                "stop": r"\b(?:stop|finish|end)\b",
+                "resume": r"\b(?:resume|continue|restart|keep|unpause)\b",
+                "lap": r"\b(?:lap|split)\b",
+                "reset": r"\b(?:reset|clear|remove|delete|erase|zero)\b",
+            }.get(action, r"(?!)"),
+            text,
+        ):
+            return False
+        if any(not re.search(r"\b" + re.escape(n) + r"\b", text) for n in labels):
+            return False
+        if len(labels) == 2:
+            return bool(
+                re.search(
+                    r"\b"
+                    + re.escape(labels[0])
+                    + r" (?:and|plus) "
+                    + re.escape(labels[1])
+                    + r"\b",
+                    text,
+                )
+            )
+        if (
+            re.search(r"\b(?:stopwatches|and|both|two|another|2|plus)\b", text)
+            and action != "status"
+        ):
+            return False
+        if not labels and (
+            re.search(r"\b(?:named|called|labelled|labeled|for)\b", text)
+            or re.search(
+                r"\b(?:the|my|our|a) (?!(?:stopwatch|room stopwatch)\b)[a-z0-9]+(?: [a-z0-9]+)? stopwatch\b",
+                text,
+            )
+            or re.search(
+                r"\b(?:start|pause|resume|stop|reset|clear|lap) (?!a |the |my |our |this |that |room )[a-z0-9]+ stopwatch\b",
+                text,
+            )
+        ):
+            return False
+    return True
+
+
 class Stopwatch:
-    """Single event loop, one independent elapsed timer per paired room. No scheduled work."""
+    """Local elapsed clocks advance on the same monotonic timeline. No scheduled work."""
+
+    LIMIT = 8
 
     def __init__(self):
         self.rooms = {}
+        self.pairs = {}
 
-    def call(self, area, action):
+    def call(self, area, action, *, follow_pair=False, **opts):
         import time
 
-        key = area.casefold()
+        if opts.keys() - {"name", "also"} or action not in (
+            "start",
+            "list",
+            "prepare_pair",
+            "status",
+            "lap",
+            "resume",
+            "stop",
+            "pause",
+            "reset",
+        ):
+            return {"status": "invalid"}
+        labels = [watch_label(opts[k]) for k in ("name", "also") if k in opts]
+        if ("unnamed" in labels and action == "start") or (
+            (action in ("list", "prepare_pair") and opts)
+            or ("also" in opts and (action != "start" or "name" not in opts))
+            or not all(labels)
+            or len(set(labels)) != len(labels)
+        ):
+            return {"status": "invalid"}
+        clocks = self.rooms.setdefault(area.casefold(), {})
         now = time.monotonic()
+
+        if action == "prepare_pair":
+            if len(clocks) + 2 > self.LIMIT:
+                return {"status": "limit"}
+            self.pairs[area.casefold()] = now
+            return {"status": "need_names", "started": False}
+        pending = self.pairs.pop(area.casefold(), None)
+        if follow_pair and (
+            pending is None
+            or not 0 <= now - pending <= 45
+            or len(labels) != 2
+            or action != "start"
+        ):
+            return {"status": "need_explicit_request"}
+
+        def snapshot(label):
+            start, base, _ = clocks[label]
+            return dict(
+                name=label or "unnamed",
+                state="running" if start is not None else "stopped",
+                elapsed_seconds=round(
+                    base + (now - start if start is not None else 0.0), 1
+                ),
+            )
+
+        if action == "list" or (not labels and len(clocks) > 1):
+            if action in ("list", "status"):
+                return dict(
+                    status="ok",
+                    total=len(clocks),
+                    watches=[snapshot(k) for k in sorted(clocks)],
+                )
+            return dict(
+                status="need_name", names=[k or "unnamed" for k in sorted(clocks)]
+            )
+        if len(labels) == 2:
+            if any(k in clocks for k in labels):
+                return {"status": "already_exists"}
+            if len(clocks) + 2 > self.LIMIT:
+                return {"status": "limit"}
+            clocks.update({k: (now, 0.0, None) for k in labels})
+            return dict(status="ok", watches=[snapshot(k) for k in labels], total=2)
+        key = labels[0] if labels and labels[0] != "unnamed" else ""
+        if not labels and key not in clocks and len(clocks) == 1 and action != "start":
+            if action == "reset":
+                return dict(status="need_name", names=list(clocks))
+            key = next(iter(clocks))
         if action == "reset":
-            self.rooms.pop(key, None)
+            if key not in clocks and labels:
+                return {"status": "not_started"}
+            clocks.pop(key, None)
             return {"status": "ok", "state": "reset", "elapsed_seconds": 0}
-        if key not in self.rooms:
+        if key not in clocks:
             if action != "start":
                 return {"status": "not_started"}
-            self.rooms[key] = (now, 0.0, None)
-            return {"status": "ok", "state": "running", "elapsed_seconds": 0}
-        start, base, last = self.rooms[key]
+            if len(clocks) >= self.LIMIT:
+                return {"status": "limit"}
+            clocks[key] = (now, 0.0, None)
+            return dict(status="ok", **snapshot(key))
+        start, base, last = clocks[key]
         elapsed = base + (now - start if start is not None else 0.0)
-        data = {"status": "ok", "elapsed_seconds": round(elapsed, 1)}
+        data = {"status": "ok"}
         if action in ("pause", "stop"):
             if start is None:
                 data["already"] = True
@@ -1048,15 +1310,12 @@ class Stopwatch:
                 data["already"] = True
             elif action == "start":
                 start, base, last = now, 0.0, None
-                data["elapsed_seconds"] = 0
             else:
                 start = now
         elif action == "lap":
             if start is None:
-                return {"status": "not_running", "elapsed_seconds": round(elapsed, 1)}
+                return dict(status="not_running", **snapshot(key))
             data["lap_seconds"] = round(elapsed - (last or 0), 1)
             last = elapsed
-        elif action != "status":
-            return {"status": "invalid"}
-        self.rooms[key] = (start, base, last)
-        return dict(data, state="running" if start is not None else "stopped")
+        clocks[key] = (start, base, last)
+        return dict(data, **snapshot(key))
