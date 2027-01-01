@@ -91,6 +91,9 @@ each requested part. not_executed means that part did not run. A paused TV statu
 supports a subsequent resume attempt, never evidence of later playback.
 verified_playback is the adapter's readback after a playback request. A verified
 pause does not satisfy an explicit request for power-off or a dedicated Stop.
+A music start may include one bounded volume, an idle-playback condition and
+local dimming. Idle playback says nothing about people. Distinguish verified
+volume, playing and lit dimmers. Report partial receipts individually.
 A verified receiver game source permits that game's sound only. For mute and
 unmute require the corresponding muted flag. Pausing is a different effect.
 TV volume and Sonos are different outputs. During a show, changing an idle
@@ -510,6 +513,25 @@ def evidence(d):
                 item["playing"] = result["playing"]
         if item["name"] == "music" and isinstance(c.get("arguments"), dict):
             action = c["arguments"].get("action")
+            if action == "play" and isinstance(result, dict):
+                item["action"] = action
+                if result.get("playback") in (
+                    "ok",
+                    "failed",
+                    "not_started",
+                    "unconfirmed",
+                    "sent",
+                ):
+                    item["music_playback"] = result["playback"]
+                if result.get("lights") in (
+                    "unchanged",
+                    "unconfirmed",
+                    "dimmed",
+                    "already_dark",
+                ):
+                    item["lights"] = result["lights"]
+                if "volume" in result:
+                    item["volume_confirmed"] = type(result["volume"]) is int
             if action in ("pause", "stop", "status"):
                 item["action"] = action
                 if (
@@ -673,6 +695,12 @@ class Assessor:
             if name in ("home_status", "home_history"):
                 options[name]["default_scope"] = "all rooms"
             if name == "music":
+                if {"volume", "dim", "if_idle"} <= fields.keys():
+                    options[name]["start_options"] = [
+                        "requested initial level 1 to 50",
+                        "dim local lights after verified playback",
+                        "if playback is free",
+                    ]
                 options[name]["search"] = "query" in fields
         if getattr(tools, "programs", False) is True and "room_program" in options:
             options["room_program"]["limits"] = (

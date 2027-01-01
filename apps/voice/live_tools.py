@@ -365,6 +365,15 @@ class Tools:
                         " open_store opens only the App Store by explicit request. For app search use find_tv_app."
                     )
             self.specs.append(room_program.FIND_APP)
+            if media is True and self.playback and self.area:
+                for spec in self.specs:
+                    if spec["name"] == "music":
+                        spec["parameters"]["properties"].update(
+                            copy.deepcopy(room_program.MUSIC_OPTIONS)
+                        )
+                        spec["description"] += (
+                            " For play, combine optional volume, dim local lights and if_idle in this ONE call."
+                        )
             self.media_programs = media is True
             self.specs.append(
                 room_program.specification(self.media_programs, self.tv_volume)
@@ -1042,6 +1051,14 @@ class Tools:
             mode = "transport" if write else "music_info"
             if write and (not self.playback or self.used):
                 return {"status": "blocked"}
+            if self.media_programs and (
+                write or room_program.MUSIC_OPTIONS.keys() & args.keys()
+            ):
+                if not room_program.music_modifiers(
+                    await room_program.speech(self), args
+                ):
+                    self.used = True
+                    return {"status": "need_explicit_request", "dispatched": False}
             if (
                 "query" in args or "kind" in args or "station" in args
             ) and action != "play":
@@ -1122,6 +1139,7 @@ class Tools:
             timeout = (
                 9.5
                 if name in ("room_run", "movie_night", "exit_path")
+                or (name == "music" and room_program.MUSIC_OPTIONS.keys() & args.keys())
                 else 6.6
                 if name
                 in (

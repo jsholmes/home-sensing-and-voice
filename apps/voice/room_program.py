@@ -79,6 +79,15 @@ physical movement as verified. Never read tool or status names aloud.
 
 
 MEDIA_RULES = """
+For a music start, combine the requested operations in a single music call,
+action play. Use volume only for a spoken initial level, 1–50. A request for solitude cannot use if_idle. No ability to determine who is alone. Decline without any writes. Use dim=true
+for “dim the lights and start my music” locally, no separate light action.
+Use if_idle=true for “only if it won't interrupt anyone”. This protects
+playback and grouping, never establishes that no people are nearby.
+Do not apply those options to a TV. A named album needs query and kind album.
+For an unclear “this record” ask which record, never guess. If context names
+it, use that catalog title. An earlier verified_title and music_search_terms are sufficient for a clear current reference like ‘this record’. If occupied, do not retry. Report partial outcomes
+separately. Only confirmed playback can be followed by local dimming.
 Goal boundaries. Use the exact appliance the speaker named. If a part is
 unsupported, explain it before doing any other part and ask which subset they
 want. No substitute actions. A window is not a shade, a projector screen is
@@ -113,6 +122,7 @@ Example: pause the TV and lower it by 2 means steps
 [{"kind":"television","action":"pause"},{"kind":"tv_volume","action":"down","value":2}].
 For opening Netflix together with lighting use kind television, action open_app,
 app Netflix. Never combine a viewing start or end with another AV operation.
+“Turn up the movie volume” means tv_volume up. Only use action movie for a preset request without a direction.
 For a room that is off, first ask about starting the room if you cannot do
 the whole request. Never promise a later action or a picture from a source
 receipt. Unknown app, source or volume means stop, not a silent fallback.
@@ -270,6 +280,152 @@ def control_words(text, *, audio):
     return " ".join(kept) if target_seen else text
 
 
+MUSIC_OPTIONS = {
+    "volume": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "description": "Only a specific requested initial Sonos percent for play, never TV or a guess.",
+    },
+    "if_idle": {
+        "type": "boolean",
+        "description": "True only for play if it will not interrupt existing playback.",
+    },
+    "dim": {
+        "type": "boolean",
+        "description": "Only true for an explicit simple request to dim local lights AND start music. Never invent a level.",
+    },
+}
+
+
+def mask_music_title(text, args):
+    """Match only catalog text actually spoken as the object of play.
+
+    Keep all surrounding conditions, locations, levels and other clauses.
+    Catalog strings can only mask the title slot, never provide instructions.
+    """
+    query = args.get("query")
+    if not isinstance(query, str) or not 0 < len(query) <= 100:
+        return text
+    title = " ".join(query.casefold().replace("’", "'").replace("-", " ").split())
+    if not title or re.search(
+        r"\b(?:only if|unless|except|without interrupting|provided that|if (?:i|it|we|the|this)|when (?:the|i)|at volume|volume \d+|in here|in this room|and (?:then|dim|start|play|turn|set|raise|lower|change)|everywhere|after dinner)\b|\d+ ?%|[;:/@]",
+        title,
+    ):
+        return text
+    # A short explicit album/track name may start with an ordinary preposition.
+    # Preserve a trailing place or second instruction when it is outside that name.
+    pattern = rf"\b((?:play|start|put on) (?:(?:the )?(?:album|record|track|song|playlist) )?){re.escape(title)}(?=$|[, ]|[.?!]$)"
+    return re.sub(pattern, r"\1selection", text, count=1)
+
+
+def music_modifiers(words, args):
+    """A missing condition must never collapse a compound request to plain play."""
+    present = MUSIC_OPTIONS.keys() & args.keys()
+    action = args.get("action")
+    if action not in ("play", "resume", "next", "previous"):
+        return not present
+    if not isinstance(words, str) or not words.strip():
+        return not present
+    text = " ".join(words.casefold().replace("’", "'").replace("-", " ").split())
+    if len(text) > 300:
+        return False
+    text = re.sub(
+        r"^(?:(?:hey jarvis|jarvis|please|can you|would you|could you|okay|ok)[, ]+)+",
+        "",
+        text,
+    )
+    text = mask_music_title(text, args)
+    text = re.sub(r"[, .?!]+$", "", text)
+    if re.search(
+        r"^(?:if|when|after|once|before|later|tomorrow|do not|don't|never)\b|\b(?:when (?:i|we|it|the|this|that)|after (?:dinner|the|this|that)|in \w+ (?:minutes?|hours?)|as soon as|once the)\b",
+        text,
+    ) and (not present or not text.startswith("if ")):
+        return False
+    if (
+        not args.get("query")
+        and not args.get("station")
+        and re.search(
+            r"\b(?:play|put on|start) (?:that|this) (?:album|record|song|track)\b", text
+        )
+    ):
+        return False
+    if not present and not re.search(
+        r"\b(?:only if|unless|if|without (?:disturbing|interrupting)|interrupt(?:ing)?|disturb(?:ing)?|dim (?:the |my |these )?lights?|volume|as long as|provided|when i|later|everywhere|all rooms|except|instead of)\b|\d+ *(?:%|per ?cent)",
+        text,
+    ):
+        return True
+    if any(args[k] is not True for k in present - {"volume"}):
+        return False
+    if action != "play" or not present:
+        return False
+    # Accept only an explicit idle-playback condition, never a guessed presence.
+    condition = r"(?:only )?if (?:it (?:won't|doesn't|will not|does not) interrupt (?:anyone|anybody)(?: else)?|(?:the |this )?(?:speaker|room|sonos) is (?:free|idle)|nothing (?:else )?is playing)"
+    clean, n = re.subn(rf"^(?:{condition})[, ]+|[, ]+(?:{condition})$", "", text)
+    if n != int("if_idle" in present):
+        return False
+    text = clean.strip(", ")
+    clean, n = re.subn(
+        r"^dim (?:the |these |my )?lights(?: in here)?[, ]+and |[, ]+and dim (?:the |these |my )?lights(?: in here)?$",
+        "",
+        text,
+    )
+    if n != int("dim" in present):
+        return False
+    text = clean.strip(", ")
+    if "volume" in present:
+        level = args["volume"]
+        if type(level) is not int or not 1 <= level <= 50:
+            return False
+        ones = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+        tens = ("", "", "twenty", "thirty", "forty", "fifty")
+        spelled = (
+            ones[level]
+            if level < 20
+            else tens[level // 10] + (" " + ones[level % 10] if level % 10 else "")
+        )
+        clean, n = re.subn(
+            rf" (?:at |with (?:the )?)?(?:a |the )?volume (?:of |at |to )?(?:{level}|{spelled})(?: ?%| per ?cent)?(?=$| in | on )| at (?:{level}|{spelled})(?: ?%| per ?cent)(?=$| in | on )",
+            "",
+            text,
+        )
+        if n != 1:
+            return False
+        text = clean
+    room = " ".join(args.get("room", "here").casefold().replace("-", " ").split())
+    if room != "here":
+        if (
+            "dim" in present
+            or not re.fullmatch(r"[a-z0-9][a-z0-9' ]{0,47}", room)
+            or re.search(
+                r"\b(?:and|or|if|all|every|except|other|when|unless|but|not|no|here|everywhere)\b",
+                room,
+            )
+        ):
+            return False
+        text, n = re.subn(
+            rf" (?:in|on) (?:the |my )?{re.escape(room)}(?: sonos| speaker)?$", "", text
+        )
+        if n != 1:
+            return False
+    else:
+        text = re.sub(r" (?:in here|in this room|here|on this speaker)$", "", text)
+    # Neither a fallback station nor a local queue resolves a missing title.
+    if not (args.get("query") or args.get("station")) and not re.fullmatch(
+        r"(?:play|start|put on|turn on|resume) (?:my |the |some )?(?:music|songs|tunes|playlist|queue|sonos)",
+        text,
+    ):
+        return False
+    if re.search(
+        r"\b(?:and|then|or|if|unless|except|without|when|tomorrow|later|after|before|don't|stop|never|not|interrupt|until|at volume|volume|in|on the|everywhere|rooms|tv|receiver|lights?|screen|projector|movie|speaker)\b|[;:!?%]",
+        text,
+    ):
+        return False
+    return bool(
+        re.fullmatch(r"(?:play|start|put on|turn on|resume) [a-z0-9'., &]+", text)
+    )
+
+
 def local_zone_question(text):
     """A missing room in a local question should not fetch all zones."""
     return bool(
@@ -402,6 +558,16 @@ def conflicts(words, steps):
         for step in steps
         if isinstance(step, dict) and isinstance(step.get("kind"), str)
     }
+    if (
+        kinds & {"light", "speaker"}
+        and re.search(
+            r"\b(?:play|put on|start) (?:my |the |some |this |that )?(?:record|album|music|jazz|playlist|track|song|tunes|sonos)\b",
+            text,
+        )
+        and re.search(r"\b(?:dim|lights?|volume|speakers?)\b", text)
+    ):
+        # A light-only or level-only proposal drops the requested playback.
+        return True
     # A goal can mention a familiar device while requiring evidence or a
     # capability that is absent. Do not quietly implement a different goal.
     actions = {
