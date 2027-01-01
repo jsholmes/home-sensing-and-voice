@@ -1,0 +1,43 @@
+JARVIS.md
+  s_6cf5b9998f878d::t_5881750ba7635d 42-43
+apps/voice/HOUSEHOLD_GOALS.md
+  s_6cf5b9998f878d::t_e62f0a746497e7 71
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_13cf2269a5e42e 112-119
+apps/voice/goal_review.py
+  s_6cf5b9998f878d::t_1532a746a82f6d 103-109
+apps/voice/home_assistant/custom_components/jarvis_input/home_model.py
+  s_6cf5b9998f878d::t_ae52b57dcd7e3b 30,140-141,221-229,261-285,534-547,559
+apps/voice/home_assistant/custom_components/jarvis_input/savant.py
+  s_6cf5b9998f878d::t_5ecaed0c1958b6 160-167,169
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_046ea3e3ad118c 21-24,1306-1307,1316
+apps/voice/household_goals.txt
+  s_6cf5b9998f878d::t_8a76be4112c5d2 169,173,175-181
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_e6454d6ab471a4 831-848
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_3612da984f48d3 273-362,385-394
+apps/voice/test_savant.py
+  s_6cf5b9998f878d::t_ed825ad84265ef 93-196
+apps/voice/test_zone_adjust.py
+  s_6cf5b9998f878d::t_97ad79d1a04f9a 1-87
+apps/voice/turn_assessment.py
+  s_6cf5b9998f878d::t_300f21c7458d0d 46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b3aee17672e84a3ecc36550393b1ddf527a4e73",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
