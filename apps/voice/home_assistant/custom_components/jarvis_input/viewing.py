@@ -1,4 +1,4 @@
-"""Opt-in local AV service shutdown. The controller owns every mechanical step."""
+"""Opt-in local AV service selection and shutdown. The controller owns every mechanical step."""
 
 import asyncio
 from dataclasses import dataclass
@@ -19,6 +19,7 @@ class Profile:
     device: str
     receiver: str
     inputs: dict
+    startup: bool = False
 
 
 PANEL_SOURCES = ("apple_tv", "switch")
@@ -84,6 +85,7 @@ def load(folder, policy):
     if (
         not isinstance(audio, tv_audio.Route)
         or not _paired(policy, p)
+        or type(p.startup) is not bool
         or not string(p.receiver)
         or (p.room, p.device, p.receiver) != (audio.room, audio.device, audio.mac)
         or not isinstance(p.inputs, dict)
@@ -117,7 +119,7 @@ def version(policy, origin):
         and (p.room, p.device, p.receiver) == (route.room, route.device, route.mac)
         and origin == (p.speaker, p.satellite, p.room)
     ):
-        return 1
+        return 3 if p.startup is True else 1
     if (
         isinstance(fixed, Panel)
         and _paired(policy, fixed)
@@ -132,16 +134,18 @@ def enabled(policy, origin):
     return version(policy, origin) is not None
 
 
-def verify_input(raw, inputs, source):
+def verify_input(raw, inputs, source, target=None):
     response = tv_audio.parse_xml(raw)
     if (
         response.tag != "rx"
         or [x.tag for x in response] != ["cmd"] * len(tv_audio.COMMANDS)
-        or tv_audio.field(response[0], "zone1") != "ON"
+        or tv_audio.field(response[0], "zone1") != ("OFF" if source == "off" else "ON")
     ):
         raise Refusal("unavailable")
-    code, jack, label = inputs[source]
-    if tv_audio.field(response[1], "zone1/source") != code:
+    if (
+        source != "off"
+        and tv_audio.field(response[1], "zone1/source") != inputs[source][0]
+    ):
         raise Refusal("other_input")
     labels = [
         (
@@ -150,10 +154,14 @@ def verify_input(raw, inputs, source):
         )
         for entry in response[4].findall("functionrename/list")
     ]
-    if [(a, b) for a, b in labels if a == jack or b == label.casefold()] != [
-        (jack, label.casefold())
-    ]:
-        raise Refusal("other_input")
+    # Standby retains the previous HDMI name. Check the destination label
+    # independently, including when switching away from another active input.
+    for key in {source, target} - {None, "off"}:
+        _, jack, label = inputs[key]
+        if [(a, b) for a, b in labels if a == jack or b == label.casefold()] != [
+            (jack, label.casefold())
+        ]:
+            raise Refusal("other_input")
 
 
 def signals(reply, panel_room=None):
@@ -229,7 +237,15 @@ async def session(turn, args):
     action, requested = args.get("action"), args.get("source", "current")
     if (
         set(args) - {"action", "source"}
-        or action not in ("status", "end")
+        or action not in ("status", "end", "start")
+        or (
+            action == "start"
+            and (
+                protocol != 3
+                or requested not in SOURCES
+                or requested not in policy[field].inputs
+            )
+        )
         or requested not in ("current", "game", *sources)
         or (action == "end" and "source" not in args)
     ):
@@ -262,7 +278,9 @@ async def session(turn, args):
             return
         tv_audio.verify_identity(route, await tv_audio.http(route, tv_audio.DEVICE))
         raw = await tv_audio.http(route, tv_audio.STATUS, tv_audio.REQUEST)
-        verify_input(raw, profile.inputs, source)
+        verify_input(
+            raw, profile.inputs, source, requested if action == "start" else None
+        )
         check()
 
     info = {}
@@ -278,6 +296,92 @@ async def session(turn, args):
                 check()
                 observed = signals(snap, room if panel else None)
                 status = snap.get("status")
+                if action == "start":
+                    if status == "off" and all(observed.values()):
+                        previous = "off"
+                    elif (
+                        status == "ready"
+                        and not any(observed.values())
+                        and snap.get("source") in profile.inputs
+                    ):
+                        previous = snap["source"]
+                    else:
+                        reason = (
+                            status
+                            if status in ("other_input", "busy", "unavailable")
+                            else "changed"
+                        )
+                        return dict(status=reason, dispatched=False, **observed)
+                    await receiver(previous)
+                    info.update(source=requested, selected=False)
+                    if previous == requested:
+                        # A discrete player wake is useful only if the complete
+                        # viewing route is already verified and the player sleeps.
+                        if (
+                            requested == "apple_tv"
+                            and playback_state(house, player) == "off"
+                        ):
+                            control = house.hass.states.get(remote)
+                            if (
+                                not control
+                                or control.state != "on"
+                                or control.attributes.get("restored")
+                                or not house.hass.services.has_service(
+                                    "remote", "send_command"
+                                )
+                            ):
+                                return dict(
+                                    status="unavailable", dispatched=False, **info
+                                )
+                            check()
+                            attempted = True
+                            await house.hass.services.async_call(
+                                "remote",
+                                "send_command",
+                                {"entity_id": remote, "command": ["wakeup"]},
+                                blocking=True,
+                                context=turn.assist.context.context,
+                            )
+                            check()
+                            return dict(
+                                status="sent",
+                                player_wake=True,
+                                source=requested,
+                                selected=True,
+                                **observed,
+                            )
+                        return dict(
+                            status="ok",
+                            already=True,
+                            selected=True,
+                            source=requested,
+                            **observed,
+                        )
+                    # The caller cannot choose the previous service. The guard
+                    # checks it twice and owns the sole service transition.
+                    check()
+                    attempted = True
+                    reply = await savant.exchange(
+                        house, f"view-start {requested} {previous}", check
+                    )
+                    check()
+                    outcome = reply.get("status")
+                    if outcome in ("changed", "other_input", "busy", "unavailable"):
+                        return dict(status=outcome, dispatched=False, **info)
+                    after = signals(reply)
+                    if reply.get("source") != requested or outcome not in (
+                        "started",
+                        "sent",
+                    ):
+                        return dict(status="unconfirmed", **info)
+                    if outcome == "started" and not any(after.values()):
+                        await receiver(requested)
+                        return dict(
+                            status="ok", selected=True, source=requested, **after
+                        )
+                    # Warm-up normally outlasts the voice turn. A sent receipt
+                    # is not proof of physical position, boot or picture.
+                    return dict(status="sent", **info, **after)
                 if status == "off" and all(observed.values()):
                     return dict(status="ok", already=True, **observed)
                 if status != "ready":

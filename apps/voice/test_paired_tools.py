@@ -548,6 +548,49 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Speak exactly "Switching off."', brief["instructions"])
         self.assertEqual(brief["tools"], [])
 
+        # Reuse the socket with a newly commissioned startup profile. Even an
+        # old model wake call needs affirmative speech and uses the room service.
+        peer.answer.clear()
+        ref, fx, worker = await self.overlap_input(
+            cfg, tls, test_live.CTX, "West Bedroom", viewing=3, combined=True
+        )
+        fx.return_value = dict(
+            status="sent",
+            source="apple_tv",
+            selected=False,
+            service_off=True,
+            projector_off=True,
+            stow_signals=True,
+        )
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        prompt = peer.sent[-1]["response"]
+        self.assertIn("viewing_session start", prompt["instructions"])
+        self.assertNotIn("It targets the Apple TV only", prompt["instructions"])
+        menu = next(x for x in prompt["tools"] if x["name"] == "viewing_session")
+        self.assertIn("start", menu["parameters"]["properties"]["action"]["enum"])
+        peer.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "start"}
+        )
+        peer.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "start",
+                "transcript": "Turn on the West Bedroom Apple TV, please.",
+            }
+        )
+        peer.done([call("television", "startup", {"action": "wake"})])
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        fx.assert_awaited_once_with(
+            "viewing_session", {"action": "start", "source": "apple_tv"}
+        )
+        brief = peer.sent[-1]["response"]
+        self.assertIn('Speak exactly "Starting Apple TV."', brief["instructions"])
+        self.assertEqual(brief["tools"], [])
+
         # A second satellite opts in to fixed displays only. A successful
         # outcome gets a single acknowledgment. A read on the reused socket
         # gets its own instructions, even if the room was already off.
@@ -571,6 +614,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(wall.answer.wait(), 1)
             prompt = wall.sent[-1]["response"]
             self.assertIn("fixed TV", prompt["instructions"])
+            self.assertNotIn("viewing_session start", prompt["instructions"])
             self.assertNotIn("projector", prompt["instructions"])
             menu = next(x for x in prompt["tools"] if x["name"] == "viewing_session")
             sources = menu["parameters"]["properties"]["source"]["enum"]

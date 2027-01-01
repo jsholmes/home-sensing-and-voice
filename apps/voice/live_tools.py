@@ -296,6 +296,8 @@ class Tools:
         self.combined = False
         self.tv_volume = False
         self.viewing = False
+        self.startup = False
+        self.startup_ack = None
         self.panel = False
         self.shutdown_ack = None
         self.related_rooms = ()
@@ -332,11 +334,20 @@ class Tools:
         self.broken = True
         return False
 
-    def enable_viewing(self, *, panel=False):
+    def enable_viewing(self, *, panel=False, startup=False):
         if not self.viewing and self.native and self.area and self.playback:
             self.viewing = True
             self.panel = panel
-            self.specs.append(home_tools.PANEL if panel else home_tools.VIEWING)
+            self.startup = startup and not panel
+            if self.startup:
+                self.specs.append(home_tools.START_VIEWING)
+                for spec in self.specs:
+                    if spec["name"] == "television":
+                        spec["description"] = (
+                            "Apple TV apps, status and playback. For local power on use viewing_session start. Wake is for other rooms only."
+                        )
+            else:
+                self.specs.append(home_tools.PANEL if panel else home_tools.VIEWING)
 
     def enable_tv_volume(self):
         if not self.tv_volume and self.native and self.area and self.playback:
@@ -530,6 +541,18 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        # A model may still propose the legacy wake. Only a local request
+        # can go through the same current-speech gate as a full service start.
+        if (
+            self.startup
+            and name == "television"
+            and args["action"] == "wake"
+            and args.get("room", "here").strip().casefold()
+            in ("here", "this room", "current room", self.area.casefold())
+        ):
+            if args.keys() - {"action", "room"}:
+                return {"status": "invalid"}
+            name, args = "viewing_session", {"action": "start", "source": "apple_tv"}
         if name == "viewing_session":
             if (
                 not self.viewing
@@ -540,7 +563,8 @@ class Tools:
                 or self.turn.finished.is_set()
             ):
                 return {"status": "blocked"}
-            if args["action"] == "end":
+            if args["action"] in ("start", "end"):
+                start = args["action"] == "start"
                 if self.used:
                     return {"status": "blocked"}
                 # This request can move equipment. Require affirmative, final speech
@@ -556,7 +580,7 @@ class Tools:
                 intent = None
                 if user.get("state") == "complete" and user.get("source") == "realtime":
                     intent = home_tools.viewing_request(
-                        user.get("text"), self.area, panel=self.panel
+                        user.get("text"), self.area, panel=self.panel, start=start
                     )
                 proposed = args.get("source", "current")
                 # A narrower source must match on the controller too.
@@ -566,6 +590,7 @@ class Tools:
                     intent = proposed
                 if (
                     not intent
+                    or (start and (not self.startup or proposed != intent))
                     or (
                         proposed not in ("current", intent)
                         and not (
@@ -661,6 +686,8 @@ class Tools:
             if write:
                 self.used = True
         result = await self._exchange(name, args, mode, title=title)
+        if name == "viewing_session" and args["action"] == "start":
+            self.startup_ack = home_tools.startup_ack(result, args["source"])
         if name == "viewing_session" and args["action"] == "end":
             self.shutdown_ack = home_tools.shutdown_ack(result, panel=self.panel)
         if name != "music" or args["action"] not in ("pause", "stop"):

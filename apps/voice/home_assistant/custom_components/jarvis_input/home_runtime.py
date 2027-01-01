@@ -25,7 +25,7 @@ from .home_model import (
     select,
     summarize_history,
 )
-from .television import prepare_transport, television, tv_binding
+from .television import prepare_transport, resolve as resolve_tv, television, tv_binding
 from . import savant, tv_audio, viewing
 
 _LOGGER = logging.getLogger(__name__)
@@ -491,6 +491,13 @@ class HouseholdTurn:
                     self.video_started = True
                 return result
             if name == "television":
+                if (
+                    args.get("action") == "wake"
+                    and viewing.version(house.policy, self.origin) == 3
+                    and resolve_tv(house, args)[0] == house.here
+                ):
+                    # A raw wake cannot substitute for an authorized local start.
+                    return {"status": "blocked"}
                 result = await television(
                     house, args, self.assist.context.context, self.check
                 )

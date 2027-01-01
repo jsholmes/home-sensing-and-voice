@@ -97,6 +97,31 @@ source, ignoring punctuation and treating + as plus. A sent command might still
 be pending. This basic mode excludes title links, power, raw remote keys and purchases.
 Test with synthetic services via `python -m unittest test_television`.
 
+### Start or switch a viewing session
+
+A projection profile with `"startup": true` advertises version 3. Enable this
+only after commissioning each source, the native power-on sequence, input
+feedback and movement interlocks. Leave the flag absent for end-only sites.
+The verified speaker can request “turn on Apple TV”, “switch to PlayStation”
+or “turn the Xbox on”. Require a standalone model call and affirmative final
+speech naming the same local source. Never learn or replay a service write.
+
+Check the controller, receiver identity, input labels and current route.
+For standby, require idle services and stowed feedback. For an active room,
+require one matching source. If already selected, do nothing unless the
+Apple TV reports off and its own remote can send a discrete wake.
+Otherwise the restricted controller accepts only `view-start TARGET PREVIOUS`
+with a commissioned target and a measured prior source or `off`. It must
+repeat the state check under the same lock used for shutdown, reserve the
+transition durably and select the target once. Never cycle power to switch
+inputs. Stop on disagreement, a moving system or a recent reservation.
+
+A sent request is pending. Claim selection only after a matching controller
+and receiver report. Physical travel, console power and a picture need
+independent observation. Simulate first. Leave first physical use to the
+operator. To disable, remove the flag, reload and restore the matched
+end-only controller and bridge. Do not clear an in-progress reservation.
+
 ### End a viewing session
 
 “Turn off the Apple TV” and “I'm done playing” can end an active projection
@@ -140,7 +165,7 @@ fields. Example values are fictional.
 
 The speaker, satellite, player and area must each be distinct from the projection
 profile. The area and player must match the configured Apple TV. Advertise
-`viewing_version` 1 for projection and 2 for the fixed TV. An older bridge
+`viewing_version` 1 for end-only projection, 2 for the fixed TV or 3 for projection with startup. An older bridge
 ignores the new version. No remote target or controller name is model-selectable.
 
 Commission a separate restricted controller operation for `panel-status` and

@@ -624,6 +624,10 @@ async def generate(
                 if getattr(tools, "panel", False) is True
                 else home_tools.VIEWING_RULES
             )
+        if getattr(tools, "startup", False) is True:
+            request["instructions"] = request["instructions"].replace(
+                home_tools.PLAYER_WAKE, home_tools.ROOM_START
+            )
         if getattr(tools, "tv_volume", False) is True:
             request["instructions"] += home_tools.TV_VOLUME_RULES
         if getattr(tools, "video", None) is not None:
@@ -731,12 +735,24 @@ async def generate(
                 rounds = looked_up
             # A one-turn, fixed utterance for a single confirmed request. Leave
             # status questions, errors and multi-action replies to the model.
-            ack = getattr(tools, "shutdown_ack", None)
-            if (
-                len(calls) == 1
-                and calls[0].get("name") == "viewing_session"
-                and ack in ("Done.", "Switching off.", "Already off.")
-            ):
+            ack = None
+            if len(calls) == 1:
+                name = calls[0].get("name")
+                end = getattr(tools, "shutdown_ack", None)
+                start = getattr(tools, "startup_ack", None)
+                if name == "viewing_session" and end in (
+                    "Done.",
+                    "Switching off.",
+                    "Already off.",
+                ):
+                    ack = end
+                elif (
+                    name in ("viewing_session", "television")
+                    and isinstance(start, str)
+                    and start in home_tools.START_ACKS
+                ):
+                    ack = start
+            if ack:
                 request = {
                     "tool_choice": "none",
                     "tools": [],
