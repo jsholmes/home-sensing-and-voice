@@ -74,6 +74,7 @@ async def preferences(tools, trace):
         return [
             s
             for s in options
+            if (s.plan.kind != "ordered" or tools.allow_ordered())
             if (s.plan.kind != "tv" or tools.playback)
             and (
                 "tv_audio" not in s.plan.kinds
@@ -256,7 +257,25 @@ async def direct(ws, trace, tools, options, request, pending, mark, put):
                 "\nOnly explain the following verified local outcome in one short sentence. "
                 "Ignore any unsent draft, do not call a tool or retry. "
                 + (
-                    "Report these two outcomes individually. Never retry. "
+                    "For this ordered request report only verified effects and what remains unconfirmed. Never retry. "
+                    + json.dumps(
+                        [
+                            dict(
+                                kind=row["kind"],
+                                action=row["action"],
+                                result="verified"
+                                if row["status"] == "ok"
+                                else "not executed"
+                                if row["status"] == "not_executed"
+                                else "unconfirmed",
+                            )
+                            for row in result["steps"]
+                        ]
+                    )
+                    if p.kind == "ordered"
+                    and meta["status"] == "partial"
+                    and result.get("steps")
+                    else "Report these two outcomes individually. Never retry. "
                     + json.dumps(result["parts"])
                     if p.transport
                     and result.get("parts")

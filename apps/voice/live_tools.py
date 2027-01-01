@@ -822,6 +822,8 @@ class Tools:
         methods = []
         for item in active:
             p = item.plan
+            if p.kind == "ordered" and not self.allow_ordered():
+                continue
             if "tv_audio" in p.kinds and not self.tv_volume:
                 continue
             if (
@@ -857,9 +859,35 @@ class Tools:
             "scope": "Past evidence only. Check current state. Require a fresh explicit request for any action.",
         }
 
+    def allow_ordered(self):
+        return (
+            self.native
+            and self.playback
+            and self.programs
+            and self.media_programs
+            and self.effect_review is not None
+            and self.learning is not None
+        )
+
     async def apply_skill(self, skill):
         """The internal expected binding cannot be supplied through the model schema."""
         name, args = skill.plan.operation()
+        if name == "room_program":
+            if (
+                not self.allow_ordered()
+                or self.area != skill.plan.origin
+                or self.sequence
+                or self.used
+                or self.broken
+                or self.turn.trace.data.get("followup")
+                or not isinstance(skill.stamp, str)
+                or not re.fullmatch("[0-9a-f]{64}", skill.stamp)
+            ):
+                return {"status": "blocked"}
+            (result,) = await room_program.execute(
+                self, [(name, args)], reviewed=True, expected=skill.stamp
+            )
+            return result
         if name == "combined_control":
             if not self.learning or self.area != skill.plan.origin or self.sequence:
                 return {"status": "blocked"}

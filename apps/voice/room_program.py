@@ -1238,7 +1238,7 @@ def report(tools, steps, owners, output, chosen):
     ]
 
 
-async def execute(tools, proposals, *, reviewed=False):
+async def execute(tools, proposals, *, reviewed=False, expected=None):
     """One compile/observe/execute cycle. No replanning after a rejection or lost reply."""
 
     def alive():
@@ -1304,15 +1304,28 @@ async def execute(tools, proposals, *, reviewed=False):
                 owners.append(owners.pop(idx))
         require(alive(), "blocked")
         require(len(json.dumps({"steps": steps})) <= 2048)
-        prepared = await tools._exchange(
-            "room_prepare", {"steps": steps}, "room_prepare"
-        )
+        request = {"steps": steps}
+        if expected is not None:
+            require(
+                reviewed
+                and len(proposals) == 1
+                and proposals[0][0] == "room_program"
+                and isinstance(expected, str)
+                and re.fullmatch("[0-9a-f]{64}", expected),
+                "blocked",
+            )
+            request["_expect"] = expected
+        prepared = await tools._exchange("room_prepare", request, "room_prepare")
         require(
             prepared.get("status") == "prepared",
             prepared.get("status", "unavailable")
             if prepared.get("status") not in ("ok", "sent")
             else "unavailable",
         )
+        if expected is not None:
+            require(
+                prepared.get("bound") is True and prepared.get("facts") == {}, "changed"
+            )
         indices = select(steps, prepared.get("facts"))
         require(alive(), "blocked")
         if not indices:
