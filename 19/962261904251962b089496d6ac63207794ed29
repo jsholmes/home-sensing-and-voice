@@ -1,0 +1,30 @@
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_5b0f75a43cf73a 1119-1120,1188,1196-1203
+  s_430d6969abaf84::t_72a1df1cb84200 1204
+apps/voice/test_film_start.py
+  s_6cf5b9998f878d::t_7fb593565de553 162-192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "19962261904251962b089496d6ac63207794ed29",
+  "prompts": {},
+  "sessions": {
+    "s_430d6969abaf84": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf34-fd3e-74f1-8249-191c84db3d0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
