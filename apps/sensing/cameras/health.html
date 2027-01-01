@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Camera health · Synthetic replay</title>
+<style>
+* {box-sizing:border-box}
+body {margin:auto; padding:clamp(12px,3vw,36px); max-width:1180px; background:#101922; color:#f3f7fa; font:1rem/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums}
+h1,h2,h3,p {margin:0 0 .6rem}
+h1 {font-size:clamp(2rem,5vw,3rem); letter-spacing:-.04em}
+h2 {font-size:1.3rem}
+h3 {font-size:1rem}
+p,small {color:#bfd0de}
+strong {color:#8ce6db; letter-spacing:.12em; font-size:.8rem}
+main {display:grid; grid-template-columns:17rem 1fr; gap:1.3rem; margin-top:1.5rem}
+button,select {font:inherit; color:inherit; background:#213242; border:1px solid #50677a; border-radius:8px; min-height:44px; padding:.45rem .7rem; cursor:pointer}
+button:hover,select:hover {background:#30495e}
+:focus-visible {outline:3px solid #ffca7f; outline-offset:2px}
+button:disabled {opacity:.45; cursor:default}
+nav button {width:100%; text-align:left; margin-bottom:5px; border-color:transparent; font-size:.92rem}
+[aria-current=true] {background:#164b4c; border-color:#8ce6db}
+nav span {display:inline-block; width:4rem; color:#ade6e1}
+select {display:none; width:100%}
+section {min-width:0}
+header {display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:.6rem; margin-bottom:1rem}
+#views {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:1rem}
+article {background:#1b2a38; border:1px solid #35495b; padding:1rem; border-radius:14px; overflow-wrap:anywhere}
+article header {margin:0 0 .5rem}
+article h3 {margin:0}
+b {color:#ffcd85; text-transform:capitalize}
+.fresh {color:#81e7bd}
+figure {margin:0 0 .6rem; aspect-ratio:16/9; background:#101922; border-radius:8px; display:grid; place-items:center; overflow:hidden; color:#cfdae3}
+img {width:100%; display:block}
+article p {font-size:.92rem; margin:.3rem 0}
+code {color:#9fd1ff}
+@media(max-width:760px) {main {display:block} nav {display:none} select {display:block; margin-bottom:1rem}}
+</style>
+<strong>OFFLINE BENCH / SYNTHETIC ONLY</strong>
+<h1>Camera health</h1>
+<p>Jump to a checkpoint to inspect all four views. Age is measured from acquisition, not arrival.<br>
+At 2 seconds, including uncertainty, the preview expires. A missing picture is not an empty scene.</p>
+<noscript>Enable JavaScript to inspect this local replay.</noscript>
+<main>
+<aside>
+<h2 id="timeline">Timeline</h2>
+<nav aria-labelledby="timeline"></nav>
+<select aria-labelledby="timeline"></select>
+</aside>
+<section aria-labelledby="instant">
+<header>
+<h2 id="instant" aria-live="polite" aria-atomic="true"></h2>
+<div><button id="prev">← Previous</button> <button id="next">Next →</button></div>
+</header>
+<div id="views"></div>
+</section>
+</main>
+<script>
+const [steps, previews] = __TRACE__;
+const nav = document.querySelector('nav'), menu = document.querySelector('select');
+const prev = document.querySelector('#prev'), next = document.querySelector('#next');
+const time = ms => (ms / 1000).toFixed(2) + ' s';
+let current = 0;
+function card(v) {
+  const a = v.arrival;
+  const picture = v.state === 'fresh'
+    ? `<img alt="Synthetic ${v.role}: ${v.scene}" src="data:image/jpeg;base64,${previews[v.evidence]}">`
+    : 'No current preview';
+  const timing = v.evidence
+    ? `Age ${v.age_ms} ms · Acquired ${v.acquired_ms} ± ${v.uncertainty_ms} ms`
+    : 'Age unknown · No accepted frame';
+  const note = a?.rejected
+    ? `<p><b>Ignored</b> ${a.rejected} · <code>${a.evidence}</code></p>` : '';
+  const clock = a && (a.offset_ms || a.rejected)
+    ? `<p>Arrival: source ${a.source_ms} ms − offset ${a.offset_ms} ms = ${a.acquired_ms} ± ${a.uncertainty_ms} ms</p>` : '';
+  return `<article><header><h3>${v.device} · ${v.role}</h3><b class="${v.state}">${v.state}</b></header>
+    <figure>${picture}</figure>${v.scene} · Epoch ${v.epoch}
+    <p>${timing}</p>${v.evidence ? `<code>${v.evidence}</code>` : ''}
+    ${v.gap ? `<p>${v.gap}</p>` : ''}${note}${clock}</article>`;
+}
+function jump(i) {
+  current = i;
+  const step = steps[i];
+  menu.selectedIndex = i;
+  [...nav.children].forEach((button, j) => button.setAttribute('aria-current', String(i === j)));
+  prev.disabled = !i;
+  next.disabled = i === steps.length - 1;
+  const fresh = step.views.filter(v => v.state === 'fresh').length;
+  document.querySelector('#instant').textContent = `${time(step.at_ms)} · ${step.title} · ${fresh}/4 fresh`;
+  document.querySelector('#views').innerHTML = step.views.map(card).join('');
+}
+steps.forEach((step, i) => {
+  const button = document.createElement('button');
+  button.innerHTML = `<span>${time(step.at_ms)}</span> ${step.title}`;
+  button.onclick = () => jump(i);
+  nav.append(button);
+  menu.add(new Option(button.textContent));
+});
+menu.onchange = () => jump(menu.selectedIndex);
+prev.onclick = () => jump(current - 1);
+next.onclick = () => jump(current + 1);
+jump(0);
+</script>
+</html>
