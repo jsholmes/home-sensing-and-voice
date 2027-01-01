@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Synthetic radar explorer</title>
+<style>__CSS__</style>
+</head>
+<body>
+<header>
+  <h1>Synthetic radar explorer</h1>
+  <p><strong>Simulation.</strong> Every point is invented. No radar was used, and nothing here shows what a real sensor can detect.</p>
+</header>
+<main>
+  <fieldset class="scenes">
+    <legend>Scene</legend>
+    <div id="scenes"></div>
+  </fieldset>
+  <p id="note"></p>
+
+  <figure class="plan">
+    <figcaption>From above <span class="badge"></span></figcaption>
+    <svg id="plan" role="img"></svg>
+  </figure>
+  <section id="status" class="status" aria-labelledby="headline">
+    <h2 id="headline"></h2>
+    <p id="detail"></p>
+    <dl id="facts"></dl>
+  </section>
+
+  <figure class="front">
+    <figcaption>From the sensor <span class="badge"></span></figcaption>
+    <svg id="front" role="img"></svg>
+  </figure>
+
+  <ul class="legend" aria-label="Plot legend">
+    <li><i class="dot"></i>Current point</li>
+    <li><i class="dot old"></i>Last known point, not current</li>
+    <li><i class="box"></i>Doorway zone</li>
+    <li><i class="script"></i>Scripted position, not radar output</li>
+  </ul>
+
+  <section class="rehearsal" aria-labelledby="rehearsal-title">
+    <h2 id="rehearsal-title">Doorway rehearsal, whole scene</h2>
+    <p id="rehearsal"></p>
+  </section>
+
+  <details>
+    <summary>Point coordinates</summary>
+    <p id="table-note"></p>
+    <table>
+      <thead><tr><th scope="col">Point</th><th scope="col">x (m)</th><th scope="col">y (m)</th><th scope="col">z (m)</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </details>
+</main>
+
+<section class="transport" aria-label="Replay controls">
+  <div class="inner">
+    <div class="buttons">
+      <button type="button" id="play" class="primary">Play</button>
+      <button type="button" id="prev" aria-label="Back one step">−</button>
+      <output id="clock"></output>
+      <button type="button" id="next" aria-label="Forward one step">+</button>
+      <button type="button" id="change">Next change</button>
+    </div>
+    <div class="track">
+      <div id="strip" aria-hidden="true"></div>
+      <input id="time" type="range" min="0" step="1" aria-label="Replay time">
+    </div>
+    <ul class="legend" aria-label="Timeline legend">
+      <li><i class="seg points"></i>Points</li>
+      <li><i class="seg empty"></i>No points</li>
+      <li><i class="seg unknown"></i>Unknown</li>
+    </ul>
+  </div>
+</section>
+<p id="live" class="sr" role="status"></p>
+<noscript>This page needs JavaScript to draw the embedded replay.</noscript>
+<script id="data" type="application/json">__DATA__</script>
+<script>__JS__</script>
+</body>
+</html>
