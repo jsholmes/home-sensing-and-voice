@@ -139,15 +139,68 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         trace.input(speech, "complete" if speech else "empty")
         return trace
 
+    async def test_reviewed_marker_requires_matching_speech_and_same_private_turn(self):
+        for words, verdict, expected in (
+            ("Actually the exhibition closes on Tuesday.", "DENY", False),
+            ("Flag this for review please.", "MATCH", True),
+            ("Do you flag every answer?", "READ", False),
+        ):
+            trace = self.turn(1, "")
+            trace.input(words, "complete", "realtime")
+            turn = Turn(1, True, False)
+            turn.paired.set()
+            turn.trace = trace
+            t = Tools(None, None, turn, True, None, native=True, area="Cinema")
+            t.enable_programs(media=True)
+            t.enable_effect_review(AsyncMock(return_value=verdict))
+            t.invoke = AsyncMock(side_effect=AssertionError)
+            rows = [
+                json.loads(item["output"])
+                async for item in tool_outputs(
+                    {},
+                    [call("flag_feedback", args={"request": "review"})],
+                    t,
+                    (),
+                    set(),
+                    trace,
+                )
+            ]
+            t.effect_review.assert_awaited_once()
+            self.assertEqual(rows[0]["status"] == "flagged", expected)
+            self.assertEqual(trace.data.get("review_requested") is True, expected)
+            self.assertFalse(t.read_only_retry)
+            t.invoke.assert_not_awaited()
+
+    async def test_correction_does_not_accept_an_unqualified_marker(self):
+        current = self.turn(2, "The exhibit closes on Tuesday, not Thursday.")
+        tools = Tools(None, None, Turn(2, True, True), True, None, native=True)
+        tools.invoke = AsyncMock(side_effect=AssertionError("no dispatch"))
+        peer = test_live.Provider()
+        peer.done([call("flag_feedback", args={})])
+        peer.delta()
+        peer.done()
+        await generate(
+            peer, {}, AsyncMock(), lambda _: None, tools=tools, trace=current
+        )
+        self.assertNotIn("review_requested", current.data)
+        tools.invoke.assert_not_awaited()
+        requests = [e["response"] for e in peer.sent if e["type"] == "response.create"]
+        self.assertEqual(requests[-1]["tool_choice"], "none")
+        self.assertIn("Acknowledge the correction", requests[-1]["instructions"])
+        result = next(
+            e["item"] for e in peer.sent if e["type"] == "conversation.item.create"
+        )
+        self.assertEqual(json.loads(result["output"])["status"], "invalid")
+
     async def test_explicit_marker_round_trip(self):
         first = self.turn(1)
         first.output("one", "Unhelpful answer", True)
         first.finish("answer_written", None, {}, False)
-        current = self.turn(2, "Please remember the mistake")
+        current = self.turn(2, "Please learn from that mistake")
         tools = Tools(None, None, Turn(2, True, True), True, None, native=True)
         tools.invoke = AsyncMock(side_effect=AssertionError("must stay on the bridge"))
         peer = test_live.Provider()
-        peer.done([call("flag_feedback", args={})])
+        peer.done([call("flag_feedback", args={"request": "learn"})])
         peer.delta()
         peer.done()
         self.assertTrue(
@@ -159,7 +212,11 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
             )
         )
         requests = [e["response"] for e in peer.sent if e["type"] == "response.create"]
-        self.assertIn("flag_feedback", [t["name"] for t in requests[0]["tools"]])
+        spec = next(t for t in requests[0]["tools"] if t["name"] == "flag_feedback")
+        self.assertEqual(spec["parameters"]["required"], ["request"])
+        self.assertCountEqual(
+            spec["parameters"]["properties"]["request"]["enum"], ["review", "learn"]
+        )
         self.assertEqual(requests[-1]["tool_choice"], "none")
         self.assertNotIn("Unhelpful answer", json.dumps(peer.sent))
         result = next(
@@ -178,7 +235,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         packet = review(self.root, case=current.data["id"])
         self.assertEqual(
             [t["speech"] for t in packet["turns"]],
-            ["synthetic", "Please remember the mistake"],
+            ["synthetic", "Please learn from that mistake"],
         )
         tools.invoke.assert_not_awaited()
 
@@ -191,19 +248,26 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                 async for item in tool_outputs({}, calls, tools, (), set(), trace)
             ]
 
-        marker = call("flag_feedback", args={})
+        marker = call("flag_feedback", args={"request": "review"})
         self.assertEqual(await invoke(None, [marker]), ["unavailable"])
         trace = self.turn(1)
         self.assertEqual(await invoke(trace, [marker], False), ["unavailable"])
-        self.assertEqual(
-            await invoke(trace, [call("flag_feedback", args={"text": "unexpected"})]),
-            ["invalid"],
-        )
+        for args in (
+            {"request": "correction"},
+            {"request": "review", "text": "unexpected"},
+            {"request": True},
+        ):
+            self.assertEqual(
+                await invoke(trace, [call("flag_feedback", args=args)]), ["invalid"]
+            )
         self.assertEqual(
             await invoke(trace, [marker, call("home_control", "two", {})]),
             ["one_command_at_a_time"] * 2,
         )
         self.assertNotIn("review_requested", trace.data)
+        explicit = self.turn(2, "Please flag that answer for review.")
+        self.assertEqual(await invoke(explicit, [marker]), ["flagged"])
+        self.assertTrue(explicit.data["review_requested"])
         with patch.object(self.journal, "write", side_effect=OSError("offline")):
             self.assertEqual(await invoke(trace, [marker]), ["unconfirmed"])
             await self.journal.close()

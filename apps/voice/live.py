@@ -655,8 +655,6 @@ class LiveBridge(Bridge):
                         media=type(ctx.get("room_media_version")) is int
                         and ctx["room_media_version"] == 1,
                     )
-                    if turn.tools.media_programs:
-                        turn.tools.enable_effect_review(self.effect_review)
                     if (
                         type(ctx.get("movie_night_version")) is int
                         and ctx["movie_night_version"] == 1
@@ -697,6 +695,10 @@ class LiveBridge(Bridge):
                             and ctx["movie_move_version"] == 1
                         ):
                             turn.tools.enable_handoff()
+                    if turn.tools.media_programs:
+                        # Bind typed contracts after the paired adapter has advertised
+                        # all optional capabilities for this specific microphone.
+                        turn.tools.enable_effect_review(self.effect_review)
                 if (
                     native
                     and origin

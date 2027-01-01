@@ -403,18 +403,15 @@ async def upload(
     mark("uploaded")
 
 
-REVIEW = home_tools.tool(
-    "flag_feedback",
-    "Only when asked to flag a bad answer or learn from a mistake. Mark this "
-    "exchange in the existing private journal for manual review. Call "
-    "alone. Say 'Flagged for review' only on flagged. Never promise a fix.",
-    home_tools.obj({}),
-)
+REVIEW = home_tools.FEEDBACK
 REVIEW_RULES = """
-If asked to flag a mistake or learn from a failed request, ALWAYS call
-flag_feedback alone, including "make sure you learn how to do that".
-On flagged say only "Flagged for review." Otherwise say you couldn't confirm it.
-Skip lectures about learning. Never mark ordinary questions or ambient speech."""
+A correction or disagreement alone is conversational. Acknowledge the correction
+briefly and correct any unsupported claim. Ask if unclear. Do not flag it or
+retry an earlier action. Handle a fresh request on its own merits.
+Call flag_feedback alone only for an explicit request in the current speech:
+use review to flag an exchange or learn when asked to learn from a mistake.
+On flagged briefly confirm that the exchange was marked. If an explicit request failed, say
+you couldn't confirm it. Never promise a fix or mark ambient speech."""
 
 
 def can_flag(tools, trace):
@@ -571,8 +568,14 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
                 data = {"status": "unavailable"}
             elif len(parsed) != 1:
                 data = {"status": "one_command_at_a_time"}
-            elif args != {}:
+            elif not home_tools.validate(REVIEW["parameters"], args):
                 data = {"status": "invalid"}
+            elif getattr(tools, "effect_review", None) is not None and (
+                not checked
+                or decision.trace is not trace
+                or not decision.matches(tools, [(name, args)])
+            ):
+                data = {"status": "intent_mismatch", "dispatched": False}
             elif tools.used:
                 data = {"status": "blocked"}
             else:
@@ -738,9 +741,17 @@ async def generate(
         if getattr(tools, "lighting", False) is True:
             request["instructions"] += home_tools.LIGHTING_RULES
             if getattr(tools, "scoped_lights", False) is True:
-                request["instructions"] += home_tools.SCOPED_LIGHT_RULES
+                request["instructions"] += (
+                    home_tools.TYPED_LIGHT_RULES
+                    if getattr(tools, "effect_review", None) is not None
+                    else home_tools.SCOPED_LIGHT_RULES
+                )
         if getattr(tools, "receiver", False) is True:
-            request["instructions"] += home_tools.RECEIVER_RULES
+            request["instructions"] += (
+                home_tools.TYPED_RECEIVER_RULES
+                if getattr(tools, "effect_review", None) is not None
+                else home_tools.RECEIVER_RULES
+            )
         if getattr(tools, "position", False) is True:
             request["instructions"] += home_tools.POSITION_RULES
             if getattr(tools, "handoff", False) is True:
@@ -862,7 +873,9 @@ async def generate(
             if getattr(tools, "read_only_retry", False) is True and not tools.used:
                 request = dict(
                     request,
-                    tools=effect_review.read_tools(request["tools"]),
+                    tools=effect_review.read_tools(
+                        request["tools"], getattr(tools, "read_scope", None)
+                    ),
                     instructions=request["instructions"] + effect_review.RETRY_RULES,
                 )
             elif results and all(

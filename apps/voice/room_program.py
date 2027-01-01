@@ -913,6 +913,9 @@ def compile_calls(tools, proposals):
             require(
                 s["action"] in ("movie", "up", "down", "set", "lower_to", "raise_to")
             )
+            # A program's volume capability is pinned to the verified Apple TV
+            # input. A separate receiver operation can address an active console.
+            require(set(s) <= {"kind", "action", "room", "value", "when"})
             args = {k: v for k, v in s.items() if k not in ("kind", "when")}
             require(ht.validate(schemas["tv_volume"], args))
             require(

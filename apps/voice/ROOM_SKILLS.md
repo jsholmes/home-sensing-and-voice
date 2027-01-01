@@ -41,6 +41,8 @@ A repeat runs through the existing preparation, permission, reservation and read
 
 The bridge creates a separate program table in the private skill database. The matching console shows ordered actions and uses the same pause, resume, correction and forget controls. A prior release ignores this table. An adapter without program bindings cannot authorize a repeat.
 
+On a link configured for semantic review, an ordinary approval to execute does not authorize a shortcut. New links require explicit self-contained decisions and matching authenticated evidence. Exact matching happens in memory. Legacy phrase matching cannot supply a missing link. This applies to supported absolute volume, speaker and thermostat settings as well as lighting and TV operations. A request relying on context must return to the model.
+
 ## On each repeat
 
 1. Wait for pairing and the ordinary follow-up gate. Match the complete Realtime caption against the verified room's structured commands. Ignore partial or fallback captions, vague pronouns, mixed speech and ambiguous matches. The conversational path remains available.

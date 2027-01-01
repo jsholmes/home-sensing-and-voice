@@ -11,12 +11,12 @@ from wyoming.event import Event, async_read_event, async_write_event
 
 if __package__:
     from . import effect_review, home_tools, room_program
-    from .room_skills import verified_control
+    from .room_skills import caption, verified_control
 else:
     import effect_review
     import home_tools
     import room_program
-    from room_skills import verified_control
+    from room_skills import caption, verified_control
 
 ROOM = {
     "type": "string",
@@ -391,11 +391,14 @@ class Tools:
 
     def enable_effect_review(self, check):
         self.effect_review = check
-        if check is None or not self.startup or not self.media_programs:
+        if check is None or not self.media_programs:
+            return
+        self.specs = copy.deepcopy(self.specs)
+        effect_review.typed_specs(self)
+        if not self.startup:
             return
         # Only a commissioned room has this precondition. It can restrict
         # an existing command, never add a source or choose another display.
-        self.specs = copy.deepcopy(self.specs)
         for spec in self.specs:
             if spec["name"] not in ("room_program", "viewing_session"):
                 continue
@@ -496,8 +499,11 @@ class Tools:
             or self.turn.finished.is_set()
         ):
             return {"status": "blocked", "dispatched": False}
-        words = await room_program.speech(self)
-        bound = home_tools.lighting_effect(words, self.area, args)
+        if self.effect_review is not None:
+            bound = effect_review.light_fields(args, self.area)
+        else:
+            words = await room_program.speech(self)
+            bound = home_tools.lighting_effect(words, self.area, args)
         self.used = True
         if not bound or not self.turn.paired.is_set() or self.turn.finished.is_set():
             return {"status": "need_explicit_request", "dispatched": False}
@@ -698,10 +704,14 @@ class Tools:
             or self.turn.finished.is_set()
         ):
             return {"status": "blocked", "dispatched": False}
-        words = await room_program.speech(self)
+        expected = (
+            args
+            if self.effect_review is not None
+            else home_tools.path_request(await room_program.speech(self), self.area)
+        )
         self.used = True
         if (
-            args != home_tools.path_request(words, self.area)
+            args != expected
             or not self.turn.paired.is_set()
             or self.turn.finished.is_set()
         ):
@@ -733,8 +743,23 @@ class Tools:
             or self.turn.finished.is_set()
         ):
             return {"status": "blocked", "dispatched": False}
-        words = await room_program.speech(self)
-        bound = home_tools.volume_preference(words, self.area, args)
+        if self.effect_review is not None:
+            fields = {
+                "list": set(),
+                "forget": {"app"},
+                "status": {"app"},
+                "save": {"app", "level"},
+            }
+            bound = (
+                args
+                if set(args) == {"action"} | fields[args["action"]]
+                and 0 <= args.get("level", 0) <= 100
+                else None
+            )
+        else:
+            bound = home_tools.volume_preference(
+                await room_program.speech(self), self.area, args
+            )
         self.used = True
         if not bound or not self.turn.paired.is_set() or self.turn.finished.is_set():
             return {"status": "need_explicit_request", "dispatched": False}
@@ -871,6 +896,19 @@ class Tools:
 
     async def apply_skill(self, skill):
         """The internal expected binding cannot be supplied through the model schema."""
+        if self.effect_review is not None:
+            trace = self.turn.trace
+            if (
+                not self.learning
+                or not trace
+                or trace.data.get("followup")
+                or trace.data.get("voice_area") != self.area
+                or self.learning.resolve(
+                    self.area, caption(trace.data), [skill], semantic=True
+                )
+                is not skill
+            ):
+                return {"status": "blocked"}
         name, args = skill.plan.operation()
         if name == "room_program":
             if (
@@ -931,7 +969,9 @@ class Tools:
             or not home_tools.validate(schema, args)
         ):
             return {"status": "blocked"}
-        if not await room_program.compatible(self, [(name, args)]):
+        if self.effect_review is None and not await room_program.compatible(
+            self, [(name, args)]
+        ):
             return {"status": "blocked"}
         self.used = True
         return await self._exchange(name, {**args, "_expect": skill.stamp}, name)
@@ -990,8 +1030,10 @@ class Tools:
             )
         ):
             return refused("one_command_at_a_time")
-        if agreement is None and not await room_program.compatible(
-            self, list(pair.items())
+        if (
+            agreement is None
+            and not (expected is not None and self.effect_review is not None)
+            and not await room_program.compatible(self, list(pair.items()))
         ):
             return refused("need_explicit_request")
         args = {"home_control": {"steps": control["steps"]}, "television": tv}
@@ -1092,6 +1134,25 @@ class Tools:
             return await self.level_preference(args)
         if name == "room_lighting":
             return await self.lighting_operation(args)
+        if name == "tv_volume" and self.effect_review is not None:
+            if (
+                not self.tv_volume
+                or not self.native
+                or not self.area
+                or not self.playback
+                or self.used
+                or self.searched
+                or self.video_lookups
+                or not self.turn.paired.is_set()
+                or self.turn.finished.is_set()
+            ):
+                return {"status": "blocked", "dispatched": False}
+            if home_tools.writes(name, args):
+                self.used = True
+            bound = effect_review.receiver_fields(args, self.area, self.receiver)
+            if not bound:
+                return {"status": "invalid", "dispatched": False}
+            return await self._exchange(name, bound, name)
         if name == "tv_volume" and self.receiver:
             words = await room_program.speech(self)
             request = home_tools.receiver_request(words, self.area)
@@ -1295,9 +1356,14 @@ class Tools:
             if self.media_programs and (
                 write or room_program.MUSIC_OPTIONS.keys() & args.keys()
             ):
-                if not room_program.music_modifiers(
-                    await room_program.speech(self), args
-                ):
+                valid = (
+                    effect_review.music_fields(args)
+                    if self.effect_review is not None
+                    else room_program.music_modifiers(
+                        await room_program.speech(self), args
+                    )
+                )
+                if not valid:
                     self.used = True
                     return {"status": "need_explicit_request", "dispatched": False}
             if (

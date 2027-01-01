@@ -148,7 +148,9 @@ class Validation(unittest.IsolatedAsyncioTestCase):
         tools.invoke.assert_not_awaited()
 
     async def test_no_effects_in_batch(self):
-        tools = AsyncMock()
+        # This exercises the legacy, unconfigured dispatcher. AsyncMock would
+        # otherwise manufacture a review model when the attribute is read.
+        tools = AsyncMock(effect_review=None)
         output = [
             i
             async for i in tool_outputs(

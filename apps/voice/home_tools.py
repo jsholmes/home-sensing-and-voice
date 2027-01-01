@@ -502,6 +502,15 @@ No delayed actions. Never invent a saved name. Report when a look has to be save
 """
 
 
+TYPED_LIGHT_RULES = """
+For room_lighting use fade_out with seconds (whole duration, 1 to 600) for a timed fade to dark here. Only lit native dimmers participate. Report the duration and any skipped switches. Sent cannot prove completion.
+For all controlled lights off except one to four named rooms, use off_except with rooms. Include every exemption exactly once. This proposes admin review only. Preview_except is exclusively for a question about what would change. A direct request uses off_except, which never executes without separate approval. Never replace a fade or exception with a plain on/off command.
+"""
+TYPED_RECEIVER_RULES = """
+For tv_volume retain an explicit source, especially xbox, ps5 or game. Use game only if the console is unspecified. A named source must be active. Omit source for ordinary TV adjustments. A game command is standalone. Discrete mute or unmute changes no playback or level. Omit value. No equalizer or listening modes.
+"""
+
+
 SCOPED_LIGHT_RULES = """
 Use room_lighting alone with ONLY an action for these requests. The speaker's words supply every room and the duration. Never substitute home_control or an instant change.
 "Fade this room to dark over ten minutes" is fade_out. Supports 1 to 600 seconds for lit native dimmers here. Report requested duration and any skipped switches. Sent does not confirm darkness.
@@ -953,6 +962,14 @@ START_VIEWING = tool(
         "action",
     ),
 )
+FEEDBACK = tool(
+    "flag_feedback",
+    "Mark this exchange in the private journal only when the speaker explicitly "
+    "asks for review or asks you to learn from a mistake. A correction alone "
+    "does not request a marker. Call alone.",
+    obj({"request": choices("review", "learn")}, "request"),
+)
+
 LIGHTING = tool(
     "room_lighting",
     "Capture, preview, restore, list, forget or undo this room's lights. Save a movie lighting preference, or apply cinema lighting without any TV change. Always specify action.",
