@@ -14,6 +14,11 @@ from . import VIEWS, targets
 from .bench import FRESH
 
 LIMIT_MS = int(FRESH * 1000)
+MAX_INT = 2**53 - 1  # Preserve exact integer milliseconds in the HTML reader.
+
+
+def valid_int(value: object, minimum: int = 0) -> bool:
+    return type(value) is int and minimum <= value <= MAX_INT
 
 
 @dataclass(frozen=True)
@@ -24,6 +29,15 @@ class Frame:
     offset_ms: int = 0
     uncertainty_ms: int = 20
     empty: bool = False
+
+    def valid_timing(self) -> bool:
+        return (
+            valid_int(self.epoch, 1)
+            and valid_int(self.source_ms)
+            and valid_int(self.offset_ms, -MAX_INT)
+            and valid_int(self.uncertainty_ms)
+            and valid_int(self.acquired_ms)
+        )
 
     @property
     def acquired_ms(self) -> int:
@@ -41,6 +55,7 @@ class Sample(TypedDict):
     epoch: int
     state: str
     gap: str
+    outage_ms: int | None
     age_ms: int | None
     acquired_ms: int | None
     uncertainty_ms: int | None
@@ -55,27 +70,43 @@ class Step(TypedDict):
     views: list[Sample]
 
 
-@dataclass
 class Track:
-    source: str
-    epoch: int = 1
-    start_ms: int = 0
-    last: Frame | None = None
-    gap: str = "Awaiting first frame"
+    def __init__(self, source: str) -> None:
+        self.source = source
+        self.epoch = 1
+        self.start_ms = 0
+        self.now_ms = 0
+        self.last: Frame | None = None
+        self.outage_ms: int | None = None
+
+    def _advance(self, now: int) -> None:
+        if not valid_int(now, self.now_ms):
+            raise ValueError("Replay clock requires nondecreasing integer milliseconds")
+        self.now_ms = now
+
+    def start_outage(self, now: int) -> None:
+        self._advance(now)
+        self.outage_ms = now
 
     def restart(self, now: int) -> None:
+        self._advance(now)
         self.epoch += 1
         self.start_ms = now
         self.last = None
-        self.gap = "Restart · awaiting new epoch"
 
     def reject_reason(self, now: int, frame: Frame) -> str:
+        if not frame.valid_timing():
+            return "Invalid timing fields"
         if frame.source != self.source or frame.epoch != self.epoch:
             return "Wrong source or epoch"
         acquired = frame.acquired_ms
-        if acquired < self.start_ms or acquired > now or frame.uncertainty_ms < 0:
+        if acquired < self.start_ms or acquired > now:
             return "Invalid acquisition time"
-        if self.last and acquired <= self.last.acquired_ms:
+        if self.outage_ms is not None and acquired - frame.uncertainty_ms <= self.outage_ms:
+            return "Acquisition not proven after outage onset"
+        if self.last and (
+            frame.source_ms <= self.last.source_ms or acquired <= self.last.acquired_ms
+        ):
             return "Out of order"
         if now - acquired >= LIMIT_MS:
             return "Arrived expired"
@@ -84,25 +115,33 @@ class Track:
         return ""
 
     def sample(self, now: int, frame: Frame | None = None) -> Sample:
+        self._advance(now)
         rejected = self.reject_reason(now, frame) if frame else ""
         if frame and not rejected:
             self.last = frame
-            self.gap = ""
+            self.outage_ms = None
         last = self.last
         age = now - last.acquired_ms if last else None
-        state = "unknown" if self.gap else "fresh"
-        if last and age is not None:
-            if age >= LIMIT_MS:
-                state = "stale"
-                self.gap = self.gap or "No timely frame · cause unknown"
-            elif age + last.uncertainty_ms >= LIMIT_MS:
-                state = "unknown"
-                self.gap = self.gap or "Clock uncertainty crosses expiry"
+        expired = age is not None and age >= LIMIT_MS
+        gap = ""
+        if self.outage_ms is not None:
+            gap = "Shared device outage · injected"
+        elif last is None:
+            gap = "Awaiting first frame" if self.epoch == 1 else "Restart · awaiting new epoch"
+        elif expired:
+            gap = "No timely frame · cause unknown"
+        elif age is not None and age + last.uncertainty_ms >= LIMIT_MS:
+            gap = "Clock uncertainty crosses expiry"
+        state = "unknown" if gap else "fresh"
+        if expired:
+            state = "stale"
         scene = "Unknown scene"
         if last and state == "fresh":
             scene = "Empty scene" if last.empty else "Test card"
-        arrival = None
-        if frame:
+        arrival: dict[str, object] | None = None
+        if frame and not frame.valid_timing():
+            arrival = {"rejected": rejected}
+        elif frame:
             arrival = {
                 **asdict(frame),
                 "acquired_ms": frame.acquired_ms,
@@ -116,7 +155,8 @@ class Track:
             "role": role,
             "epoch": self.epoch,
             "state": state,
-            "gap": self.gap,
+            "gap": gap,
+            "outage_ms": self.outage_ms,
             "age_ms": age,
             "acquired_ms": last.acquired_ms if last else None,
             "uncertainty_ms": last.uncertainty_ms if last else None,
@@ -135,7 +175,7 @@ def replay() -> list[Step]:
         (3200, "Prior epoch arrives"), (3250, "Out of order"),
         (3300, "Late unique frame"), (4100, "Reference recovers"),
         (5100, "Clock drifts"), (6100, "Timing uncertain"),
-        (7100, "Dual-view loss"), (8100, "Shared outage"),
+        (7100, "C120 resync · dual loss"), (8100, "Shared outage"),
         (9100, "Wide returns"), (10100, "Both lenses back"),
     ]:
         frames: dict[str, Frame | None] = {
@@ -158,11 +198,14 @@ def replay() -> list[Step]:
             frames["c120"] = Frame("c120", 1, 6000, offset_ms=800, uncertainty_ms=1200)
         if now == 7100:
             for key in ("wide", "tele"):
-                tracks[key].gap = "Shared device outage · injected"
+                tracks[key].start_outage(now)
         if 7100 <= now < 9100:
             frames["wide"] = None
         if 7100 <= now < 10100:
             frames["tele"] = None
+        if now == 8100:
+            # The uncertainty interval touches the outage boundary exactly.
+            frames["wide"] = Frame("wide", 1, 7120)
         views = [track.sample(now, frames[key]) for key, track in tracks.items()]
         steps.append({"at_ms": now, "title": title, "views": views})
     return steps
@@ -188,7 +231,8 @@ def render() -> str:
             image.resize((400, 225)).save(data, "JPEG")
             previews[ref] = base64.b64encode(data.getvalue()).decode("ascii")
     template = Path(__file__).with_name("health.html").read_text(encoding="utf-8")
-    return template.replace("__TRACE__", json.dumps([steps, previews]).replace("<", r"\u003c"))
+    trace = json.dumps([steps, previews], allow_nan=False).replace("<", r"\u003c")
+    return template.replace("__TRACE__", trace)
 
 
 if __name__ == "__main__":

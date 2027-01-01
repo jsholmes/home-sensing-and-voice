@@ -32,14 +32,38 @@ b {color:#ffcd85; text-transform:capitalize}
 .fresh {color:#81e7bd}
 figure {margin:0 0 .6rem; aspect-ratio:16/9; background:#101922; border-radius:8px; display:grid; place-items:center; overflow:hidden; color:#cfdae3}
 img {width:100%; display:block}
-article p {font-size:.92rem; margin:.3rem 0}
+article p {margin:.4rem 0}
+article dl {margin:.6rem 0}
+article dl div {display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 .5rem}
+dt {color:#bfd0de}
+dd {margin:0}
+.arrival {border-top:1px solid #50677a; margin-top:.8rem; padding-top:.5rem}
+.arrival b {text-transform:none}
 code {color:#9fd1ff}
-@media(max-width:760px) {main {display:block} nav {display:none} select {display:block; margin-bottom:1rem}}
+#summary {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; margin:0 0 1rem}
+#summary a {display:grid; gap:.2rem; border:1px solid #35495b; background:#172531; border-radius:10px; padding:.55rem .65rem; color:inherit; text-decoration:none; font-size:.9rem}
+#summary a:hover, article:target {border-color:#8ce6db}
+#summary b {font:600 .8rem/1.4 ui-monospace,monospace; text-transform:capitalize}
+#summary span {display:flex; align-items:center; gap:2px; height:18px}
+#summary i {flex:1; height:7px; background:currentColor; border-radius:2px}
+#summary .unknown {color:#bfd0de}
+#summary .stale {color:#ffcd85}
+#summary i.unknown {background:transparent; border:1px solid}
+#summary i.stale {background:repeating-linear-gradient(135deg,currentColor 0 2px,transparent 2px 3px)}
+#summary i.here {height:14px; outline:1px solid #fff; outline-offset:1px}
+article {scroll-margin:1rem}
+@media(max-width:975px) {#summary {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px) {
+  main {display:block} nav {display:none}
+  select {display:block; appearance:none; margin-bottom:1rem; width:100%; padding-right:1.5rem;
+    background-image:linear-gradient(45deg,transparent 50%,#8ce6db 50%),linear-gradient(135deg,#8ce6db 50%,transparent 50%);
+    background-position:right 16px center,right 10px center; background-size:6px 6px; background-repeat:no-repeat}
+}
 </style>
-<strong>OFFLINE BENCH / SYNTHETIC ONLY</strong>
+<strong>SIGHTLINE · SYNTHETIC REPLAY</strong>
 <h1>Camera health</h1>
-<p>Jump to a checkpoint to inspect all four views. Age is measured from acquisition, not arrival.<br>
-At 2 seconds, including uncertainty, the preview expires. A missing picture is not an empty scene.</p>
+<p>Previews expire 2 seconds after capture, including clock uncertainty.<br>
+Choose a checkpoint, then select a camera to inspect its last frame.</p>
 <noscript>Enable JavaScript to inspect this local replay.</noscript>
 <main>
 <aside>
@@ -52,6 +76,7 @@ At 2 seconds, including uncertainty, the preview expires. A missing picture is n
 <h2 id="instant" aria-live="polite" aria-atomic="true"></h2>
 <div><button id="prev">← Previous</button> <button id="next">Next →</button></div>
 </header>
+<div id="summary" role="group" aria-label="Camera status at this checkpoint"></div>
 <div id="views"></div>
 </section>
 </main>
@@ -66,17 +91,21 @@ function card(v) {
   const picture = v.state === 'fresh'
     ? `<img alt="Synthetic ${v.role}: ${v.scene}" src="data:image/jpeg;base64,${previews[v.evidence]}">`
     : 'No current preview';
+  const row = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const estimate = frame => `${frame.acquired_ms} ± ${frame.uncertainty_ms} ms`;
   const timing = v.evidence
-    ? `Age ${v.age_ms} ms · Acquired ${v.acquired_ms} ± ${v.uncertainty_ms} ms`
-    : 'Age unknown · No accepted frame';
-  const note = a?.rejected
-    ? `<p><b>Ignored</b> ${a.rejected} · <code>${a.evidence}</code></p>` : '';
-  const clock = a && (a.offset_ms || a.rejected)
-    ? `<p>Arrival: source ${a.source_ms} ms − offset ${a.offset_ms} ms = ${a.acquired_ms} ± ${a.uncertainty_ms} ms</p>` : '';
-  return `<article><header><h3>${v.device} · ${v.role}</h3><b class="${v.state}">${v.state}</b></header>
+    ? `<dl>${row('Age', `${v.age_ms} ms`)}${row('Acquired', estimate(v))}</dl><code>${v.evidence}</code>`
+    : '<p>Age unknown · No accepted frame</p>';
+  const outage = v.outage_ms === null ? '' : `<p>Outage began at ${time(v.outage_ms)}</p>`;
+  const reason = a?.rejected ? `<p><b>Ignored</b> · ${a.rejected}</p>` : '';
+  const clock = a?.evidence && (a.offset_ms || a.rejected)
+    ? `<dl>${row('Source', `${a.source_ms} ms`)}${row('Offset', `${a.offset_ms} ms`)}
+       ${row('Corrected', estimate(a))}</dl>${a.rejected ? `<code>${a.evidence}</code>` : ''}` : '';
+  const arrival = reason || clock
+    ? `<div class="arrival"><h3>Incoming frame</h3>${reason}${clock}</div>` : '';
+  return `<article id="view-${v.source}" tabindex="-1"><header><h3>${v.device} · ${v.role}</h3><b class="${v.state}">${v.state}</b></header>
     <figure>${picture}</figure>${v.scene} · Epoch ${v.epoch}
-    <p>${timing}</p>${v.evidence ? `<code>${v.evidence}</code>` : ''}
-    ${v.gap ? `<p>${v.gap}</p>` : ''}${note}${clock}</article>`;
+    ${timing}${v.gap ? `<p>${v.gap}</p>` : ''}${outage}${arrival}</article>`;
 }
 function jump(i) {
   current = i;
@@ -88,6 +117,25 @@ function jump(i) {
   const fresh = step.views.filter(v => v.state === 'fresh').length;
   document.querySelector('#instant').textContent = `${time(step.at_ms)} · ${step.title} · ${fresh}/4 fresh`;
   document.querySelector('#views').innerHTML = step.views.map(card).join('');
+  const summary = document.querySelector('#summary');
+  summary.replaceChildren(...step.views.map((v, index) => {
+    const link = document.createElement('a');
+    link.href = '#view-' + v.source;
+    const status = document.createElement('b');
+    status.className = status.textContent = v.state;
+    const strip = document.createElement('span');
+    strip.setAttribute('aria-hidden', 'true');
+    steps.forEach((checkpoint, j) => {
+      const tick = document.createElement('i');
+      const state = checkpoint.views[index].state;
+      tick.className = state + (j === i ? ' here' : '');
+      tick.title = time(checkpoint.at_ms) + ' · ' + state;
+      strip.append(tick);
+    });
+    const label = v.device.split(' ').at(-1) + (v.source === 'wide' || v.source === 'tele' ? ' ' + v.role : '');
+    link.append(label, status, strip);
+    return link;
+  }));
 }
 steps.forEach((step, i) => {
   const button = document.createElement('button');
