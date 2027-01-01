@@ -61,6 +61,11 @@ For grouped, playback control was refused before dispatch. A status read with pl
 is verification of current state, not of an effect. Respect the group boundary.
 one_command_at_a_time proves the attempted batch was refused before dispatch.
 It supports explaining that restriction. Diagnose a missing combination separately.
+room_prepare is a read and executes nothing. A room_run result lists ordered
+steps. skipped means a condition was false. Never credit not_executed, an
+unconfirmed effect or mechanical travel from a sent service call.
+stopwatch measures elapsed time, timer counts down. An app inventory lookup
+cannot install apps. A video title search is not an app search.
 A combined plan has independent outcomes. Credit only confirmed actions, and check
 each requested part. not_executed means that part did not run. A paused TV status
 supports a subsequent resume attempt, never evidence of later playback.
@@ -110,8 +115,66 @@ def evidence(d):
     reply = clip(" ".join(p["text"] for p in d["assistant"]))
     calls = []
     for c in d["calls"][:12]:
+        # Never forward a raw program, private label or model-selected arguments.
         item = call_summary(c)
         result = c.get("result")
+        if (
+            item["name"] == "room_run"
+            and item["layer"] == "adapter"
+            and isinstance(result, dict)
+            and isinstance(result.get("steps"), list)
+        ):
+            item["steps"] = []
+            for row in result["steps"][:6]:
+                if not isinstance(row, dict):
+                    continue
+                safe = {}
+                for key, choices in {
+                    "kind": ("light", "shade", "fan", "television", "viewing"),
+                    "action": (
+                        "pause",
+                        "resume",
+                        "start",
+                        "end",
+                        "on",
+                        "off",
+                        "open",
+                        "close",
+                        "set",
+                    ),
+                    "status": (
+                        "ok",
+                        "sent",
+                        "unconfirmed",
+                        "skipped",
+                        "not_executed",
+                        "changed",
+                        "partial",
+                        "unavailable",
+                        "busy",
+                        "other_input",
+                        "expired",
+                    ),
+                    "verified_playback": ("paused", "playing"),
+                    "playback": ("paused", "idle", "unconfirmed", "unavailable", "off"),
+                }.items():
+                    if row.get(key) in choices:
+                        safe[key] = row[key]
+                for k in ("targets", "confirmed"):
+                    if type(row.get(k)) is int and 0 <= row[k] <= 24:
+                        safe[k] = row[k]
+                item["steps"].append(safe)
+        if item["name"] == "television" and isinstance(result, dict):
+            args = c.get("arguments")
+            if isinstance(args, dict) and args.get("action") in (
+                "find_app",
+                "open_store",
+                "open_app",
+            ):
+                item["action"] = args["action"]
+                for k in ("installed", "store_available"):
+                    if type(result.get(k)) is bool:
+                        item[k] = result[k]
         if (
             isinstance(result, dict)
             and item["status"] == "ok"
@@ -412,7 +475,7 @@ class Assessor:
         for spec in tools.specs:
             name = spec["name"]
             fields = spec["parameters"]["properties"]
-            if name == "home_control":
+            if name in ("home_control", "room_program"):
                 fields = fields["steps"]["items"]["properties"]
             options[name] = {
                 k: v["enum"]
@@ -423,7 +486,11 @@ class Assessor:
                 options[name]["default_scope"] = "all rooms"
             if name == "music":
                 options[name]["search"] = "query" in fields
-        if getattr(tools, "combined", False) is True:
+        if getattr(tools, "programs", False) is True and "room_program" in options:
+            options["room_program"]["limits"] = (
+                "ordered local steps, guarded playback or a final viewing change, no arbitrary service calls"
+            )
+        elif getattr(tools, "combined", False) is True:
             options["combined_control"] = (
                 "one lights or shades plan together with Apple TV pause or resume"
             )

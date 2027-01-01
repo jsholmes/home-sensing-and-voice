@@ -10,9 +10,10 @@ from pathlib import Path
 from wyoming.event import Event, async_read_event, async_write_event
 
 if __package__:
-    from . import home_tools
+    from . import home_tools, room_program
 else:
     import home_tools
+    import room_program
 
 ROOM = {
     "type": "string",
@@ -296,6 +297,9 @@ class Tools:
         self.learning = None
         self.completed_locally = False
         self.combined = False
+        self.programs = False
+        self.program_ack = None
+        self.stopwatch = None
         self.tv_volume = False
         self.viewing = False
         self.startup = False
@@ -335,6 +339,26 @@ class Tools:
             pass
         self.broken = True
         return False
+
+    def enable_programs(self, stopwatch=None):
+        if self.native and self.area and self.playback and not self.programs:
+            self.programs = True
+            self.stopwatch = stopwatch
+            if stopwatch is not None:
+                self.specs.append(room_program.STOPWATCH)
+            for spec in self.specs:
+                if spec["name"] == "television":
+                    spec["parameters"]["properties"]["action"]["enum"].append(
+                        "open_store"
+                    )
+                    spec["description"] += (
+                        " open_store opens only the App Store by explicit request. For app search use find_tv_app."
+                    )
+            self.specs.append(room_program.FIND_APP)
+            self.specs.append(room_program.SPEC)
+
+    async def program(self, proposals):
+        return await room_program.execute(self, proposals)
 
     def enable_lookup(self, lookup):
         if lookup is not None and self.lookup is None and self.native and self.area:
@@ -472,6 +496,9 @@ class Tools:
 
         if (
             not self.combined
+            or self.searched
+            or self.looked_on_web
+            or self.video_lookups
             or not self.native
             or not self.playback
             or not self.area
@@ -550,6 +577,35 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "find_tv_app":
+            if not (
+                self.programs
+                and self.area
+                and self.turn.paired.is_set()
+                and not self.turn.finished.is_set()
+                and not self.used
+            ):
+                return {"status": "blocked"}
+            return await self._exchange(
+                "television",
+                dict(args, action="find_app", room=args.get("room", "here")),
+                "television",
+            )
+        if name == "stopwatch":
+            if not (
+                self.stopwatch
+                and self.programs
+                and self.native
+                and self.area
+                and self.turn.paired.is_set()
+                and not self.turn.finished.is_set()
+                and not self.used
+            ):
+                return {"status": "blocked"}
+            self.used = True
+            return self.stopwatch.call(self.area, args["action"])
+        if name == "room_program":
+            return (await self.program([(name, args)]))[0]
         if name == "web_lookup":
             if (
                 not self.lookup
@@ -760,7 +816,9 @@ class Tools:
                 service = trace.begin(name, args, "adapter")
         try:
             timeout = (
-                6.6
+                9.5
+                if name == "room_run"
+                else 6.6
                 if name in ("home_control", "combined_control", "viewing_session")
                 else 4.6
             )
@@ -813,6 +871,8 @@ class Tools:
             in (
                 "ok",
                 "sent",
+                "prepared",
+                "skipped",
                 "unknown_room",
                 "unavailable",
                 "grouped",

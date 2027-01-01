@@ -74,6 +74,8 @@ def resolve(house, args):
         "skip_backward",
         "wake",
         "open_app",
+        "find_app",
+        "open_store",
         "video_apps",
         "show_search",
         "launch_title",
@@ -86,7 +88,7 @@ def resolve(house, args):
     )
     if reusable and "_expect" in args:
         expected.add("_expect")
-    if action == "open_app":
+    if action in ("open_app", "find_app"):
         expected.add("app")
     elif action == "show_search":
         expected.add("query")
@@ -241,6 +243,28 @@ async def _reserved(house, args, context, check, target, player_id, remote_id):
         or (player.state == "off" and action != "wake")
     ):
         raise Refusal("unavailable")
+    if action in ("find_app", "open_store", "open_app"):
+        sources = player.attributes.get("source_list")
+        try:
+            store = resolve_app("App Store", sources)
+        except Refusal:
+            store = None
+        if action == "find_app":
+            try:
+                app = resolve_app(args["app"], sources)
+            except Refusal as e:
+                if e.data["status"] != "not_found":
+                    raise
+                app = None
+            return {
+                "status": "ok",
+                "installed": app is not None,
+                "store_available": store is not None,
+            }
+        if action == "open_store":
+            if store is None:
+                raise Refusal("not_found")
+            action, args = "open_app", dict(args, action="open_app", app=store)
     if action == "video_apps":
         sources = player.attributes.get("source_list")
         if not isinstance(sources, (list, tuple)) or not sources:
@@ -260,7 +284,12 @@ async def _reserved(house, args, context, check, target, player_id, remote_id):
     domain, data = "media_player", {"entity_id": player_id}
     if action == "open_app":
         service = "select_source"
-        data["source"] = resolve_app(args["app"], player.attributes.get("source_list"))
+        try:
+            data["source"] = resolve_app(args["app"], sources)
+        except Refusal as exc:
+            if exc.data["status"] == "not_found":
+                return {"status": "not_found", "store_available": store is not None}
+            raise
 
         def confirmed(state):
             return state.attributes.get("app_name") == data["source"]

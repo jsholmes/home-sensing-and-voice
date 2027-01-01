@@ -206,6 +206,11 @@ class LiveBridge(Bridge):
                 self.learning = Learning(cfg["learning_dir"])
             except Exception as exc:
                 print("Learning storage unavailable", type(exc).__name__, flush=True)
+        if __package__:
+            from .room_program import Stopwatch
+        else:
+            from room_program import Stopwatch
+        self.stopwatch = Stopwatch()
         self.public_lookup = PublicLookup.configured(key, cfg)
         self.primary = DeviceSession(cfg, key, self.journal)
         self.sessions = {cfg["device"]: self.primary}
@@ -635,6 +640,14 @@ class LiveBridge(Bridge):
                     and type(ctx.get("combined_control_version")) is int
                     and ctx["combined_control_version"] == 1
                 )
+                if (
+                    turn.tools.combined
+                    and self.tls
+                    and self.cfg.get("room_programs") is True
+                    and type(ctx.get("room_program_version")) is int
+                    and ctx["room_program_version"] == 1
+                ):
+                    turn.tools.enable_programs(self.stopwatch)
                 if (
                     native
                     and origin

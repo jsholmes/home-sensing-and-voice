@@ -37,6 +37,51 @@ The bridge checks both schemas and sends one private `combined_control` request.
 
 Run `test_combined.py` and `test_paired_tools.py` for synthetic bridge and paired transport cases. Run `check_assist_core.py` with the matching adapter in an isolated Core process for Assist resolution against fictional devices. Upgrade the bridge first, then the adapter. To roll back, restore the previous adapter files, check and restart Core, then restore the matching bridge and console. Older peers retain the original restriction.
 
+### Paired room programs
+
+A paired, area-aware, native Assist speaker with playback enabled can negotiate
+`room_program_version` 1. Use matching bridge and adapter files. Set
+`"room_programs": true` in the private bridge configuration to opt in. The
+existing room, identity and approval checks still apply. No new HA permission
+or service is required. Older peers keep the previous behavior.
+
+* “If the TV is playing, turn on the lights” uses fresh local playback state.
+  “If the lights are off, pause the TV” checks all lights in the speaking room.
+* “Turn on the lights and turn off the movie” checks the commissioned room
+  controller and the active source, confirms the lights, then ends Apple TV
+  viewing. A game on a different input blocks the plan. A viewing change
+  requires explicit current speech, must come last, and cannot be conditional.
+* “Start a stopwatch”, “lap”, “how long has it been?”, “pause the stopwatch”,
+  “resume”, “stop” and “reset the stopwatch” use a monotonic timer per room.
+  It survives conversation changes and is cleared by a bridge restart. Use
+  the countdown timer for an alarm.
+* “Search for a TV app” with an app name checks the paired player's app list
+  without launching anything. “Open the App Store” opens only a unique,
+  advertised App Store. The person at the TV handles installs, PINs and payment.
+
+The model emits a typed `room_program` or compatible ordinary tool proposals.
+The bridge accepts one to six ordered steps for lights, shades, fans and at
+most one TV operation (pause, resume or a commissioned viewing change), up to
+24 targets. A simple independent lights or shades plus pause or resume pair
+can still use the verified shortcut path above. A room program never evaluates
+model code, accepts arbitrary service identifiers or schedules future work.
+Web lookup, approval prompts and unrelated tools stay separate.
+
+HA resolves all steps in `room_prepare`. The bridge interprets each guard
+once against that snapshot. HA recomputes the selected indices and checks
+the device identities, current state and area under reservation in `room_run`.
+Preparation expires after four seconds and is single-use in the same paired
+turn. Unknown conditions fail closed. A false condition skips that step.
+A failed preflight issues no commands. During execution, later steps stop
+on failure or uncertainty. Earlier successes remain in effect. Each receipt
+distinguishes confirmed, requested, skipped and unexecuted work. Never replay
+an uncertain write. Controller feedback cannot prove physical travel.
+
+Run `python -m unittest test_room_program test_combined test_paired_tools test_television test_viewing`
+with fixtures before enabling. To disable the feature, remove the bridge opt-in
+and restart the bridge while idle. Restore the matching adapter tree and
+restart Core for a full rollback. Keep the existing private profiles intact.
+
 ### Room names and learning
 
 For an assigned suite microphone, a short list of related registry area names accompanies the request. No light or device state is sent in this hint. A shared prefix never makes two rooms interchangeable. For other names the bridge can ask for rooms on demand. A [shortcut](ROOM_SKILLS.md) can reuse a complete verified plan. The normal target, permission, approval and readback checks still run on each request.

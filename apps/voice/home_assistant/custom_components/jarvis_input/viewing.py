@@ -1,6 +1,7 @@
 """Opt-in local AV service selection and shutdown. The controller owns every mechanical step."""
 
 import asyncio
+from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 
@@ -220,7 +221,27 @@ async def pause_if_playing(turn, player, remote, check):
     return "unconfirmed"
 
 
-async def session(turn, args):
+def resources(turn):
+    house = turn.house
+    policy = house.policy
+    protocol = version(policy, turn.origin)
+    if not protocol:
+        raise Refusal("blocked")
+    fixed = protocol == 2
+    profile = policy["panel" if fixed else "viewing"]
+    route = None if fixed else policy["tv_audio"]
+    room, player, remote = television.resolve(
+        house, {"action": "status", "room": "here"}
+    )
+    if room != profile.room:
+        raise Refusal("wrong_room")
+    keys = (player, remote, "viewing:" + room)
+    if not fixed:
+        keys += ("receiver:" + route.mac,)
+    return (keys, profile, route, protocol)
+
+
+async def session(turn, args, *, held=None, probe=False, expected=None):
     house = turn.house
     policy = house.policy
     protocol = version(policy, turn.origin)
@@ -288,7 +309,11 @@ async def session(turn, args):
     targets = (player, remote, "viewing:" + room)
     if not panel:
         targets += ("receiver:" + route.mac,)
-    with house.reserve(targets):
+    if held is not None and (
+        held != (targets, profile, route, protocol) or not set(targets) <= house.busy
+    ):
+        raise Refusal("changed")
+    with house.reserve(targets) if held is None else nullcontext():
         try:
             check()
             async with asyncio.timeout(5.65):
@@ -312,7 +337,11 @@ async def session(turn, args):
                             else "changed"
                         )
                         return dict(status=reason, dispatched=False, **observed)
+                    if expected is not None and expected != previous:
+                        raise Refusal("changed")
                     await receiver(previous)
+                    if probe:
+                        return dict(status="ok", _observed=previous)
                     info.update(source=requested, selected=False)
                     if previous == requested:
                         # A discrete player wake is useful only if the complete
@@ -383,6 +412,10 @@ async def session(turn, args):
                     # is not proof of physical position, boot or picture.
                     return dict(status="sent", **info, **after)
                 if status == "off" and all(observed.values()):
+                    if expected is not None and expected != "off":
+                        raise Refusal("changed")
+                    if probe:
+                        return dict(status="ok", _observed="off")
                     return dict(status="ok", already=True, **observed)
                 if status != "ready":
                     if status not in ("busy", "other_input", "changed", "unavailable"):
@@ -403,7 +436,11 @@ async def session(turn, args):
                     )
                 ):
                     raise Refusal("other_input")
+                if expected is not None and expected != source:
+                    raise Refusal("changed")
                 await receiver(source)
+                if probe:
+                    return dict(status="ok", _observed=source)
                 info["source"] = source
                 if action == "status":
                     return dict(status="ok", **info, **observed)

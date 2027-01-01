@@ -46,7 +46,7 @@ A plan awaiting approval did nothing. Say it needs approval in Jarvis Paired Inp
 in Home Assistant within two minutes. Never claim an action happened unless ok.
 For sent, partial or unconfirmed distinguish exactly what was confirmed. Unknown isn't off.
 {PLAYER_WAKE}Do not infer TV commands from dialogue or background media.
-Use open_app only to open an installed app by name. No purchases, PIN entry, raw keys or player-only sleep.
+Use open_app only to open an installed app by name. If not_found, say it is missing from this player’s app list. The Apple TV movie search cannot find or install apps. For installation suggest the App Store on the TV. No purchases, PIN entry, raw keys or player-only sleep.
 Skip is one standard step. Report sent as sent, not verified. Never retry a write.
 Use music for Sonos playback or what's playing on speakers. “Play music” means play without a query.
 On grouped, no command was sent. Say why and report playback.state if available.
@@ -241,6 +241,12 @@ def viewing_request(text, area, *, panel=False, start=False):
             t = re.sub(r"(?<= )switch$", "nintendo", t)
     elif "nintendo" in t:
         return None
+    # A movie or show is specific to the local player. Never close a game.
+    if re.fullmatch(
+        r"(?:turn|switch|shut|power) (?:off (?:movie|film|show)|(?:movie|film|show) off)",
+        t,
+    ):
+        return "apple_tv"
     done = r"(?:(?:i am|im|we are|were) )?(?:all )?(?:done|finished)"
     stow = r"(?:put projector away|put away projector|(?:raise|retract|stow|put up) (?:projector|screen)|put (?:projector|screen) up)"
     unit = r"(?:apple tv|tv|television|projector|home theater|home cinema|theater|theatre|xbox|ps5|nintendo|game system|console)"
@@ -584,10 +590,12 @@ def writes(name, args):
     if not isinstance(args, dict):
         return False
     return (
-        (name == "viewing_session" and args.get("action") != "status")
+        name in ("room_program", "stopwatch")
+        or (name == "viewing_session" and args.get("action") != "status")
         or (name == "video" and args.get("action") != "find")
         or (name == "music" and args.get("action") not in ("stations", "status"))
-        or (name in ("television", "tv_volume") and args.get("action") != "status")
+        or (name == "television" and args.get("action") not in ("status", "find_app"))
+        or (name == "tv_volume" and args.get("action") != "status")
         or (name == "timer" and args.get("action") != "status")
         or (name == "shopping" and args.get("action") != "list")
         or (name == "home_control" and args.get("preview") is not True)
