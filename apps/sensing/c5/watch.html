@@ -1,592 +1,1196 @@
-<!doctype html><meta charset="utf-8" /><meta
-  name="viewport"
-  content="width=device-width, initial-scale=1"
-/><title>Sightline · Wi-Fi trials</title>
-<style>
-  * {
-    box-sizing: border-box;
-  }
-  body {
-    margin: 3vh auto;
-    width: min(92%, 990px);
-    background: #0b1821;
-    color: #eef7fa;
-    font: 16px system-ui;
-  }
-  header,
-  footer,
-  .bar,
-  .line,
-  nav {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  header {
-    font-size: 20px;
-    font-weight: 650;
-    margin-bottom: 24px;
-  }
-  small,
-  footer,
-  p,
-  label {
-    color: #aac2ce;
-    font-size: 14px;
-  }
-  nav {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-  }
-  button {
-    font: 600 15px system-ui;
-    padding: 12px 16px;
-    border-radius: 9px;
-    border: 1px solid #335061;
-    background: #152a36;
-    color: inherit;
-    cursor: pointer;
-  }
-  button:hover {
-    border-color: #70dbc4;
-  }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
-  button[aria-pressed="true"] {
-    background: #183e41;
-    border-color: #61cfbb;
-    color: #83efda;
-  }
-  #start {
-    background: #83efda;
-    color: #08262b;
-    border: none;
-  }
-  main {
-    padding: 22px;
-    background: #122633;
-    border-radius: 15px;
-    margin: 12px 0 22px;
-    position: relative;
-    overflow: hidden;
-  }
-  #progress {
-    position: absolute;
-    bottom: 0;
-    left: 0;
-    height: 4px;
-    background: #83efda;
-  }
-  h1 {
-    font-size: clamp(26px, 4vw, 44px);
-    letter-spacing: -0.04em;
-    line-height: 1.12;
-    margin: 8px 0;
-    flex: 1;
-  }
-  #clock {
-    font: 500 clamp(28px, 5vw, 50px) monospace;
-    color: #85e7d4;
-  }
-  p {
-    line-height: 1.45;
-    margin: 6px 0 16px;
-  }
-  #phase {
-    font: 600 12px system-ui;
-    letter-spacing: 0.13em;
-    color: #83efda;
-  }
-  canvas {
-    display: block;
-    width: 100%;
-    height: clamp(145px, 27vh, 285px);
-    border-radius: 10px;
-    margin: 10px 0;
-  }
-  footer,
-  #info {
-    font: 13px monospace;
-    color: #a7beca;
-  }
-  label {
-    cursor: pointer;
-  }
-  input {
-    accent-color: #65e3c5;
-  }
-  #results {
-    padding: 0;
-    list-style: none;
-    font-size: 14px;
-  }
-  li {
-    padding: 10px 0;
-    border-top: 1px solid #27424f;
-  }
-  #flag {
-    color: #ffd59a;
-  }
-  [hidden] {
-    display: none !important;
-  }
-  @media (max-width: 540px) {
-    header {
-      font-size: 17px;
-      margin-bottom: 12px;
-    }
-    main {
-      padding: 14px;
-    }
-    button {
-      font-size: 13px;
-      padding: 11px 7px;
-    }
-    nav button {
-      height: 58px;
-    }
-    .bar {
-      gap: 8px;
-    }
-    footer {
-      font-size: 11px;
-    }
-  }
-
-  #rooms {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
-    gap: 10px;
-    margin: 0 0 18px;
-  }
-  #rooms button {
-    text-align: left;
-    min-width: 0;
-    padding: 12px;
-    overflow-wrap: anywhere;
-  }
-  #rooms small {
-    display: block;
-    margin: 5px 0;
-    font-size: 12px;
-    font-weight: 500;
-  }
-  #rooms canvas {
-    height: 46px;
-    margin: 8px 0 0;
-  }
-  #rooms [aria-pressed="true"] small {
-    color: #b6e0da;
-  }
-  #rooms button:disabled {
-    opacity: 0.8;
-  }
-  #rooms button:focus-visible {
-    outline: 2px solid #ffc481;
-  }
-  #selected {
-    color: #8de1d3;
-    font-weight: 600;
-  }
-</style>
-<header>
-  Sightline　/　Wi-Fi lab <small>ESP32-C5　 ·　 5 GHz　 ·　 Wireless</small>
-</header>
-<section id="rooms" aria-label="Live room signals"></section>
-<p id="selected"></p>
-<nav>
-  <button>1　Seated</button><button>2　Far side</button
-  ><button>3　Next room</button>
-</nav>
-<main>
-  <div id="phase"></div>
-  <div class="line">
-    <h1 id="cue" aria-live="polite"></h1>
-    <span id="clock"></span>
-  </div>
-  <p id="hint"></p>
-  <div class="bar">
-    <button id="start" disabled>Start trial</button
-    ><button id="stop" hidden>Cancel</button>
-    <button id="flag" hidden>Someone else moved</button>
-    <label
-      ><input type="checkbox" id="tones" /> Sound cues · high to move, low to
-      stop</label
-    >
-  </div>
-  <div id="progress"></div>
-</main>
-<div class="line">
-  <strong id="state">Connecting…</strong><span id="info"></span>
-</div>
-<canvas aria-label="Signal change over the last 30 seconds"></canvas>
-<footer>
-  <span>30s ago</span><span style="color: #ffc481" id="threshold"></span
-  ><span>Now</span>
-</footer>
-<p>
-  The shaded interval marks your movement cue. Other people can affect the
-  signal. This test can’t identify who moved or in which room.
-</p>
-<ul id="results"></ul>
-<script>
-  const el = (x) => document.getElementById(x),
-    c = document.querySelector("canvas"),
-    g = c.getContext("2d");
-  const tests = [
-    [
-      "Seated",
-      "Stay seated",
-      "Raise and lower one forearm",
-      "Keep your torso still. Leave the table and board untouched.",
-      4,
-    ],
-    [
-      "Far side",
-      "Go to the far side of this room",
-      "Walk along the far wall",
-      "Stay across the room throughout the walk. Turn back as needed.",
-      15,
-    ],
-    [
-      "Next room",
-      "Go into the next room",
-      "Walk in the next room",
-      "Stay beyond the doorway for the whole trial. Keep the door in one position.",
-      20,
-    ],
-  ];
-  const tabs = [...document.querySelectorAll("nav button")];
-  let idx = 0,
-    origin = null,
-    stage = -1,
-    band = null,
-    ambiguous = false,
-    level = null,
-    ctx,
-    done = false,
-    seen = 0;
-  function now() {
-    return performance.now() / 1000;
-  }
-  function message(phase, title, hint) {
-    el("phase").textContent = phase;
-    el("cue").textContent = title;
-    el("hint").textContent = hint;
-  }
-  function prepare(i) {
-    idx = i;
-    done = false;
-    band = null;
-    el("start").textContent = "Start trial";
-    tabs.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
-    const [name, prep, move, detail, delay] = tests[i];
-    message(
-      "TRIAL " + (i + 1) + " / 3   ·   " + (delay + 23) + " SECONDS",
-      move,
-      prep +
-        " after pressing Start. You’ll have " +
-        delay +
-        " seconds to get ready, then 7 seconds still, 10 seconds moving and 6 seconds still. " +
-        detail,
-    );
-    el("flag").hidden = true;
-  }
-  tabs.forEach((b, i) => (b.onclick = () => prepare(i)));
-  prepare(0);
-  function tone(freq) {
-    if (!ctx || !el("tones").checked) return;
-    const o = ctx.createOscillator(),
-      a = ctx.createGain(),
-      t = ctx.currentTime;
-    o.frequency.value = freq;
-    a.gain.setValueAtTime(0.0001, t);
-    a.gain.exponentialRampToValueAtTime(0.09, t + 0.025);
-    a.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
-    o.connect(a).connect(ctx.destination);
-    o.start();
-    o.stop(t + 0.5);
-  }
-  el("start").onclick = () => {
-    if (!level || now() - seen > 1) return;
-    if (el("tones").checked && window.AudioContext) {
-      ctx ??= new AudioContext();
-      ctx.resume().catch(() => {});
-    }
-    prepare(idx);
-    ambiguous = false;
-    stage = -1;
-    origin = now();
-    band = origin + tests[idx][4] + 7;
-    tabs.forEach((b) => (b.disabled = true));
-    el("stop").hidden = false;
-    el("start").hidden = true;
-    el("flag").hidden = false;
-    el("flag").disabled = false;
-    el("flag").textContent = "Someone else moved";
-  };
-  function end() {
-    origin = null;
-    tabs.forEach((b) => (b.disabled = false));
-    el("clock").textContent = "";
-    el("progress").style.width = "0%";
-    el("start").hidden = false;
-    el("stop").hidden = true;
-    el("flag").hidden = true;
-    el("start").textContent = "Repeat trial";
-  }
-  function cancel(reason) {
-    end();
-    band = null;
-    message(
-      "TRIAL PAUSED",
-      reason,
-      "This attempt was discarded. Start again when ready.",
-    );
-  }
-  el("stop").onclick = () => cancel("Trial cancelled");
-  el("flag").onclick = () => {
-    ambiguous = true;
-    el("flag").textContent = "Other motion flagged";
-    el("flag").disabled = true;
-    if (done) {
-      el("results").firstChild.prepend("Other motion · ");
-      el("cue").textContent = "Mixed activity";
-      el("hint").textContent =
-        "Repeat when convenient. Other movement affects this result.";
-    }
-  };
-  function finish(h, t) {
-    const groups = [
-      [-7, 0],
-      [0, 10],
-      [10, 16],
-    ].map(([a, b]) =>
-      h
-        .filter(([age, v]) => v != null && t - age >= a && t - age < b)
-        .map((x) => x[1])
-        .sort((a, b) => a - b),
-    );
-    if (groups.some((a, i) => a.length < [48, 70, 42][i]))
-      return cancel("Too few samples");
-    const [before, during, after] = groups.map(
-      (a) => a[Math.floor(a.length / 2)],
-    );
-    const peak = groups[1].at(-1);
-    const summary =
-      "Median change before, during and after   " +
-      [before, during, after].map((x) => x.toFixed(1)).join(" → ") +
-      "   ·   Peak " +
-      peak.toFixed(1);
-    const title = ambiguous
-      ? "Mixed activity"
-      : during > Math.max(before, after) * 1.5
-        ? "Stronger during movement"
-        : "No clear increase";
-    end();
-    done = true;
-    el("flag").hidden = false;
-    message(
-      "TRIAL COMPLETE",
-      title,
-      summary +
-        ". " +
-        (idx === 2
-          ? "Repeat any trial above."
-          : "Choose the next trial above when ready."),
-    );
-    let li = document.createElement("li");
-    li.textContent =
-      activeName + " · " + tests[idx][0] + " · " + title + " · " + summary;
-    el("results").prepend(li);
-  }
-  function step(h, t) {
-    if (origin === null) return;
-    const [name, prep, move, detail, delay] = tests[idx],
-      u = t - band;
-    if (u >= 16) return finish(h, u);
-    let k = u < -7 ? 0 : u < 0 ? 1 : u < 10 ? 2 : 3;
-    if (k !== stage) {
-      stage = k;
-      if (k === 2 || k === 3) tone(k === 2 ? 880 : 330);
-      message(
-        ["GET READY", "BEFORE", "MOVE NOW", "AFTER"][k],
-        [prep, "Hold still", move, "Stop and stay still"][k],
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0c1020" />
+    <title>Sightline · Room signals</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0c1020;
+        --ink: #f3f5ff;
+        --sub: #a5afce;
+        --well: #181f38;
+        --a: #8cf2dc;
+        --b: #ffb489;
+        --rule: #a5afce2c;
+        --mono: ui-monospace, "SF Mono", Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 1060px;
+        padding: 0 clamp(16px, 4vw, 42px) max(36px, env(safe-area-inset-bottom));
+        font:
+          16px/1.4 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      summary {
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button {
+        font: inherit;
+        line-height: 1.3;
+        font-family: inherit;
+        font-size: 15px;
+        font-weight: 600;
+        color: var(--ink);
+        background: var(--well);
+        border: 1px solid var(--rule);
+        border-radius: 12px;
+        padding: 12px 18px;
+        min-height: 44px;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      button:focus-visible,
+      summary:focus-visible,
+      input:focus-visible {
+        outline: 3px solid var(--b);
+        outline-offset: 3px;
+      }
+      button:hover:enabled {
+        border-color: var(--sub);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      header,
+      .row,
+      .brand,
+      .line,
+      .bar,
+      .legend,
+      .statusline {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      header {
+        height: 78px;
+        border-bottom: 1px solid var(--rule);
+      }
+      .brand {
+        font-size: 23px;
+        font-weight: 700;
+        letter-spacing: -0.9px;
+      }
+      .brand svg {
+        width: 37px;
+      }
+      #live,
+      #phase,
+      .eyebrow,
+      .axis,
+      .statusline,
+      #selected,
+      .counter {
+        font: 12px/1.4 var(--mono);
+        color: var(--sub);
+      }
+      #live {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      #live:before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        background: currentColor;
+        border-radius: 50%;
+        box-shadow: 0 0 12px currentColor;
+      }
+      #live.online {
+        color: var(--a);
+      }
+      .eyebrow,
+      #phase {
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .intro {
+        padding: 30px 0 20px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-family:
+          "Avenir Next",
+          -apple-system,
+          sans-serif;
+        font-size: clamp(29px, 4vw, 46px);
+        font-weight: 550;
+        letter-spacing: -0.05em;
+        line-height: 1.12;
+        margin-top: 8px;
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+      }
+      #hold {
+        flex: none;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        border-radius: 24px;
+        padding: 10px 16px;
+        background: none;
+      }
+      #hold:before {
+        content: "";
+        width: 5px;
+        height: 12px;
+        border-inline: 3px solid currentColor;
+      }
+      #hold[aria-pressed="true"] {
+        color: var(--a);
+      }
+      #hold[aria-pressed="true"]:before {
+        border: 0;
+        width: 8px;
+        background: currentColor;
+        clip-path: polygon(0 0, 100% 50%, 0 100%);
+      }
+      #instrument {
+        background: linear-gradient(170deg, #181f38, #11172c);
+        border: 1px solid var(--rule);
+        border-radius: 24px;
+        padding: 20px 24px 0;
+        overflow: hidden;
+      }
+      .legend {
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        overflow-wrap: anywhere;
+      }
+      .legend span:first-child {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .legend span:first-child:before,
+      #rooms .label:before {
+        content: "";
+        display: inline-block;
+        flex: none;
+        background: var(--color);
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+      }
+      .legend output {
+        color: var(--color);
+        font: 600 15px var(--mono);
+        white-space: nowrap;
+      }
+      #scope {
+        position: relative;
+        margin: 5px 0;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: clamp(210px, 31vh, 320px);
+      }
+      #seek {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0.001;
+        margin: 0;
+        cursor: crosshair;
+        touch-action: pan-y;
+      }
+      #scope:focus-within {
+        outline: 1px solid var(--sub);
+      }
+      .axis {
+        display: flex;
+        justify-content: space-between;
+        font-size: 11px;
+        margin: 16px 0;
+      }
+      #summary {
+        border-top: 1px solid var(--rule);
+        padding: 15px 0;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--sub);
+        font-size: 14px;
+      }
+      #summary b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      #summary svg {
+        flex: none;
+        width: 28px;
+      }
+      #rooms {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        margin: 16px 0;
+      }
+      #rooms button {
+        border-radius: 18px;
+        background: none;
+        min-width: 0;
+        padding: 16px 18px;
+        text-align: left;
+        overflow-wrap: anywhere;
+        color: var(--ink);
+      }
+      #rooms button[aria-pressed="true"] {
+        border-color: var(--color);
+        background: color-mix(in srgb, var(--color) 6%, var(--bg));
+      }
+      #rooms button:disabled {
+        opacity: 1;
+      }
+      #rooms .label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 17px;
+        letter-spacing: -0.03em;
+      }
+      #rooms .label:after {
+        content: "";
+        margin-left: auto;
+        flex: none;
+        width: 12px;
+        height: 12px;
+        border: 1px solid var(--sub);
+        border-radius: 50%;
+      }
+      #rooms [aria-pressed="true"] .label:after {
+        border-color: var(--color);
+        background: var(--color);
+        box-shadow: inset 0 0 0 3px var(--bg);
+      }
+      #rooms small {
+        display: block;
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--sub);
+        font-weight: 400;
+      }
+      #rooms .readout {
+        display: block;
+        margin: 12px 0 3px;
+        font-weight: 550;
+        color: var(--color);
+      }
+      details {
+        color: var(--sub);
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      summary {
+        width: fit-content;
+        padding: 6px 0;
+      }
+      details p {
+        max-width: 72ch;
+      }
+      #tester {
+        border-top: 1px solid var(--rule);
+        margin-top: 24px;
+        padding-top: 22px;
+      }
+      h2 {
+        font-size: 25px;
+        letter-spacing: -0.04em;
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 5px;
+        margin: 18px 0;
+        background: var(--well);
+        border-radius: 14px;
+        padding: 4px;
+      }
+      nav button {
+        color: var(--sub);
+        background: none;
+        border: 1px solid transparent;
+        padding: 9px 2px;
+      }
+      nav button[aria-pressed="true"] {
+        color: var(--ink);
+        background: #a5afce22;
+      }
+      main {
+        position: relative;
+        border: 1px solid var(--rule);
+        border-radius: 18px;
+        overflow: hidden;
+        padding: 22px;
+      }
+      h3 {
+        font-size: clamp(21px, 3vw, 31px);
+        letter-spacing: -0.04em;
+        margin-top: 6px;
+        line-height: 1.18;
+      }
+      #clock {
+        font: 500 clamp(28px, 4vw, 44px) var(--mono);
+        color: var(--a);
+      }
+      #hint,
+      label,
+      #results {
+        font-size: 15px;
+        color: var(--sub);
+        line-height: 1.5;
+      }
+      #hint {
+        margin: 10px 0 18px;
+        max-width: 72ch;
+      }
+      #start {
+        color: var(--bg);
+        background: var(--a);
+      }
+      #start:disabled {
+        opacity: 0.5;
+      }
+      #progress {
+        bottom: 0;
+        left: 0;
+        height: 4px;
+        background: var(--a);
+        position: absolute;
+      }
+      #flag {
+        color: var(--b);
+      }
+      label {
+        font-size: 13px;
+      }
+      input {
+        accent-color: var(--a);
+      }
+      .bar,
+      .statusline {
+        flex-wrap: wrap;
+      }
+      .statusline {
+        margin: 12px 0;
+        justify-content: start;
+        gap: 8px 14px;
+      }
+      #results {
+        list-style: none;
+        padding: 0;
+      }
+      li {
+        border-top: 1px solid var(--rule);
+        padding: 12px 0;
+      }
+      @media (max-width: 600px) {
+        header {
+          height: 60px;
+        }
+        .brand {
+          font-size: 21px;
+        }
+        .brand svg {
+          width: 31px;
+        }
+        .intro {
+          padding: 21px 0 16px;
+        }
+        #instrument {
+          padding: 15px 14px 0;
+          border-radius: 18px;
+        }
+        #hold {
+          font-size: 13px;
+          padding: 10px 12px;
+        }
+        #rooms {
+          gap: 8px;
+          margin: 12px 0 7px;
+        }
+        #rooms button {
+          padding: 12px;
+          border-radius: 14px;
+        }
+        #rooms .label,
+        .legend {
+          font-size: 15px;
+        }
+        #rooms .label:before {
+          display: none;
+        }
+        #rooms small {
+          font-size: 11px;
+        }
+        #rooms .readout {
+          font-size: 14px;
+        }
+        canvas {
+          height: clamp(158px, 24vh, 224px);
+        }
+        #tester > .row {
+          display: block;
+        }
+        #selected {
+          display: block;
+          margin-top: 5px;
+        }
+        #summary {
+          font-size: 13px;
+          padding: 12px 0;
+        }
+        #summary svg {
+          width: 23px;
+        }
+        .axis {
+          margin: 13px 0;
+        }
+        main {
+          padding: 16px;
+        }
+        .bar {
+          align-items: start;
+          flex-direction: column;
+        }
+        .bar button {
+          width: 100%;
+        }
+        #tester {
+          margin-top: 16px;
+          padding-top: 17px;
+        }
+        h2 {
+          font-size: 22px;
+        }
+        #live {
+          font-size: 11px;
+        }
+        nav {
+          margin: 12px 0;
+        }
+        nav button {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg
+          viewBox="0 0 44 32"
+          fill="none"
+          stroke-width="2.8"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M2 16Q20 -10 42 16" stroke="#8cf2dc" />
+          <path d="M2 16Q24 42 42 16" stroke="#ffb489" />
+          <path d="M15 16v-1m5 6V10m5 8v-5m5 3v-1" stroke="#f3f5ff" /></svg
+        >Sightline
+      </div>
+      <span id="live">Connecting</span>
+    </header>
+    <section class="intro row">
+      <div>
+        <div class="eyebrow" id="window">Wi-Fi · Last 30 seconds</div>
+        <h1 id="headline">Listening for signals</h1>
+      </div>
+      <button id="hold" aria-pressed="false" disabled>Pause</button>
+    </section>
+    <section id="instrument" aria-label="Simultaneous Wi-Fi changes">
+      <div class="legend" id="top" style="--color: var(--a)">
+        <span>First sensor</span><output>—</output>
+      </div>
+      <div id="scope">
+        <canvas
+          aria-label="Both traces share the same timeline. Larger changes extend farther from the center line."
+        ></canvas
+        ><input
+          type="range"
+          id="seek"
+          min="0"
+          max="300"
+          value="300"
+          aria-label="Inspect the last 30 seconds"
+        />
+      </div>
+      <div class="legend" id="bottom" style="--color: var(--b)">
+        <span>Second sensor</span><output>—</output>
+      </div>
+      <div class="axis">
+        <span>−30s</span><span>−20s</span><span>−10s</span
+        ><span id="edge">Now</span>
+      </div>
+      <div id="summary">
+        <svg viewBox="0 0 32 27" fill="none" stroke-width="2">
+          <circle cx="11" cy="13" r="9" stroke="#8cf2dc" />
+          <circle cx="21" cy="13" r="9" stroke="#ffb489" /></svg
+        ><span id="overlap">Waiting for comparable samples</span>
+      </div>
+    </section>
+    <section id="rooms" aria-label="Select a trial sensor"></section>
+    <details>
+      <summary>How to read the signals</summary>
+      <p>
+        Each trace grows away from the center as the Wi-Fi signal changes. The
+        dotted line is that sensor’s threshold. A reading of 2× means twice its
+        threshold. Tap or drag the graph to pause and inspect a moment. A shared
+        second means each sensor had at least three readings above its own
+        threshold in that second. Solo seconds count when only one sensor did.
+        Peaks cover one second. The scale compresses large spikes. Gaps are
+        unknown. A shared access point or movement in another space can affect
+        both sensors. These readings can’t tell who moved or locate someone.
+      </p>
+    </details>
+    <section id="tester">
+      <div class="row">
+        <h2>Guided trials</h2>
+        <span id="selected"></span>
+      </div>
+      <nav>
+        <button>Seated</button><button>Far side</button
+        ><button>Next room</button>
+      </nav>
+      <main>
+        <div id="phase"></div>
+        <div class="line">
+          <h3 id="cue" aria-live="polite"></h3>
+          <span id="clock"></span>
+        </div>
+        <p id="hint"></p>
+        <div class="bar">
+          <button id="start" disabled>Start trial</button
+          ><button id="stop" hidden>Cancel</button>
+          <button id="flag" hidden>Someone else moved</button>
+          <label
+            ><input type="checkbox" id="tones" /> Sound cues · high to move, low
+            to stop</label
+          >
+        </div>
+        <div id="progress"></div>
+      </main>
+      <div class="statusline">
+        <span id="state"></span><span id="info"></span
+        ><span id="threshold"></span>
+      </div>
+      <ul id="results"></ul>
+    </section>
+    <script>
+      const el = (x) => document.getElementById(x),
+        c = document.querySelector("canvas"),
+        g = c.getContext("2d");
+      const tests = [
         [
-          detail,
-          "Next up · " + move,
-          detail,
-          "Stay where you are until the timer ends.",
-        ][k],
-      );
-    }
-    el("clock").textContent = Math.ceil([-7, 0, 10, 16][k] - u) + "s";
-    el("progress").style.width = (100 * (t - origin)) / (delay + 23) + "%";
-  }
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden && origin !== null) cancel("Page hidden");
-  });
-  let activeId = null,
-    activeName = "",
-    cards = new Map(),
-    latest = [];
-  function renderRooms(rooms) {
-    latest = rooms;
-    if (!rooms.some((r) => r.id === activeId)) {
-      if (origin !== null) cancel("Room disconnected");
-      activeId = rooms[0].id;
-    }
-    for (const [id, button] of cards) {
-      if (!rooms.some((r) => r.id === id)) {
-        button.remove();
-        cards.delete(id);
+          "Seated",
+          "Stay seated",
+          "Raise and lower one forearm",
+          "Keep your torso still. Leave the table and board untouched.",
+          4,
+        ],
+        [
+          "Far side",
+          "Go to the far side of this room",
+          "Walk along the far wall",
+          "Stay across the room throughout the walk. Turn back as needed.",
+          15,
+        ],
+        [
+          "Next room",
+          "Go into the next room",
+          "Walk in the next room",
+          "Stay beyond the doorway for the whole trial. Keep the door in one position.",
+          20,
+        ],
+      ];
+      const tabs = [...document.querySelectorAll("nav button")];
+      let idx = 0,
+        origin = null,
+        stage = -1,
+        band = null,
+        ambiguous = false,
+        level = null,
+        ctx,
+        done = false,
+        seen = 0;
+      function now() {
+        return performance.now() / 1000;
       }
-    }
-    for (const r of rooms) {
-      let button = cards.get(r.id);
-      if (!button) {
-        button = document.createElement("button");
-        const mini = document.createElement("canvas");
-        mini.setAttribute("aria-hidden", "true");
-        button.append(
-          document.createElement("span"),
-          document.createElement("small"),
-          mini,
+      function message(phase, title, hint) {
+        el("phase").textContent = phase;
+        el("cue").textContent = title;
+        el("hint").textContent = hint;
+      }
+      function prepare(i) {
+        idx = i;
+        done = false;
+        band = null;
+        el("start").textContent = "Start trial";
+        tabs.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
+        const [name, prep, move, detail, delay] = tests[i];
+        message(
+          "TRIAL " + (i + 1) + " / 3   ·   " + (delay + 23) + " SECONDS",
+          move,
+          prep +
+            " after pressing Start. You’ll have " +
+            delay +
+            " seconds to get ready, then 7 seconds still, 10 seconds moving and 6 seconds still. " +
+            detail,
         );
-        button.onclick = () => {
-          if (origin !== null || activeId === r.id) return;
-          activeId = r.id;
-          prepare(idx);
-          render(latest);
+        el("flag").hidden = true;
+      }
+      tabs.forEach((b, i) => (b.onclick = () => prepare(i)));
+      prepare(0);
+      function tone(freq) {
+        if (!ctx || !el("tones").checked) return;
+        const o = ctx.createOscillator(),
+          a = ctx.createGain(),
+          t = ctx.currentTime;
+        o.frequency.value = freq;
+        a.gain.setValueAtTime(0.0001, t);
+        a.gain.exponentialRampToValueAtTime(0.09, t + 0.025);
+        a.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+        o.connect(a).connect(ctx.destination);
+        o.start();
+        o.stop(t + 0.5);
+      }
+      el("start").onclick = () => {
+        if (!level || now() - seen > 1) return;
+        if (el("tones").checked && window.AudioContext) {
+          ctx ??= new AudioContext();
+          ctx.resume().catch(() => {});
+        }
+        prepare(idx);
+        ambiguous = false;
+        stage = -1;
+        origin = now();
+        band = origin + tests[idx][4] + 7;
+        tabs.forEach((b) => (b.disabled = true));
+        el("stop").hidden = false;
+        el("start").hidden = true;
+        el("flag").hidden = false;
+        el("flag").disabled = false;
+        el("flag").textContent = "Someone else moved";
+      };
+      function end() {
+        origin = null;
+        tabs.forEach((b) => (b.disabled = false));
+        el("clock").textContent = "";
+        el("progress").style.width = "0%";
+        el("start").hidden = false;
+        el("stop").hidden = true;
+        el("flag").hidden = true;
+        el("start").textContent = "Repeat trial";
+      }
+      function cancel(reason) {
+        end();
+        band = null;
+        message(
+          "TRIAL PAUSED",
+          reason,
+          "This attempt was discarded. Start again when ready.",
+        );
+      }
+      el("stop").onclick = () => cancel("Trial cancelled");
+      el("flag").onclick = () => {
+        ambiguous = true;
+        el("flag").textContent = "Other motion flagged";
+        el("flag").disabled = true;
+        if (done) {
+          el("results").firstChild.prepend("Other motion · ");
+          el("cue").textContent = "Mixed activity";
+          el("hint").textContent =
+            "Repeat when convenient. Other movement affects this result.";
+        }
+      };
+      function finish(h, t) {
+        const groups = [
+          [-7, 0],
+          [0, 10],
+          [10, 16],
+        ].map(([a, b]) =>
+          h
+            .filter(([age, v]) => v != null && t - age >= a && t - age < b)
+            .map((x) => x[1])
+            .sort((a, b) => a - b),
+        );
+        if (groups.some((a, i) => a.length < [48, 70, 42][i]))
+          return cancel("Too few samples");
+        const [before, during, after] = groups.map(
+          (a) => a[Math.floor(a.length / 2)],
+        );
+        const peak = groups[1].at(-1);
+        const summary =
+          "Median change before, during and after   " +
+          [before, during, after].map((x) => x.toFixed(1)).join(" → ") +
+          "   ·   Peak " +
+          peak.toFixed(1);
+        const comparisons = latest
+          .filter((r) => r.id !== activeId && ready(r))
+          .map((r) => {
+            const scored = r.h.filter(
+              ([age, v]) => v != null && t - age >= 0 && t - age < 10,
+            );
+            if (scored.length < 70) return r.name + " had too few samples";
+            const ratios = scored
+              .map((p) => p[1] / r.limit)
+              .sort((a, b) => a - b);
+            return (
+              r.name +
+              " " +
+              ratios[Math.floor(ratios.length / 2)].toFixed(2) +
+              "×"
+            );
+          });
+        const contrast = comparisons.length
+          ? " · Median during movement relative to threshold · " +
+            activeName +
+            " " +
+            (during / level).toFixed(2) +
+            "× · " +
+            comparisons.join(" · ")
+          : "";
+        const title = ambiguous
+          ? "Mixed activity"
+          : during > Math.max(before, after) * 1.5
+            ? "Stronger during movement"
+            : "No clear increase";
+        end();
+        done = true;
+        el("flag").hidden = false;
+        message(
+          "TRIAL COMPLETE",
+          title,
+          summary +
+            contrast +
+            ". " +
+            (idx === 2
+              ? "Repeat any trial above."
+              : "Choose the next trial above when ready."),
+        );
+        let li = document.createElement("li");
+        li.textContent =
+          activeName +
+          " · " +
+          tests[idx][0] +
+          " · " +
+          title +
+          " · " +
+          summary +
+          contrast;
+        el("results").prepend(li);
+      }
+      function step(h, t) {
+        if (origin === null) return;
+        const [name, prep, move, detail, delay] = tests[idx],
+          u = t - band;
+        if (u >= 16) return finish(h, u);
+        let k = u < -7 ? 0 : u < 0 ? 1 : u < 10 ? 2 : 3;
+        if (k !== stage) {
+          stage = k;
+          if (k === 2 || k === 3) tone(k === 2 ? 880 : 330);
+          message(
+            ["GET READY", "BEFORE", "MOVE NOW", "AFTER"][k],
+            [prep, "Hold still", move, "Stop and stay still"][k],
+            [
+              detail,
+              "Next up · " + move,
+              detail,
+              "Stay where you are until the timer ends.",
+            ][k],
+          );
+        }
+        el("clock").textContent = Math.ceil([-7, 0, 10, 16][k] - u) + "s";
+        el("progress").style.width = (100 * (t - origin)) / (delay + 23) + "%";
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && origin !== null) cancel("Page hidden");
+      });
+      let activeId = null,
+        activeName = "",
+        latest = [],
+        cards = new Map(),
+        frozen = null,
+        cursor = 0;
+      const colors = ["#8cf2dc", "#ffb489"];
+      const ready = (r) => r && r.age < 1 && r.limit > 0 && !r.pending;
+      const hz = (r) => r.h.filter(([t]) => t < 3).length / 3;
+      const pairOf = (rooms) =>
+        rooms.length <= 2
+          ? rooms
+          : [
+              rooms.find((r) => r.id === activeId),
+              rooms.find((r) => r.id !== activeId),
+            ];
+      function second(r, age) {
+        if (!ready(r)) return null;
+        let points = r.h.filter(
+          ([a, v]) => v != null && a >= age && a < age + 1,
+        );
+        if (
+          points.length < 5 ||
+          Math.max(...points.map((p) => p[0])) -
+            Math.min(...points.map((p) => p[0])) <
+            0.45
+        )
+          return null;
+        return {
+          peak: Math.max(...points.map((p) => p[1])) / r.limit,
+          hot: points.filter((p) => p[1] > r.limit).length >= 3,
         };
-        cards.set(r.id, button);
-        el("rooms").append(button);
       }
-      button.disabled = origin !== null;
-      button.setAttribute("aria-pressed", r.id === activeId);
-      button.firstChild.textContent = r.name;
-      let hz = r.h.filter((x) => x[0] < 3).length / 3;
-      button.children[1].textContent =
-        r.age >= 1
-          ? r.report_age < 3
-            ? "No samples"
-            : "Offline"
-          : (!r.limit ? "Calibrating" : "Live") + " · " + hz.toFixed(1) + " Hz";
-      const mini = button.lastChild,
-        ctx = mini.getContext("2d");
-      mini.width = mini.clientWidth * 2;
-      mini.height = 92;
-      let scale = Math.max(
-        6,
-        2 * (r.limit || 0),
-        ...r.h.map((x) => x[1] * 1.1),
-      );
-      ctx.strokeStyle = r.age >= 1 ? "#66818a" : "#65e3c5";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      let prev = Infinity;
-      for (const [age, v] of r.h) {
-        if (v == null) continue;
-        ctx[prev - age > 0.5 ? "moveTo" : "lineTo"](
-          mini.width * (1 - age / 30),
-          90 - (v * 88) / scale,
+      function compare(pair) {
+        let shared = 0,
+          only = [0, 0],
+          valid = 0,
+          marks = [];
+        for (let j = 0; j < 30; j++) {
+          let a = second(pair[0], j),
+            b = second(pair[1], j);
+          if (!a || !b) continue;
+          valid++;
+          if (a.hot && b.hot) {
+            shared++;
+            marks.push(j);
+          } else if (a.hot) only[0]++;
+          else if (b.hot) only[1]++;
+        }
+        return { shared, only, valid, marks };
+      }
+      function chart(pair, stats, offset) {
+        let w = c.clientWidth,
+          b = c.clientHeight,
+          d = Math.min(2, devicePixelRatio || 1);
+        if (!w || !b) return;
+        if (c.width !== Math.round(w * d) || c.height !== Math.round(b * d)) {
+          c.width = Math.round(w * d);
+          c.height = Math.round(b * d);
+        }
+        g.setTransform(d, 0, 0, d, 0, 0);
+        g.clearRect(0, 0, w, b);
+        const half = b / 2,
+          height = half - 6,
+          x = (t) => w * (1 - t / 30);
+        const peak = Math.max(
+          2,
+          ...pair.flatMap((r) =>
+            ready(r) ? r.h.map((p) => p[1] / r.limit) : [],
+          ),
         );
-        prev = age;
+        const scale = (ratio) =>
+          (height * Math.asinh(ratio)) / Math.asinh(peak);
+        for (let j = 1; j < 6; j++) {
+          g.fillStyle = "#a5afce21";
+          g.fillRect((j * w) / 6, 0, 1, b);
+        }
+        if (band !== null && !frozen && now() > band) {
+          g.fillStyle = "#f3f5ff0c";
+          g.fillRect(x(now() - band), 0, w / 3, b);
+        }
+        g.fillStyle = "#a5afce48";
+        g.fillRect(0, half - 0.5, w, 1);
+        for (const age of stats.marks) {
+          g.fillStyle = "#f3f5ff17";
+          g.fillRect(x(age + 1), 0, w / 30, b);
+          g.fillStyle = "#f3f5ff";
+          g.fillRect(x(age + 1) + 1, half - 1.5, w / 30 - 2, 3);
+        }
+        for (let i = 0; i < 2; i++) {
+          const r = pair[i],
+            dir = i ? 1 : -1,
+            color = colors[i];
+          if (!ready(r)) {
+            g.fillStyle = "#a5afce";
+            g.font = "13px system-ui";
+            g.textAlign = "center";
+            g.fillText(
+              !r
+                ? "No second sensor"
+                : r.age >= 1
+                  ? "Waiting for samples"
+                  : r.pending
+                    ? "Verifying update"
+                    : "Learning baseline…",
+              w / 2,
+              half + dir * height * 0.48,
+            );
+            continue;
+          }
+          let y = half + dir * scale(1);
+          g.setLineDash([3, 5]);
+          g.strokeStyle = color + "99";
+          g.lineWidth = 1;
+          g.beginPath();
+          g.moveTo(0, y);
+          g.lineTo(w, y);
+          g.stroke();
+          g.setLineDash([]);
+          // Connect only adjacent measurements. Preserve gaps and exact sample times.
+          let parts = [],
+            part = [];
+          for (const [age, v] of r.h) {
+            if (v == null) continue;
+            if (part.length && Math.abs(part.at(-1)[2] - age) > 0.5) {
+              parts.push(part);
+              part = [];
+            }
+            part.push([x(age), half + dir * scale(v / r.limit), age]);
+          }
+          if (part.length) parts.push(part);
+          const grad = g.createLinearGradient(0, half, 0, half + dir * height);
+          grad.addColorStop(0, color + "0a");
+          grad.addColorStop(0.65, color + "65");
+          grad.addColorStop(1, color + "a0");
+          for (const segment of parts) {
+            g.beginPath();
+            for (const [px, py] of segment) g.lineTo(px, py);
+            g.strokeStyle = color;
+            g.lineWidth = 1.65;
+            g.lineJoin = "round";
+            g.stroke();
+            g.lineTo(segment.at(-1)[0], half);
+            g.lineTo(segment[0][0], half);
+            g.closePath();
+            g.fillStyle = grad;
+            g.fill();
+          }
+          const focus = parts
+            .flat()
+            .reduce(
+              (p, v) =>
+                Math.abs(v[2] - offset) < Math.abs(p[2] - offset) ? v : p,
+              [0, 0, Infinity],
+            );
+          if (Math.abs(focus[2] - offset) < 0.5) {
+            g.fillStyle = color;
+            g.shadowColor = color;
+            g.shadowBlur = 9;
+            g.beginPath();
+            g.arc(focus[0], focus[1], 3.4, 0, 2 * Math.PI);
+            g.fill();
+            g.shadowBlur = 0;
+          }
+        }
+        if (frozen) {
+          g.fillStyle = "#f3f5ff22";
+          g.fillRect(x(offset + 1), 0, w / 30, b);
+          g.fillStyle = "#f3f5ff";
+          g.fillRect(Math.min(w - 1, x(offset)), 0, 1, b);
+        }
       }
-      ctx.stroke();
-    }
-    const selected = rooms.find((r) => r.id === activeId);
-    activeName = selected.name;
-    el("selected").textContent = "Trial sensor · " + activeName;
-    return selected;
-  }
-  function render(rooms) {
-    const { age, h, limit, version, pending, report_age } = renderRooms(rooms),
-      hot = limit && h.filter(([a, v]) => a < 0.85 && v > limit).length >= 3;
-    let t = now();
-    if (origin !== null && (age > 1 || limit !== level || t - seen > 1))
-      cancel("Signal interrupted");
-    seen = t;
-    level = age > 1 ? null : limit;
-    el("start").disabled = !level;
-    el("state").textContent =
-      age > 1
-        ? report_age < 3
-          ? "Connected · no samples"
-          : "Waiting for board"
-        : !limit
-          ? "Learning baseline"
-          : hot
-            ? "Signal changed"
-            : "Below threshold";
-    el("threshold").textContent = level ? "Threshold " + limit.toFixed(1) : "";
-    step(h, t);
-    el("info").textContent =
-      h.length && age < 1
-        ? h.filter((x) => x[0] < 2).length / 2 +
-          " Hz  ·  " +
-          h.at(-1)[2] +
-          " dBm · v" +
-          version +
-          (pending ? " verifying" : "")
-        : "";
-    let w = (c.width = c.clientWidth * 2),
-      b = (c.height = 600),
-      m = Math.max(6, 2 * (limit || 0), ...h.map((x) => x[1] * 1.1));
-    g.fillStyle = "#152a35";
-    g.fillRect(0, 0, w, b);
-    g.fillStyle = "#26414c";
-    for (let i = 1; i < 6; i++) {
-      g.fillRect((i * w) / 6, 0, 2, b);
-      g.fillRect(0, (i * b) / 6, w, 2);
-    }
-    if (band !== null && t >= band) {
-      g.fillStyle = "#65e3c525";
-      g.fillRect(w - ((t - band) * w) / 30, 0, w / 3, b);
-    }
-    if (limit) {
-      g.fillStyle = "#ffc481";
-      g.fillRect(0, b - (limit * b) / m, w, 3);
-    }
-    g.beginPath();
-    let prev = Infinity;
-    for (let [a, v] of h) {
-      if (v === null) continue;
-      g[prev - a > 0.5 ? "moveTo" : "lineTo"](
-        w - (a * w) / 30,
-        b - (v * b) / m,
-      );
-      prev = a;
-    }
-    g.lineWidth = 4;
-    g.strokeStyle = "#65e3c5";
-    g.stroke();
-  }
-  async function plot() {
-    try {
-      render(
-        await (
-          await fetch("/rooms", { signal: AbortSignal.timeout(1800) })
-        ).json(),
-      );
-    } catch (e) {
-      latest = [];
-      cards.clear();
-      el("rooms").replaceChildren();
-      if (origin !== null) cancel("Connection lost");
-      level = null;
-      el("start").disabled = true;
-      el("state").textContent = "Disconnected";
-      el("info").textContent = "";
-      el("threshold").textContent = "";
-      g.clearRect(0, 0, c.width, c.height);
-    }
-    setTimeout(plot, 290);
-  }
-  plot();
-</script>
+      function inspect(rooms) {
+        let pair = pairOf(rooms),
+          stats = compare(pair),
+          a = second(pair[0], cursor),
+          b = second(pair[1], cursor);
+        el("window").textContent = frozen
+          ? "Paused · " + cursor.toFixed(1) + "s before pause"
+          : "Wi-Fi · Last 30 seconds";
+        el("edge").textContent = frozen ? "Pause" : "Now";
+        el("headline").textContent =
+          !a || !b
+            ? "Partial coverage"
+            : a.hot && b.hot
+              ? "Both signals changed"
+              : a.hot || b.hot
+                ? pair[a.hot ? 0 : 1].name + " changed"
+                : "No sustained change";
+        for (const [i, id] of ["top", "bottom"].entries()) {
+          let r = pair[i],
+            reading = i ? b : a;
+          el(id).firstElementChild.textContent = r?.name || "Second sensor";
+          el(id).lastElementChild.textContent = reading
+            ? reading.peak.toFixed(1) + "× peak"
+            : "—";
+        }
+        el("overlap").textContent = stats.valid
+          ? "Both active in " +
+            stats.shared +
+            " of " +
+            stats.valid +
+            " measured seconds."
+          : "Waiting for a full second of data from both sensors.";
+        el("overlap").dataset.shared = stats.shared;
+        el("seek").setAttribute(
+          "aria-valuetext",
+          cursor.toFixed(1) + " seconds back",
+        );
+        chart(pair, stats, cursor);
+        return stats;
+      }
+      function pauseAt(v) {
+        if (origin !== null || !latest.length) return;
+        frozen ??= latest;
+        cursor = Math.min(29, (300 - v) / 10);
+        el("hold").textContent = "Resume";
+        el("hold").setAttribute("aria-pressed", "true");
+        render(latest);
+      }
+      function resume() {
+        frozen = null;
+        cursor = 0;
+        el("seek").value = 300;
+        el("hold").textContent = "Pause";
+        el("hold").setAttribute("aria-pressed", "false");
+        if (latest.length) render(latest);
+      }
+      el("seek").oninput = (e) => pauseAt(+e.target.value);
+      el("seek").onclick = (e) => pauseAt(+e.target.value);
+      el("hold").onclick = () => (frozen ? resume() : pauseAt(300));
+      function render(rooms) {
+        latest = rooms;
+        if (!rooms.some((r) => r.id === activeId)) {
+          if (origin !== null) cancel("Room disconnected");
+          activeId = rooms[0].id;
+        }
+        let display = frozen || rooms;
+        let pair = pairOf(display),
+          stats = inspect(display);
+        let count = rooms.filter((r) => r.age < 1).length;
+        el("live").textContent = frozen
+          ? "Paused"
+          : count + " / " + rooms.length + " online";
+        el("live").classList.toggle(
+          "online",
+          !frozen && count === rooms.length,
+        );
+        for (const [id, button] of cards)
+          if (!display.some((r) => r.id === id)) {
+            button.remove();
+            cards.delete(id);
+          }
+        for (const r of display) {
+          let btn = cards.get(r.id);
+          if (!btn) {
+            btn = document.createElement("button");
+            btn.innerHTML =
+              '<span class="label"></span><span class="readout"></span><small></small>';
+            btn.onclick = () => {
+              if (origin !== null || frozen || activeId === r.id) return;
+              activeId = r.id;
+              prepare(idx);
+              render(latest);
+            };
+            cards.set(r.id, btn);
+            el("rooms").append(btn);
+          }
+          let i = pair.indexOf(r);
+          btn.style.setProperty("--color", colors[i] || "#a5afce");
+          btn.setAttribute("aria-pressed", r.id === activeId);
+          btn.disabled = !!frozen || origin !== null;
+          btn.firstChild.textContent = r.name;
+          btn.children[1].textContent =
+            r.age >= 1
+              ? r.report_age < 3
+                ? "No samples"
+                : "Offline"
+              : r.pending
+                ? "Verifying…"
+                : !r.limit
+                  ? "Calibrating…"
+                  : i >= 0 && stats.valid
+                    ? stats.only[i] + "s solo"
+                    : "Receiving";
+          btn.lastChild.textContent =
+            r.age < 1
+              ? hz(r).toFixed(1) + " Hz · " + r.h.at(-1)?.[2] + " dBm"
+              : "Check power & Wi-Fi";
+        }
+        let r = display.find((r) => r.id === activeId) || display[0],
+          t = now();
+        activeName = r.name;
+        el("selected").textContent = "Trial sensor · " + activeName;
+        if (
+          origin !== null &&
+          (!ready(r) || r.limit !== level || t - seen > 1.5)
+        )
+          cancel("Signal interrupted");
+        seen = t;
+        level = ready(r) && !frozen ? r.limit : null;
+        el("start").disabled = !level;
+        el("state").textContent = frozen
+          ? "Resume to run a trial"
+          : r.age >= 1
+            ? "Waiting for board"
+            : !level
+              ? "Learning baseline"
+              : second(r, 0)?.hot
+                ? "Signal changed"
+                : "Receiving";
+        el("info").textContent = r.version
+          ? "v" + r.version + (r.pending ? " verifying" : "")
+          : "";
+        el("threshold").textContent = level
+          ? "Threshold " + level.toFixed(1)
+          : "";
+        step(r.h, t);
+        el("hold").disabled = el("seek").disabled = origin !== null;
+      }
+      async function plot() {
+        try {
+          const resp = await fetch("/rooms", {
+            signal: AbortSignal.timeout(2200),
+          });
+          if (!resp.ok) throw Error();
+          render(await resp.json());
+        } catch {
+          if (origin !== null) cancel("Connection lost");
+          latest = [];
+          cards.clear();
+          el("rooms").replaceChildren();
+          level = null;
+          frozen = null;
+          cursor = 0;
+          el("hold").disabled =
+            el("seek").disabled =
+            el("start").disabled =
+              true;
+          resume();
+          el("live").classList.remove("online");
+          el("live").textContent = "Disconnected";
+          el("headline").textContent = "Waiting for connection";
+          el("overlap").textContent =
+            "Check Tailscale and Wi-Fi. Retrying automatically.";
+          for (const id of ["state", "info", "threshold", "selected"])
+            el(id).textContent = "";
+          for (const id of ["top", "bottom"])
+            el(id).lastElementChild.textContent = "—";
+          g.clearRect(0, 0, c.width, c.height);
+        }
+        setTimeout(plot, 300);
+      }
+      plot();
+    </script>
+  </body>
+</html>

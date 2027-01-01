@@ -60,6 +60,35 @@ const assert = require("assert"),
     assert(await p.isDisabled("#start"));
     assert.equal(await p.innerText("#selected"), "Trial sensor · Area B");
     await p.locator("#rooms button").first().click();
+    const checks = await p.evaluate(() => {
+      const [a, offline] = latest;
+      const b = {
+        ...a,
+        id: "second",
+        name: "Area B",
+        limit: a.limit * 2,
+        h: a.h.map(([t, v, r]) => [t, v * 2, r]),
+      };
+      const same = compare([a, b]);
+      const quiet = { ...b, h: b.h.map(([t, v, r]) => [t, 1, r]) };
+      const one = compare([a, quiet]);
+      const sparse = compare([a, { ...b, h: b.h.slice(0, 2) }]);
+      return [
+        same.valid,
+        same.shared,
+        one.only[0],
+        one.shared,
+        sparse.valid,
+        compare([a, offline]).valid,
+        el("top").firstElementChild.textContent,
+      ];
+    });
+    assert.deepStrictEqual(checks, [30, 10, 10, 0, 0, 0, "Area A"]);
+    await p.click("#hold");
+    assert(await p.isDisabled("#start"));
+    await p.locator("#seek").press("ArrowLeft");
+    assert(await p.evaluate(() => cursor > 0));
+    await p.click("#hold");
     await p.check("#tones");
     for (let i = 0; i < 3; i++) {
       await p.locator("nav button").nth(i).click();
@@ -74,14 +103,22 @@ const assert = require("assert"),
           return el("phase").textContent;
         });
       });
-      assert.deepStrictEqual(phases, ["BEFORE", "MOVE NOW", "AFTER", "TRIAL COMPLETE"]);
+      assert.deepStrictEqual(phases, [
+        "BEFORE",
+        "MOVE NOW",
+        "AFTER",
+        "TRIAL COMPLETE",
+      ]);
       assert((await p.innerText("#results")).includes("Area A"));
       assert.equal(await p.innerText("#cue"), "Stronger during movement");
       await p.click("#flag");
       assert((await p.innerText("#results")).includes("Area A"));
       assert.equal(await p.innerText("#cue"), "Mixed activity");
     }
-    await p.evaluate(() => { render(latest); el("start").click(); });
+    await p.evaluate(() => {
+      render(latest);
+      el("start").click();
+    });
     online = false;
     await p.waitForFunction(
       () => el("cue").textContent === "Signal interrupted",
