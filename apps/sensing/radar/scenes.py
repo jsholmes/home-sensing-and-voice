@@ -212,9 +212,9 @@ def rehearse(scene: Scene) -> str:
     return result.outcomes[0] if result.outcomes else "none"
 
 
-def payload() -> dict:
+def payload(chosen: Sequence[Scene] = SCENES) -> dict:
     scenes = []
-    for scene in SCENES:
+    for scene in chosen:
         frames, ticks = replay(scene)
         scenes.append({
             "key": scene.key,

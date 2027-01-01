@@ -3,16 +3,19 @@
 import argparse
 import json
 import webbrowser
+from collections.abc import Sequence
 from pathlib import Path
 
-from .scenes import payload
+from .ods_fixture import ODS_SCENES
+from .scenes import SCENES, Scene, payload
 
 OUTPUT = Path("artifacts") / "radar-explorer.html"
+ODS_OUTPUT = Path("artifacts") / "radar-ods.html"
 
 
-def page() -> str:
+def page(scenes: Sequence[Scene] = SCENES) -> str:
     assets = Path(__file__).parent
-    data = json.dumps(payload(), separators=(",", ":"), allow_nan=False)
+    data = json.dumps(payload(scenes), separators=(",", ":"), allow_nan=False)
     html = (assets / "explorer.html").read_text(encoding="utf-8")
     for mark, text in (
         ("__CSS__", (assets / "explorer.css").read_text(encoding="utf-8")),
@@ -26,12 +29,14 @@ def page() -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--open", action="store_true", help="open it in a browser")
+    parser.add_argument("--ods", action="store_true", help="show decoded ODS packets")
     args = parser.parse_args()
-    OUTPUT.parent.mkdir(exist_ok=True)
-    OUTPUT.write_text(page(), encoding="utf-8")
-    print(f"Synthetic data only. Wrote {OUTPUT}")
+    output, scenes = (ODS_OUTPUT, ODS_SCENES) if args.ods else (OUTPUT, SCENES)
+    output.parent.mkdir(exist_ok=True)
+    output.write_text(page(scenes), encoding="utf-8")
+    print(f"Synthetic data only. Wrote {output}")
     if args.open:
-        webbrowser.open(OUTPUT.resolve().as_uri())
+        webbrowser.open(output.resolve().as_uri())
 
 
 if __name__ == "__main__":
