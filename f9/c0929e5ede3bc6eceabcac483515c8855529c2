@@ -1,0 +1,35 @@
+apps/voice/home_assistant/custom_components/jarvis_input/room_program.py
+  s_430d6969abaf84::t_ad6e9681bcbc4a 322-336,362,384-389,395-397,404
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_741c9071e4d61e 150-152,168
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_2f18d681ab2bae 227-268,305,318-321,324,327-328,376-379
+apps/voice/test_room_program.py
+  s_6cf5b9998f878d::t_816f24a0321fe4 13,256-321,408-413,662-742
+apps/voice/test_tv_audio.py
+  s_430d6969abaf84::t_1f74e4cb37f45e 229-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9c0929e5ede3bc6eceabcac483515c8855529c2",
+  "prompts": {},
+  "sessions": {
+    "s_430d6969abaf84": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf34-fd3e-74f1-8249-191c84db3d0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
