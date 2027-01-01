@@ -1,0 +1,51 @@
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_ed3959805837ce 341-345,352-362
+apps/voice/REPAIRS.md
+  s_6cf5b9998f878d::t_6dfbac1535507d 16-21
+apps/voice/effect_review.py
+  s_6cf5b9998f878d::t_895ebc60a3e936 10,17,22,27-33,35,37-47,49-60,64-76,78,86,97-102,129,187-188,190-214,219-253,306,324,329-333,338,358-362
+apps/voice/fast_control.py
+  s_6cf5b9998f878d::t_7289c00bc891d9 53-57,190-196,199-201,205-212,294-296
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_f283bc8ce28861 1331-1379
+apps/voice/live.py
+  s_430d6969abaf84::t_f1d47c3ed8b4b5 659
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_57267bcd1311cd 477,480-483,513,542-544,596,765-767,855,857,864-889
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_6627ec0c32063e 13,16,392-409,413-434,441-443,580,593-606,743,759-770,911,931-936,965-967,980-984,1032-1033,1040-1045,1073,1082-1083,1141,1173-1176,1190-1191,1198-1209
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_8e0ab989c51bde 812-841,867,941,1241,1277-1278,1281,1286-1296
+apps/voice/room_skills.py
+  s_6cf5b9998f878d::t_579d1ca2a0397e 15,987-1052,1056-1110,1178-1179,1181,1234-1241,1340-1344,1349,1371-1372
+apps/voice/test_combined.py
+  s_6cf5b9998f878d::t_e0ec80abe00ae1 690-785
+apps/voice/test_review_repairs.py
+  s_6cf5b9998f878d::t_c1781ac584647a 110-150
+apps/voice/test_semantic_plans.py
+  s_6cf5b9998f878d::t_0f05131c20a90f 1-490
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "66ef3e388f409f97d59958f95c769b8df028729d",
+  "prompts": {},
+  "sessions": {
+    "s_430d6969abaf84": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf34-fd3e-74f1-8249-191c84db3d0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
