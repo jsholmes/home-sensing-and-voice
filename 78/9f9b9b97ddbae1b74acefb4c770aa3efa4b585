@@ -1,0 +1,30 @@
+apps/sensing/person_benchmark.py
+  s_b8455609f46d52::t_57214c45050268 1-5,7-14,16-101,103-126,145,161
+  s_b8455609f46d52::t_58f1b3bf03a259 6
+  s_b8455609f46d52::t_072df3dbaa0a46 15
+  s_b8455609f46d52::t_9d38958576e646 102
+  s_b8455609f46d52::t_c615d4562a833e 127-129,142-144
+  s_b8455609f46d52::t_3029cab332c4f2 146-148,158-160
+  s_b8455609f46d52::t_6d9a7d19ace92f 162-164
+  s_b8455609f46d52::t_c0069b8a76ddd1 130-141,149-157,165-233
+apps/sensing/test_person_benchmark.py
+  s_b8455609f46d52::t_4e12e2614d880a 1-113
+docs/person-benchmark.md
+  s_b8455609f46d52::t_7b205d9b79769a 1-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "789f9b9b97ddbae1b74acefb4c770aa3efa4b585",
+  "prompts": {},
+  "sessions": {
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
