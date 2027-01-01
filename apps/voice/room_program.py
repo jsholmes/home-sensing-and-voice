@@ -312,15 +312,6 @@ def zone_delta(words, step):
     text = re.sub(r"(?: (?:please|now|thanks))+$", "", text)
     action = step["action"]
     size = step["value"]
-    if action not in ("raise_target", "lower_target") or not 1 <= size <= 5:
-        return False
-    up = action == "raise_target"
-    verb = "warm" if up else "cool"
-    adj = "warmer" if up else "cooler"
-    change = r"(?:raise|increase|bump up)" if up else r"(?:lower|decrease|reduce)"
-    direction = "up" if up else "down"
-    number = ("", "(?:a|one)", "two", "three", "four", "five")[size]
-    amount = rf"(?:{number}|{size}) degrees?(?: f| fahrenheit)?"
     local = room in ("here", "this room", "current room")
     where = (
         r"(?:here|in here|this room|the room)"
@@ -335,6 +326,44 @@ def zone_delta(words, step):
         if local
         else rf"(?:{equipment} {loc}|{where} (?:thermostat|temperature))"
     )
+    if action == "set" and 55 <= size <= 82:
+        # An explicit destination is an absolute set, even with a direction.
+        # Bind the proposed value and room before allowing that reading.
+        tens = ("fifty", "sixty", "seventy", "eighty")[size // 10 - 5]
+        ones = (
+            "",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+        )[size % 10]
+        spelled = tens + ("[ -]" + ones if ones else "")
+        absolute = rf"to (?:{size}|{spelled})(?: degrees?(?: f| fahrenheit)?)?"
+        device = r"(?:(?:the|my) |this )?(?:heat|heating|air conditioning|thermostat|temperature|set ?point)"
+        area = rf"(?:{device} {loc}|{where} (?:heat|thermostat|temperature))"
+        zone = rf"(?:{area}|{device})" if local else area
+        return any(
+            re.fullmatch(p, text)
+            for p in (
+                rf"(?:raise|increase|bump up|lower|decrease|reduce|turn|set|put|move|bump) {zone}(?: up| down)? {absolute}",
+                rf"(?:turn|move|put|bump) (?:up|down) {zone} {absolute}",
+                rf"(?:warm|cool) {obj}(?: up| down)? {absolute}",
+            )
+        )
+    if action not in ("raise_target", "lower_target") or not 1 <= size <= 5:
+        return False
+    up = action == "raise_target"
+    verb = "warm" if up else "cool"
+    adj = "warmer" if up else "cooler"
+    change = r"(?:raise|increase|bump up)" if up else r"(?:lower|decrease|reduce)"
+    direction = "up" if up else "down"
+    number = ("", "(?:a|one)", "two", "three", "four", "five")[size]
+    amount = rf"(?:{number}|{size}) degrees?(?: f| fahrenheit)?"
     patterns = (
         rf"{verb} {obj} (?:by )?{amount}",
         rf"(?:make|get) {obj} {amount} {adj}",

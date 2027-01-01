@@ -32,6 +32,32 @@ class ZoneVoice(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(r["status"], "ok", words)
             self.assertEqual(wire.await_count, 1)
 
+    async def test_explicit_directional_destination_is_an_absolute_request(self):
+        for text, target, room in (
+            ("Turn this thermostat up to 70.", 70, "here"),
+            ("Lower the thermostat to 64.", 64, "here"),
+            (
+                "Please raise the kitchen temperature to sixty-eight degrees.",
+                68,
+                "Kitchen",
+            ),
+            ("Set the temperature down to 61°F.", 61, "here"),
+            ("Turn down the heat to 65.", 65, "here"),
+        ):
+            result, wire = await self.ask(text, "set", target, room)
+            self.assertEqual(result["status"], "ok", text)
+            self.assertEqual(wire.await_count, 1)
+        for words, action, target in (
+            ("Turn this thermostat up to 70.", "set", 71),
+            ("Lower the thermostat to 64.", "lower_target", 4),
+            ("Lower the guest room thermostat to 64.", "set", 64),
+            ("Turn this thermostat up to 69 until tomorrow.", "set", 69),
+            ("Turn this thermostat up by 1 to 69.", "set", 69),
+        ):
+            result, wire = await self.ask(words, action, target)
+            self.assertNotEqual(result["status"], "ok", words)
+            wire.assert_not_awaited()
+
     async def test_misheard_relative_absolute_or_delayed_requests_never_cross(self):
         for args in (
             ("Don't warm this room by two degrees.",),
