@@ -1,0 +1,23 @@
+docs/person-benchmark.md
+  s_b8455609f46d52::t_228028d00f1ed9 110-112,114-116
+apps/sensing/person_benchmark.py
+  s_b8455609f46d52::t_228028d00f1ed9 135,202-211,218,226-229,243,248
+apps/sensing/test_person_benchmark.py
+  s_b8455609f46d52::t_4d020ae0fff73f 154-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7114d4a4ca7691f29e5155ed94cd7d63ff8d587c",
+  "prompts": {},
+  "sessions": {
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
