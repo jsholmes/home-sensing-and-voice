@@ -1,0 +1,27 @@
+apps/sensing/c5/README.md
+  s_30d738ad4453fc::t_bc84dc15a61547 1,61-74
+apps/sensing/c5/browser.cjs
+  s_30d738ad4453fc::t_8f1bb2eda65842 12,23-45,58-62,66-71,73-78,81,84
+apps/sensing/c5/receiver.py
+  s_30d738ad4453fc::t_bb315ded1dfcd9 1,151-174,176-182,185-186,188,202-203,205,223-229,231-232,250
+apps/sensing/c5/test_receiver.py
+  s_30d738ad4453fc::t_3909b18a7ff281 8,75-84,120-141
+apps/sensing/c5/watch.html
+  s_30d738ad4453fc::t_ac44612b2d57b2 160-195,200-201,404-405,434-447,449-468,470-491,493-497,499,501-576,578-580,589
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1d2988c822459bfb7c2c8b57ee3d4c6a2f28e62e",
+  "prompts": {},
+  "sessions": {
+    "s_30d738ad4453fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d286-686f-7940-8770-adb2978b613e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
