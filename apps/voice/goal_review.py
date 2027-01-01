@@ -100,6 +100,11 @@ def translated(tools, words, calls):
         if n == "tv_volume":
             a["action"] = live_tools.directed_volume(a["action"], trace)
             room_program.require(a["action"])
+        if n == "stopwatch":
+            room_program.require(room_program.match_clock(words, a))
+        if n == "timer":
+            a = room_program.timer_scope(words, a)
+            room_program.require(a)
         if n == "timer" and a["action"] in (
             "pause",
             "resume",

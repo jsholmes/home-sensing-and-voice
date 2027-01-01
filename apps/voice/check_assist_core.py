@@ -206,10 +206,33 @@ async def verify_lists(hass, house, assist):
             if action == "cancel":
                 break
             result = await assist.timer({"action": "status"}, lambda: None)
+            with patch.object(
+                home_assist,
+                "room_label",
+                side_effect=lambda h, id_: "Study" if id_ == "synthetic" else None,
+            ):
+                labeled = await assist.timer(
+                    dict(action="status", scope="rooms"), lambda: None
+                )
+            assert labeled["scope"] == "visible_rooms" and labeled["total"] == 1
+            assert labeled["timers"][0]["room"] == "Study" and "synthetic" not in str(
+                labeled
+            )
+            assert labeled["running"] == int(action != "pause")
+            assert "room" not in result["timers"][0]
             timer = result["timers"][0]
             assert timer["name"] == "Sample"
             assert timer["running"] is (action != "pause")
             assert 0 < timer["seconds_left"] <= 180
+    area = area_registry.async_get(hass).async_create("Clock Lab")
+    registry = device_registry.async_get(hass)
+    fake = SimpleNamespace(area_id=area.id, disabled_by=None)
+    with patch.object(type(registry), "async_get", return_value=fake):
+        assert home_assist.room_label(hass, "fixture") == "Clock Lab"
+        fake.disabled_by = True
+        assert not home_assist.room_label(hass, "fixture")
+    assert not home_assist.room_label(hass, "missing")
+    print("Read-only timer room labels and paused counts passed")
     print("Synthetic list and timer lifecycle passed")
 
 

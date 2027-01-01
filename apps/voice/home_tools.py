@@ -1450,13 +1450,14 @@ SPECS = [
     ),
     tool(
         "timer",
-        "Voice satellite countdowns only. Use total seconds to start, add or subtract. No delayed commands.",
+        "Voice countdowns. Use status and scope rooms for a list by room. Use total seconds to start, add or subtract. No remote changes or delayed commands.",
         obj(
             {
                 "action": choices(
                     "start", "status", "cancel", "pause", "resume", "add", "subtract"
                 ),
                 "seconds": {"type": "integer"},
+                "scope": choices("rooms"),
                 "name": NAME,
             },
             "action",

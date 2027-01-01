@@ -128,7 +128,8 @@ def operation(part):
         if not (
             sep
             and val
-            and field in {"kind", "year", "unseen_only", "app", "volume"}
+            and field
+            in {"kind", "year", "unseen_only", "app", "volume", "scope", "also"}
             and field not in args
         ):
             raise ValueError("bad fixture qualifier")
@@ -224,6 +225,10 @@ def supported(tools, calls, words):
             continue
         if name not in schemas or not home_tools.validate(schemas[name], args):
             return "schema"
+        if name == "timer" and room_program.timer_scope(words, args) is None:
+            return "speech"
+        if name == "stopwatch" and not room_program.match_clock(words, args):
+            return "speech"
         if name == "tv_position" and (
             len(calls) != 1 or home_tools.position_request(words, tools.area) != args
         ):

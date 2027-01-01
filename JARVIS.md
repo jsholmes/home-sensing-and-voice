@@ -39,6 +39,8 @@ The paired path checks the originating device and active Assist run before strea
 
 Use the [household field guide](apps/voice/HOUSEHOLD_GOALS.md) to audit a request, inspect the two synthetic capability profiles and simulate program branches without any access to the house. Keep first tool proposals, completed device actions and physical verification separate.
 
+For [named stopwatches and timer lists](apps/voice/NATIVE_ASSIST.md#room-clocks), run `test_room_clocks` with the existing stopwatch and paired transport tests. State stays in bridge memory for elapsed clocks. Countdown status comes from the existing Assist permission check. Never infer an area from a device ID or relay raw timer IDs.
+
 For an [exit path](apps/voice/NATIVE_ASSIST.md#bathroom-path), run `test_exit_path`. The projection room must have a paired lighting and viewing route. Keep teaching, saving and using a path separate. Never learn a fixture list from motion or from a model's guess. A changed source or unverified lamp blocks a new shutdown. Review `test_review_turns.ShutdownEvidence` for the difference between signals, dispatch and physical travel.
 
 For [movie volume defaults](apps/voice/NATIVE_ASSIST.md#movie-volume-by-app), run `test_movie_levels` and check the temporary HA store using `check_assist_core.py`. A saved app preference must never send a receiver command on its own.

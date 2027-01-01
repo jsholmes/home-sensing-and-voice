@@ -841,6 +841,13 @@ class Tools:
                 return await self.receiver_operation(request, args)
         if name == "tv_position":
             return await self.seek(args)
+        if name == "timer" and (self.media_programs or "scope" in args):
+            if not self.media_programs:
+                return {"status": "blocked", "dispatched": False}
+            args = room_program.timer_scope(await room_program.speech(self), args)
+            if args is None:
+                self.used = True
+                return {"status": "need_explicit_request", "dispatched": False}
         if name == "movie_night":
             return await self.cinema(args)
         if not await room_program.compatible(self, [(name, args)]):
@@ -886,7 +893,20 @@ class Tools:
             ):
                 return {"status": "blocked"}
             self.used = True
-            return self.stopwatch.call(self.area, args["action"])
+            words = await room_program.speech(self) if self.media_programs else ""
+            if self.media_programs and not room_program.match_clock(words, args):
+                return {"status": "need_explicit_request", "dispatched": False}
+            if not self.media_programs and ("name" in args or "also" in args):
+                return {"status": "blocked"}
+            return self.stopwatch.call(
+                self.area,
+                follow_pair=(
+                    "also" in args
+                    and "stopwatch"
+                    not in words.casefold().replace("stop watch", "stopwatch")
+                ),
+                **args,
+            )
         if name == "room_program":
             return (await self.program([(name, args)]))[0]
         if name == "web_lookup":
