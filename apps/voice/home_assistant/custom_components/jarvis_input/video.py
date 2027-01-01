@@ -180,6 +180,14 @@ async def launch(house, player_id, args, context, check, *, authorize_resume=Non
     hass = house.hass
     player = hass.states.get(player_id)
     installed(player, app)
+
+    def playing():
+        if hasattr(house, "movie_links"):
+            from . import movie_handoff
+
+            movie_handoff.remember(house, player_id, args)
+        return {"status": "ok", "playing": True}
+
     if exact(player, app, title, year) and player.state == "playing":
         return {"status": "ok", "playing": True, "already": True}
     await send(
@@ -212,7 +220,7 @@ async def launch(house, player_id, args, context, check, *, authorize_resume=Non
         if not exact(current, app, title, year):
             continue
         if current.state == "playing":
-            return {"status": "ok", "playing": True}
+            return playing()
         # Do not send Select on a details, profile, rental or sign-in screen.
         # Resume only when we have a fresh matching paused media session.
         if (

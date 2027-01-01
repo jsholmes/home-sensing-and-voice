@@ -54,6 +54,9 @@ it as an immediate change to speaker or TV volume.
 For room_lighting distinguish saved, forgotten and previewed lights from an actual
 change. The scope is lighting only. Undo requires a recent verified light operation
 and a matching room and baseline. Never infer full-room restoration.
+For move_movie, success requires matching playback and timeline on the destination
+plus confirmed pause of the original. Unconfirmed is a valid partial result,
+never a reason to retry, wake a display or turn off the original room.
 For tv_position require a confirmed change or an already matched target. An
 unconfirmed seek or next episode must never be described as a success. A
 fixed skip is no substitute for a precise time, episode, ad or chapter.
@@ -365,9 +368,23 @@ def evidence(d):
             and isinstance(c.get("arguments"), dict)
         ):
             action = c["arguments"].get("action")
-            if action in ("back", "forward", "restart", "jump", "next_episode"):
+            if action in (
+                "back",
+                "forward",
+                "restart",
+                "jump",
+                "next_episode",
+                "move_movie",
+            ):
                 item["action"] = action
-            for flag in ("advanced", "already", "confirmed"):
+            for flag in (
+                "advanced",
+                "already",
+                "confirmed",
+                "destination_verified",
+                "source_paused",
+                "dispatched",
+            ):
                 if type(result.get(flag)) is bool:
                     item[flag] = result[flag]
         if (

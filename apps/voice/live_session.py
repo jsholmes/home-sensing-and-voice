@@ -718,6 +718,8 @@ async def generate(
             request["instructions"] += home_tools.RECEIVER_RULES
         if getattr(tools, "position", False) is True:
             request["instructions"] += home_tools.POSITION_RULES
+            if getattr(tools, "handoff", False) is True:
+                request["instructions"] += home_tools.HANDOFF_RULES
         if getattr(tools, "movie", False) is True:
             request["instructions"] += home_tools.MOVIE_RULES
             if getattr(tools, "film", False) is True:

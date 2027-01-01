@@ -111,6 +111,7 @@ def tools_for(profile="cinema", *, media=True):
     tools.enable_lighting()
     tools.enable_exit()
     tools.enable_position()
+    tools.enable_handoff()
     return tools
 
 

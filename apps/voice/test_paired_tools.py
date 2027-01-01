@@ -1149,9 +1149,11 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(job, 1)
         fx.assert_awaited_once_with("home_control", {"steps": OFF.steps})
         self.assertNotIn(STAMP, json.dumps(primary.sent))
-        async with asyncio.timeout(1):
-            while not book.available(AREA):
-                await asyncio.sleep(0.005)
+        # The bridge persists learning off the audio path. Wait for that commit
+        # before opening a second connection, including on a slow CI filesystem.
+        async with asyncio.timeout(2):
+            await asyncio.gather(*tuple(self.bridge.jobs))
+        self.assertTrue(book.available(AREA))
 
         # A second satellite must not inherit the same implicit command.
         other = {"device_id": "a" * 32, "satellite_id": "assist_satellite.other"}
@@ -1196,10 +1198,11 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         peer.done()
         self.assertEqual(await self.read(rb), test_live.PCM)
         await asyncio.wait_for(wb, 1)
-        async with asyncio.timeout(1):
-            while not book.report()["skills"][0]["fast"]:
-                await asyncio.sleep(0.005)
-        self.assertEqual(book.report()["skills"][0]["attempts"], 2)
+        async with asyncio.timeout(2):
+            await asyncio.gather(*tuple(self.bridge.jobs))
+        report = book.report()["skills"][0]
+        self.assertTrue(report["fast"])
+        self.assertEqual(report["attempts"], 2)
 
     async def test_simultaneous_devices(self):
         import base64

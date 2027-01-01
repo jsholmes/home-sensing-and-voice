@@ -17,6 +17,8 @@ To iterate on overlapping requests run `cd apps/voice` then
 `../../.venv/bin/python -m unittest test_gate test_paired_tools test_voice_area`.
 The paired tests need the OpenSSL command and permission to bind loopback. Check for skips. The optional Core harnesses require a separate Home Assistant Python environment. Run `check_assist_core.py` and `check_intercom_core.py` there as separate processes with their own empty registries. No real service calls are needed.
 
+For [two-room movie transfer](apps/voice/NATIVE_ASSIST.md#transfer-the-current-movie), run `test_movie_handoff`. Preserve local-only content evidence and the existing paired origin boundary. A stopped display requires the viewer to set up the other room first.
+
 For a named film in a projection room run `test_film_start`, `test_movie_night` and `test_video`. [The playback contract](apps/voice/NATIVE_ASSIST.md#named-movie-starts) distinguishes a selected destination from actual playback. Test the title page, manual change, late start and wrong-title paths with fake players.
 
 For combined music starts see [the paired music guide](apps/voice/NATIVE_ASSIST.md#music-with-an-initial-level-or-local-lights). Run the music program fixtures before touching player resolution, room locks, volume bounds or late listening.

@@ -398,6 +398,38 @@ Check the app, measured sound and lamp levels, move one lamp by hand, then
 verify break, resume and restore. Check the existing room shutdown separately.
 Keep configuration and field observations in the private runbook.
 
+### Transfer the current movie
+
+“Move this movie to the other TV and keep my place.” A named destination
+such as “the Den TV” must resolve to that same unique display. The paired
+origin is the source. The `move_movie` option on `tv_position` requires
+`movie_move_version` 1 and catalog playback on both peers. Commission
+exactly two Apple TV players with distinct rooms, paired speakers and the
+existing fixed and projection profiles. Both room services must already
+be on Apple TV. This capability cannot turn on a screen, select an input,
+set a volume, change lighting, change profiles or shut down a room.
+
+Require a fresh timeline, the same app, content ID, title, duration and
+reported release year, and a seek-capable destination. An unrelated film,
+an active viewer or a missing identifier blocks the move. A paused match
+can be aligned directly. An idle destination also needs the exact typed
+catalog link verified when the current item began. That receipt stays in
+Home Assistant memory for use within six hours of playback, expires on
+reload and is never constructed from Now Playing text or a content ID.
+
+Reserve both displays and the receiver. Recheck the origin, services,
+media and equipment through the operation. Verify the other player is
+playing within three seconds of the source before pausing the original.
+Both can be audible briefly during the change. A slow or missing receipt
+can leave a partial outcome. Report the confirmed steps and the original
+time when available, without a second command. The operator can cue the
+same film on the other player, pause it and ask again.
+
+Run `python -m unittest test_movie_handoff test_film_start test_playback_position`
+with synthetic speakers. For rollback restore the matching previous
+adapter and bridge together while idle and remove the added
+`movie_handoff.py` module from the new adapter only.
+
 ### Playback position
 
 With a commissioned local viewing profile and paired media programs, the
