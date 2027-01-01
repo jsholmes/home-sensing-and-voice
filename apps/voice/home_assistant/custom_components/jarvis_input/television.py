@@ -321,6 +321,281 @@ def progress(player, now):
     }
 
 
+# HA's MediaPlayerEntityFeature.SEEK and NEXT_TRACK. Keep these bit values
+# available to offline tests that do not install Home Assistant.
+SEEK = 2
+NEXT_TRACK = 32
+READBACK = 3.4
+
+
+def time_target(args):
+    """Validate untrusted numeric slots separately on the adapter."""
+    action = args.get("action")
+    if action in ("restart", "next_episode"):
+        if set(args) == {"action"}:
+            return action, 0
+    elif (
+        action in ("back", "forward", "jump")
+        and set(args) == {"action", "seconds"}
+        and type(args["seconds"]) is int
+        and 1 <= args["seconds"] < 86400
+    ):
+        return action, args["seconds"]
+    raise Refusal("invalid")
+
+
+def episode(attrs):
+    def number(key):
+        n = attrs.get(key)
+        if type(n) not in (int, str) or not re.fullmatch(r"[0-9]{1,4}", str(n)):
+            return None
+        return int(n)
+
+    season, part = number("media_season"), number("media_episode")
+    title = attrs.get("media_series_title")
+    if season is None or not part or not string(title):
+        raise Refusal("unknown_episode")
+    return title, season, part
+
+
+def position_stamp(player, now):
+    tick = player.attributes.get("media_position_updated_at")
+    if (
+        not isinstance(tick, datetime)
+        or tick.tzinfo is None
+        or not 0 <= (now - tick).total_seconds() <= 120
+    ):
+        raise Refusal("position_unavailable")
+    return tick
+
+
+def observed_position(player, now):
+    tick = position_stamp(player, now)
+    point = progress(player, now)
+    if not point:
+        raise Refusal("position_unavailable")
+    return point["elapsed_seconds"], point["duration_seconds"], tick
+
+
+def program_id(player):
+    a = player.attributes
+    if not string(a.get("app_name")) or not (
+        string(a.get("media_title")) or string(a.get("media_content_id"))
+    ):
+        raise Refusal("unknown_content")
+    # Only an equality check in this process. Never send titles, series or IDs.
+    return tuple(
+        a.get(key)
+        for key in (
+            "app_name",
+            "media_content_id",
+            "media_title",
+            "media_series_title",
+            "media_season",
+            "media_episode",
+            "media_duration",
+        )
+    )
+
+
+async def position(turn, args):
+    """Seek once on an active player and distinguish sending from confirmation."""
+    from . import cinema, savant, tv_audio, viewing
+
+    action, seconds = time_target(args)
+    house = turn.house
+    held = viewing.resources(turn)
+    keys, profile, route, version = held
+    player, remote = keys[:2]
+    room = profile.room
+    if (
+        not house.here
+        or room != house.here
+        or house.policy.get("follow_device_area") is not True
+        or turn.origin
+        != (house.policy.get("device_id"), house.policy.get("satellite_id"), room)
+    ):
+        raise Refusal("wrong_room")
+    hass = house.hass
+
+    def check():
+        turn.check()
+        house.verify()
+        if viewing.resources(turn) != held or house.here != room:
+            raise Refusal("changed")
+
+    def read():
+        check()
+        current = hass.states.get(player)
+        peer = hass.states.get(remote)
+        if (
+            not current
+            or current.state not in ("playing", "paused")
+            or current.attributes.get("restored")
+            or not peer
+            or peer.state != "on"
+            or peer.attributes.get("restored")
+        ):
+            raise Refusal("no_playback")
+        return current
+
+    async def source():
+        if version == 2:
+            reply = await savant.exchange(house, "panel-status", check)
+            if (
+                reply.get("status") != "ready"
+                or reply.get("source") != "apple_tv"
+                or any(viewing.signals(reply, room).values())
+            ):
+                raise Refusal("other_input")
+        else:
+            if (
+                cinema.active(await savant.exchange(house, "view-status", check))
+                != "apple_tv"
+            ):
+                raise Refusal("other_input")
+            tv_audio.verify_identity(route, await tv_audio.http(route, tv_audio.DEVICE))
+            await tv_audio.read(route)
+        check()
+
+    sent = False
+    with house.reserve(keys):
+        try:
+            async with asyncio.timeout(5.6):
+                initial = read()
+                initial_state = initial.state
+                before = initial.attributes.get("media_position")
+                tick = position_stamp(initial, datetime.now(timezone.utc))
+                identity = program_id(initial)
+                series = action == "next_episode"
+                feature = NEXT_TRACK if series else SEEK
+                service = "media_next_track" if series else "media_seek"
+                flags = initial.attributes.get("supported_features")
+                if (
+                    not isinstance(flags, int)
+                    or isinstance(flags, bool)
+                    or flags < 0
+                    or not flags & feature
+                    or not hass.services.has_service("media_player", service)
+                ):
+                    raise Refusal("not_supported")
+                if series:
+                    show, season, part = episode(initial.attributes)
+                else:
+                    observed_position(initial, datetime.now(timezone.utc))
+                await source()
+                current = read()
+                if (
+                    current.state != initial_state
+                    or program_id(current) != identity
+                    or current.attributes.get("supported_features") != flags
+                    or current.attributes.get("media_position_updated_at") != tick
+                    or current.attributes.get("media_position") != before
+                ):
+                    raise Refusal("changed")
+                data = {"entity_id": player}
+                issued = datetime.now(timezone.utc)
+                position_stamp(current, issued)
+                if not series:
+                    origin, duration, tick = observed_position(current, issued)
+                    desired = {
+                        "jump": seconds,
+                        "back": origin - seconds,
+                        "forward": origin + seconds,
+                        "restart": 0,
+                    }[action]
+                    if not 0 <= desired < duration:
+                        raise Refusal("outside_program", duration_seconds=duration)
+                    if desired == origin:
+                        return dict(
+                            status="ok",
+                            already=True,
+                            confirmed=True,
+                            position_seconds=origin,
+                        )
+                    data["seek_position"] = desired
+                check()
+                sent = True
+                await hass.services.async_call(
+                    "media_player",
+                    service,
+                    data,
+                    blocking=True,
+                    context=turn.assist.context.context,
+                )
+                async with asyncio.timeout(READBACK):
+                    while True:
+                        check()
+                        peer = hass.states.get(remote)
+                        if (
+                            not peer
+                            or peer.state != "on"
+                            or peer.attributes.get("restored")
+                        ):
+                            break
+                        after = hass.states.get(player)
+                        if (
+                            not after
+                            or after.attributes.get("restored")
+                            or after.state not in ("playing", "paused", "buffering")
+                        ):
+                            break
+                        if after.state != "buffering":
+                            if series:
+                                if after.attributes.get("app_name") != identity[0]:
+                                    break
+                                following = episode(after.attributes)
+                                if (
+                                    following == (show, season, part + 1)
+                                    and after.state == "playing"
+                                ):
+                                    stamp = position_stamp(
+                                        after, datetime.now(timezone.utc)
+                                    )
+                                    if (
+                                        stamp > tick
+                                        and stamp >= issued
+                                        and program_id(after)[:3] != identity[:3]
+                                    ):
+                                        return dict(
+                                            status="ok", confirmed=True, advanced=True
+                                        )
+                                elif following != (show, season, part):
+                                    break
+                            else:
+                                if (
+                                    program_id(after) != identity
+                                    or after.state != initial_state
+                                ):
+                                    break
+                                now = datetime.now(timezone.utc)
+                                pos, _, stamp = observed_position(after, now)
+                                elapsed = (
+                                    (now - issued).total_seconds()
+                                    if after.state == "playing"
+                                    else 0
+                                )
+                                if (
+                                    stamp > tick
+                                    and stamp >= issued
+                                    and abs(pos - desired - elapsed) <= 1.25
+                                    and abs(pos - origin - elapsed) > 0.5
+                                ):
+                                    return dict(
+                                        status="ok",
+                                        confirmed=True,
+                                        position_seconds=pos,
+                                    )
+                        await asyncio.sleep(0.12)
+        except Refusal:
+            if not sent:
+                raise
+        except Exception:
+            if not sent:
+                raise Refusal("unavailable") from None
+    return {"status": "unconfirmed"}
+
+
 async def television(house, args, context, check):
     target, player_id, remote_id = resolve(house, args)
     with house.reserve((player_id, remote_id)):

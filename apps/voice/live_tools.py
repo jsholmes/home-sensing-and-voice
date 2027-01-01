@@ -306,6 +306,7 @@ class Tools:
         self.tv_volume = False
         self.viewing = False
         self.startup = False
+        self.position = False
         self.movie = False
         self.movie_ack = None
         self.startup_ack = None
@@ -397,6 +398,41 @@ class Tools:
                         )
             else:
                 self.specs.append(home_tools.PANEL if panel else home_tools.VIEWING)
+
+    def enable_position(self):
+        if (
+            not self.position
+            and self.combined
+            and self.media_programs
+            and self.viewing
+            and self.native
+            and self.area
+            and self.playback
+        ):
+            self.position = True
+            self.specs.append(home_tools.TV_POSITION)
+
+    async def seek(self, args):
+        if (
+            not self.position
+            or self.used
+            or self.broken
+            or self.looked_on_web
+            or self.searched
+            or self.video_lookups
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return {"status": "blocked", "dispatched": False}
+        self.used = True
+        words = await room_program.speech(self)
+        if (
+            not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+            or home_tools.position_request(words, self.area) != args
+        ):
+            return {"status": "need_explicit_request", "dispatched": False}
+        return await self._exchange("tv_position", args, "position")
 
     def enable_movie(self):
         if (
@@ -660,6 +696,8 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "tv_position":
+            return await self.seek(args)
         if name == "movie_night":
             return await self.cinema(args)
         if not await room_program.compatible(self, [(name, args)]):
@@ -904,7 +942,13 @@ class Tools:
                 9.5
                 if name in ("room_run", "movie_night")
                 else 6.6
-                if name in ("home_control", "combined_control", "viewing_session")
+                if name
+                in (
+                    "home_control",
+                    "combined_control",
+                    "viewing_session",
+                    "tv_position",
+                )
                 else 4.6
             )
             async with asyncio.timeout(0.8 if verify else timeout):

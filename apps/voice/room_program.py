@@ -342,7 +342,7 @@ def conflicts(words, steps):
     if "television" in kinds:
         transport = {action for k, action in actions if k == "television"}
         if transport & {"skip_forward", "skip_backward"} and re.search(
-            r"\b(?:episode|chapter|opening|credits|intro|recap|trailer|commercials?|adverts?|seconds?|minutes?|hours?|exactly)\b|\d+\s*(?:s|m|sec|min)\b",
+            r"\b(?:episode|chapter|opening|credits|intro|recap|trailer|commercials?|ads?|adverts?|seconds?|minutes?|hours?|exactly|beginning|restart|rewind by)\b|\d+[:.]\d+|\d+\s*(?:s|m|h|secs?|mins?|hrs?)\b",
             text,
         ):
             return True
@@ -479,6 +479,10 @@ async def compatible(tools, proposals):
     if not changes:
         return True
     words = await speech(tools)
+    if getattr(tools, "position", False) is True and ht.position_request(
+        words, tools.area
+    ):
+        return False
     if getattr(tools, "movie", False) is True and ht.movie_request(words, tools.area):
         # A single lamp/app proposal must never silently drop the rest of a movie session.
         return False

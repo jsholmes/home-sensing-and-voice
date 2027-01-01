@@ -37,6 +37,7 @@ TOOLS = {
     "web": "web_lookup",
     "find": "find_tv_app",
     "panel": "viewing_session",
+    "position": "tv_position",
     "movie": "movie_night",
     "view": "viewing_session",
 }
@@ -102,6 +103,7 @@ def tools_for(profile="cinema", *, media=True):
     tools.combined = True
     tools.enable_programs(room_program.Stopwatch(), media=media)
     tools.enable_movie()
+    tools.enable_position()
     return tools
 
 
@@ -170,6 +172,7 @@ def operation(part):
                 "tv": "app",
                 "video": "query",
                 "music": "query",
+                "position": "seconds",
                 "movie": "dim",
                 "volume": "value",
             }[family]
@@ -211,6 +214,10 @@ def supported(tools, calls, words):
             continue
         if name not in schemas or not home_tools.validate(schemas[name], args):
             return "schema"
+        if name == "tv_position" and (
+            len(calls) != 1 or home_tools.position_request(words, tools.area) != args
+        ):
+            return "speech"
         if name == "movie_night" and args["action"] != "status":
             if len(calls) != 1 or not home_tools.bind_movie(words, tools.area, args):
                 return "speech"
@@ -240,6 +247,8 @@ def supported(tools, calls, words):
     ):
         return "speech"
     changes = room_program.proposals_to_check(calls)
+    if tools.position and changes and home_tools.position_request(words, tools.area):
+        return "speech"
     if room_program.conflicts(words, changes):
         return "speech"
     trace = SimpleNamespace(

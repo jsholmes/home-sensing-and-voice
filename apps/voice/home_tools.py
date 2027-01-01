@@ -385,6 +385,115 @@ START_VIEWING = tool(
         "action",
     ),
 )
+TV_POSITION = tool(
+    "tv_position",
+    "Precise local TV player only. back or forward by seconds, jump to an elapsed timestamp, restart the current program, or next_episode. Never guess credits, chapters or profiles.",
+    obj(
+        {
+            "action": choices("back", "forward", "jump", "restart", "next_episode"),
+            "seconds": {
+                "type": "integer",
+                "description": "Positive total seconds for back, forward or jump. Omit for restart or next_episode.",
+            },
+        },
+        "action",
+    ),
+)
+POSITION_RULES = """
+Use tv_position for a local TV timeline request. Convert durations to seconds. 'Go back 45 seconds' is back 45.
+Use jump for named units or HH:MM:SS only. Never interpret two fields like 1:12. 'Play this movie from the beginning' is restart. 'Play the next episode' is next_episode.
+One instruction alone. Never estimate a chapter, intro, credits, ad or recap. Ask about an ambiguous timestamp.
+A fixed television skip is only for an unnumbered step. Unconfirmed means the player did not prove the change. Never retry.
+"""
+
+
+def duration_seconds(text):
+    """Parse an unambiguous time amount independently of model-selected numbers."""
+    clock = re.fullmatch(r"(\d{1,2}):([0-5]\d):([0-5]\d)", text)
+    if clock:
+        h, m, s = map(int, clock.groups())
+        return 3600 * h + m * 60 + s
+    small = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+    tens = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+    words = {w: i for i, w in enumerate(small)}
+    words.update({"a": 1, "an": 1})
+    for i, name in enumerate(tens, 2):
+        words[name] = i * 10
+        for j, u in enumerate(small[1:10], 1):
+            words[f"{name} {u}"] = i * 10 + j
+    total = 0
+    last = 86400
+    while text:
+        match = re.match(
+            r"^(\d{1,5} ?|[a-z]+(?: [a-z]+)?? )(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?:$| (?:and )?(?=\w))",
+            text,
+        )
+        if not match:
+            return
+        n = match[1].strip()
+        val = int(n) if n.isdigit() else words.get(n)
+        unit = {"h": 3600, "m": 60, "s": 1}[match[2][0]]
+        if val is None or last <= unit or (last != 86400 and val >= 60):
+            return
+        total += unit * val
+        last = unit
+        text = text[match.end() :]
+    return total
+
+
+def position_request(text, area):
+    if (
+        not area
+        or not isinstance(text, str)
+        or len(text) > 180
+        or re.search(r"[^\w\s,!.?:’'-]|(?<!\w)-\s*\d|\d[.,]\d", text)
+    ):
+        return
+    t = text.casefold().replace("’", "'")
+    t = re.sub(r"(?<=[a-z])-(?=[a-z])", " ", t)
+    t = " ".join(re.sub(r"[,!.?]", " ", t).split())
+    t = re.sub(
+        r"^(?:(?:i missed that|i missed it|i didn't catch that|just|okay|ok|hey jarvis|jarvis|please|can you|could you|would you|will you|let's|go ahead and) )+",
+        "",
+        t,
+    )
+    t = re.sub(r"(?: (?:please|now|for me|thanks|thank you))+$", "", t)
+    end = rf"(?: (?:on|in) (?:the )?(?:(?:{re.escape(area.casefold())} )?(?:apple ?tv|tv|television)|{re.escape(area.casefold())}|here))$"
+    t = re.sub(end, "", t)
+    if re.fullmatch(
+        r"(?:play |go to |put on |skip to |start |switch to )?(?:the )?next episode", t
+    ):
+        return {"action": "next_episode"}
+    program = (
+        r"(?:(?:this|the|my) )?(?:movie|film|show|episode|video|program|programme)"
+    )
+    if re.fullmatch(
+        rf"(?:(?:restart|play|start|rewind) {program} (?:from the (?:beginning|start)|from scratch|over)|restart {program}|(?:go back|jump|skip|rewind) to the beginning(?: of {program})?)",
+        t,
+    ):
+        return {"action": "restart"}
+    media = rf"(?:{program}|(?:the )?(?:apple ?tv|tv))"
+    for action, verb in (
+        ("jump", r"(?:jump|skip|go|seek|fast forward|rewind|move|take me|go back)"),
+        (
+            "back",
+            r"(?:go back|skip back(?:wards?)?|rewind|jump back|back up|take (?:me|it) back|move back(?:wards?)?)",
+        ),
+        (
+            "forward",
+            r"(?:go (?:ahead|forward)|fast forward|skip (?:ahead|forward)|jump (?:ahead|forward)|move forward|advance)",
+        ),
+    ):
+        movement = "to " if action == "jump" else r"(?:by )?"
+        part = re.fullmatch(
+            rf"{verb}(?: {media}| it| that)? {movement}(?:exactly )?(.+)", t
+        )
+        if part:
+            n = duration_seconds(part[1])
+            if n is not None and 0 < n < 86400:
+                return {"action": action, "seconds": n}
+
+
 MOVIE_NIGHT = tool(
     "movie_night",
     "One local movie session. Use start for movie night or full Apple TV + app + dim + movie volume. "
@@ -851,7 +960,7 @@ def writes(name, args):
     if not isinstance(args, dict):
         return False
     return (
-        name in ("room_program", "stopwatch")
+        name in ("room_program", "stopwatch", "tv_position")
         or (
             name in ("viewing_session", "movie_night")
             and args.get("action") != "status"
