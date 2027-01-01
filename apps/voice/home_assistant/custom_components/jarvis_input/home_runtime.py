@@ -149,6 +149,7 @@ class House:
         self.paths = None
         self.movie_levels = None
         self.lighting = light_memory.Book()
+        self.movie_links = {}
         self.movies = {}
         self.busy = set()
         self.active = True
@@ -522,6 +523,10 @@ class HouseholdTurn:
             if name == "room_lighting":
                 return await light_memory.handle(self, args)
             if name == "tv_position":
+                if args.get("action") == "move_movie":
+                    from . import movie_handoff
+
+                    return await movie_handoff.execute(self, args)
                 result = await seek_position(self, args)
                 if result.get("advanced") is True:
                     self.video_started = True

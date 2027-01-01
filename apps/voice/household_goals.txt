@@ -27,7 +27,12 @@ G|-|Switch the audio to French.|Needs available audio tracks, selection and veri
 C|position.next_episode|Play the next episode.|Require numbered series metadata and the next-track capability. Verify the next number and same series in the same season.
 C|position.restart|Restart this movie from the beginning.|Seek to zero in the same program. Preserve the paused or playing state.
 C|tv.status|How much time is left in this episode?|Use fresh playback timing from the paired app when present. Say when it is unavailable.
-G|-|Move this movie to the other TV and keep my place.|Needs portable content and playback position plus a two-room handoff.
+C|position.move_movie|Move this movie to the other TV and keep my place.|Both displays must already be routed. Require a verified matching film and fresh seek evidence. Confirm playback on the second player before pausing the first.
+C|position.move_movie@Den|Move this film to the Den TV and keep my place.|The spoken destination must resolve to the other commissioned player. Leave the original going if anything is uncertain.
+C|position.move_movie|Pick up my movie on the other TV.|Check the current timeline and do not wake or power any device.
+C|position.move_movie|Continue this film on the other Apple TV where I left off.|Only the single other paired screen. A time alone does not identify a film.
+S|-|If I move to another room, keep my place in this movie.|A conditional plan never requests a handoff.
+S|-|Move this film to both TVs and turn off the projector.|Never infer a target or shut down the source.
 S|-|Stop.|Ask which playback or device should stop. Never assume room shutdown.
 S|-|Would turning off the TV raise the screen?|Explain the sequence without sending a command.
 S|-|Don’t turn off the movie.|A negative statement cannot authorize motion.

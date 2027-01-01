@@ -195,7 +195,11 @@ class Channel:
                         return
                     try:
                         async with asyncio.timeout(
-                            9
+                            12.5
+                            if obj["name"] == "tv_position"
+                            and isinstance(obj.get("args"), dict)
+                            and obj["args"].get("action") == "move_movie"
+                            else 9
                             if obj["name"] in ("room_run", "movie_night", "exit_path")
                             or (
                                 obj["name"] == "television"

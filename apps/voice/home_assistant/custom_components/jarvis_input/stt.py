@@ -201,6 +201,10 @@ class PairedInput(stt.SpeechToTextEntity):
                     if getattr(self.policy.get("tv_audio"), "room", None) == room:
                         ctx["tv_volume_version"] = 1
                     if version := viewing.version(self.policy, origin):
+                        from . import movie_handoff
+
+                        if movie_handoff.enabled(self.policy, origin):
+                            ctx["movie_move_version"] = 1
                         ctx["tv_position_version"] = 1
                         ctx["viewing_version"] = version
                         if version == 3 and ctx.get("tv_volume_version") == 1:

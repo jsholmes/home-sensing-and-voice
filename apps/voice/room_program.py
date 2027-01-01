@@ -784,6 +784,8 @@ async def compatible(tools, proposals):
         words, tools.area
     ):
         return False
+    if getattr(tools, "position", False) is True and ht.transfer_intent(words):
+        return False
     if getattr(tools, "position", False) is True and ht.position_request(
         words, tools.area
     ):

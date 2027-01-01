@@ -682,6 +682,11 @@ class LiveBridge(Bridge):
                         and ctx["tv_position_version"] == 1
                     ):
                         turn.tools.enable_position()
+                        if (
+                            type(ctx.get("movie_move_version")) is int
+                            and ctx["movie_move_version"] == 1
+                        ):
+                            turn.tools.enable_handoff()
                 if (
                     native
                     and origin

@@ -308,6 +308,7 @@ class Tools:
         self.startup = False
         self.lighting = False
         self.receiver = False
+        self.handoff = False
         self.position = False
         self.exit_enabled = False
         self.movie_levels = False
@@ -492,6 +493,23 @@ class Tools:
             self.position = True
             self.specs.append(home_tools.TV_POSITION)
 
+    def enable_handoff(self):
+        if self.handoff or not self.position or not self.video:
+            return
+        self.handoff = True
+        spec = copy.deepcopy(home_tools.TV_POSITION)
+        spec["parameters"]["properties"]["room"] = {
+            "type": "string",
+            "description": "Only for move_movie to a named TV. Omit for the other TV.",
+        }
+        spec["parameters"]["properties"]["action"]["enum"].append("move_movie")
+        spec["description"] += (
+            " For moving the current film to the one other active television and preserving position use move_movie. No seconds."
+        )
+        self.specs = [
+            spec if item["name"] == "tv_position" else item for item in self.specs
+        ]
+
     async def seek(self, args):
         if (
             not self.position
@@ -506,12 +524,17 @@ class Tools:
             return {"status": "blocked", "dispatched": False}
         self.used = True
         words = await room_program.speech(self)
+        canonical = dict(args)
+        if args.get("action") == "move_movie" and "room" in args:
+            canonical["room"] = args["room"].casefold().title()
         if (
             not self.turn.paired.is_set()
             or self.turn.finished.is_set()
-            or home_tools.position_request(words, self.area) != args
+            or home_tools.position_request(words, self.area) != canonical
         ):
             return {"status": "need_explicit_request", "dispatched": False}
+        if args.get("action") == "move_movie" and not self.handoff:
+            return {"status": "not_configured", "dispatched": False}
         return await self._exchange("tv_position", args, "position")
 
     def enable_movie(self):
@@ -916,6 +939,14 @@ class Tools:
             and room_program.local_zone_question(await room_program.speech(self))
         ):
             args["room"] = "here"
+        if (
+            self.position
+            and name in ("video", "viewing_session", "movie_night")
+            and home_tools.writes(name, args)
+            and home_tools.transfer_intent(await room_program.speech(self))
+        ):
+            self.used = True
+            return {"status": "need_explicit_request", "dispatched": False}
         if self.movie and name == "video" and home_tools.writes(name, args):
             words = await room_program.speech(self)
             if not words:
@@ -1214,7 +1245,9 @@ class Tools:
                 service = trace.begin(name, args, "adapter")
         try:
             timeout = (
-                9.5
+                13
+                if name == "tv_position" and args.get("action") == "move_movie"
+                else 9.5
                 if name in ("room_run", "movie_night", "exit_path")
                 or (name == "television" and args.get("action") == "launch_title")
                 or (name == "music" and room_program.MUSIC_OPTIONS.keys() & args.keys())

@@ -915,6 +915,23 @@ A fixed television skip is only for an unnumbered step. Unconfirmed means the pl
 """
 
 
+HANDOFF_RULES = """
+For an explicit request to move the current movie to the other TV and keep the same place, use tv_position move_movie once. No seconds. Omit room for the other TV. Use room only if a specific destination television is named. Only two commissioned displays already on Apple TV qualify. Never send separate power, launch, seek or pause calls for this. A move is confirmed only with confirmed, destination_verified and source_paused all true. If the other room is off, say to put that TV on Apple TV first. If the other player needs a matching item, ask the viewer to cue the identical film there and leave it paused. Report an available place_seconds as minutes and seconds on failure. If dispatched but uncertain, check the other screen and do not retry or say the original stopped.
+"""
+
+
+def transfer_intent(text):
+    """Block partial effects even if a compound move is not eligible."""
+    if not isinstance(text, str):
+        return False
+    s = " ".join(text.casefold().split())
+    return bool(
+        re.search(r"\b(?:move|transfer|send|continue|pick up|switch)\b", s)
+        and re.search(r"\b(?:movie|film|what i'm watching|my place)\b", s)
+        and re.search(r"\b(?:other|another|to|in|on)\b", s)
+    )
+
+
 def duration_seconds(text):
     """Parse an unambiguous time amount independently of model-selected numbers."""
     clock = re.fullmatch(r"(\d{1,2}):([0-5]\d):([0-5]\d)", text)
@@ -966,6 +983,20 @@ def position_request(text, area):
         t,
     )
     t = re.sub(r"(?: (?:please|now|for me|thanks|thank you))+$", "", t)
+    move = re.fullmatch(
+        r"(?:(?:move|send|transfer) (?:this|the|my) (?:movie|film) (?:over )?to|(?:continue|pick up) (?:this|the|my) (?:movie|film) on) (?:the )?([a-z0-9]+(?: [a-z0-9]+){0,4}?) (?:apple ?tv|tv|television|screen)(?:(?: and)? (?:keep|save|remember) my (?:place|spot)| (?:right )?(?:where (?:i|we) left off|from here|without losing my place))?",
+        t,
+    )
+    if move:
+        dest = move[1]
+        if dest == "other":
+            return {"action": "move_movie"}
+        if dest == area.casefold() or re.search(
+            r"\b(?:another|both|any|other|all|every|here|or|except|this|and|not|if|before|after|then|my|their|the|also|next)\b",
+            dest,
+        ):
+            return
+        return {"action": "move_movie", "room": dest.title()}
     end = rf"(?: (?:on|in) (?:the )?(?:(?:{re.escape(area.casefold())} )?(?:apple ?tv|tv|television)|{re.escape(area.casefold())}|here))$"
     t = re.sub(end, "", t)
     if re.fullmatch(
