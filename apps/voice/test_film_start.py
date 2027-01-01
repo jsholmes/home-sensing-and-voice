@@ -159,6 +159,37 @@ class NamedMovie(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.events, ["view-start apple_tv off", "play_media"])
         self.assertEqual(self.point_level(), 73)
 
+    async def test_command_words_in_title_belong_to_the_film_only(self):
+        for name in (
+            "Before Sunrise",
+            "After Hours",
+            "When Harry Met Sally",
+            "Don't Look Up",
+            "Singin' in the Rain",
+            "The Day After Tomorrow",
+            "Never Say Never Again",
+            "Now You See Me",
+        ):
+            for fmt in (
+                "Set up movie night and play {} on Netflix.",
+                "Play {} on Netflix and get everything ready for a movie.",
+            ):
+                words = fmt.format(name)
+                args = dict(PLAN, title=name)
+                self.assertEqual(
+                    home_tools.bind_movie(words, "Theater", args), args, words
+                )
+                for bad in (
+                    "Don’t " + words,
+                    "After dinner, " + words,
+                    "Only if it is free, " + words,
+                    words + " unless the children are here",
+                    words + " tomorrow",
+                    words + " before dinner",
+                    words + " and purchase it",
+                ):
+                    self.assertIsNone(home_tools.bind_movie(bad, "Theater", args), bad)
+
     async def test_talk_like_a_person(self):
         for words in (
             "Movie night, play The Snow Clock on Netflix.",

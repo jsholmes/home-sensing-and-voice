@@ -1116,11 +1116,8 @@ def titled_setup(words, area, args):
         return " ".join(re.sub("[,.!?]", " ", text).split())
 
     spoken = clean(words)
-    if re.search(
-        r"\b(?:maybe|don't|never|do not|not|unless|only if|if|when|after|before|later|instead|tomorrow|pause|skip|without|except|cancel|rent|purchase|buy|order|pay|subscribe|profile|pin|click|search|find|recommend|first result|turn off)\b|[:;@/\\]|[“”]",
-        spoken,
-    ):
-        return
+    # Only the exact title after a playback verb can contain command-like
+    # words such as "Before" or "Don't". Match the full request first.
     spoken = re.sub(
         r"^(?:(?:hey jarvis|jarvis|please|can you|could you|would you|let's) )+",
         "",
@@ -1188,13 +1185,22 @@ def titled_setup(words, area, args):
         if count != 1:
             return
     if re.search(
-        r"\b(?:using|volume|movie night|that movie|a movie|the movie|something|in here|in the|then|also)\b|\b(?:on|from) (?:"
+        r"^(?:movie night|that movie|a movie|the movie|something|in here)$|\b(?:using|volume|then|also)\b|\b(?:on|from) (?:"
         + "|".join(labels.values())
         + r")$|[ ](?:19|20)\d{2}$",
         rest,
     ):
         return
     if not re.fullmatch(r"[a-z0-9][a-z0-9 &'\-]{0,89}", rest) or rest != clean(title):
+        return
+    # Ignore only this exact span. A conditional prefix or a trailing
+    # restriction cannot disappear just because it repeats a title word.
+    start = found.start(1)
+    surrounding = spoken[:start] + " " + spoken[start + len(rest) :]
+    if re.search(
+        r"\b(?:maybe|don't|never|do not|not|unless|only if|if|when|after|before|later|instead|tomorrow|pause|skip|without|except|cancel|rent|purchase|buy|order|pay|subscribe|profile|pin|click|search|find|recommend|first result|turn off)\b|[:;@/\\]|[“”]",
+        surrounding,
+    ):
         return
     return dict(args)
 
