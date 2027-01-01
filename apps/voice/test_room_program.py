@@ -177,17 +177,30 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
     async def test_movie_search_may_name_a_provider_app(self):
         import room_program
 
-        self.assertFalse(
-            room_program.app_inventory_question(
-                "Search for Blue Planet in the Apple TV app."
-            )
-        )
-        self.assertTrue(
-            room_program.app_inventory_question("Search for the Apple TV app.")
-        )
-        self.assertTrue(
-            room_program.app_inventory_question("Is the Orbit app installed?")
-        )
+        for words in (
+            "Search for Blue Planet in the Apple TV app.",
+            "Search the Netflix app for Blue Planet.",
+            "Find Blue Planet in the Netflix app please.",
+            "Can you search in the Disney+ app for Blue Planet?",
+        ):
+            tools = theater.Session.tools(self, words, enable=False)
+            tools.enable_programs(media=True)
+            for action in ("show_search", "play_title"):
+                self.assertTrue(
+                    await room_program.compatible(
+                        tools, [("video", dict(action=action, query="Blue Planet"))]
+                    ),
+                    words,
+                )
+        for words in (
+            "Search for the Apple TV app.",
+            "Find the Netflix app please.",
+            "Is the Orbit app installed?",
+            "Search for the Netflix app for my TV.",
+            "Search the Netflix app for the Orbit app.",
+            "Find the Orbit app in the Netflix app please.",
+        ):
+            self.assertTrue(room_program.app_inventory_question(words), words)
 
     async def test_app_search_reads_inventory_without_opening_a_source(self):
         self.player.attributes["source_list"] = ["Orbit", "App Store"]

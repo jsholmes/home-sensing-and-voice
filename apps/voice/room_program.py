@@ -551,12 +551,18 @@ def app_inventory_question(words):
     """Installation or availability can be checked without typing into the TV."""
     if not isinstance(words, str):
         return False
-    # A named provider at the end scopes a title search. It is not the
-    # subject of a question about applications installed on the player.
+    # Remove only a recognized provider that scopes a title query. Preserve
+    # every other app and install word, even in a second clause.
     text = " ".join(words.casefold().split())
+    provider = r"(?:the )?(?:netflix|apple tv|disney\+|disney plus|hulu|prime video|hbo max|peacock|paramount\+|paramount plus|youtube) app"
     text = re.sub(
-        r"\b(?:in|on|using|with) (?:the )?(?:netflix|apple tv|disney\+|disney plus|hulu|prime video|hbo max|peacock|paramount\+|youtube) app[?.!]*$",
+        rf"\b(?:in|on|using|with) {provider}(?=(?:,? please)?[?.!]*$)",
         "",
+        text,
+    )
+    text = re.sub(
+        rf"\bsearch (?:in |on )?{provider} for (?=\w)",
+        "search for ",
         text,
     )
     return bool(
