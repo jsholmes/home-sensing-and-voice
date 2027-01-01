@@ -656,7 +656,7 @@ class LiveBridge(Bridge):
                         and ctx["room_media_version"] == 1,
                     )
                     if turn.tools.media_programs:
-                        turn.tools.effect_review = self.effect_review
+                        turn.tools.enable_effect_review(self.effect_review)
                     if (
                         type(ctx.get("movie_night_version")) is int
                         and ctx["movie_night_version"] == 1

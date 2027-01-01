@@ -10,9 +10,10 @@ from pathlib import Path
 from wyoming.event import Event, async_read_event, async_write_event
 
 if __package__:
-    from . import home_tools, room_program
+    from . import effect_review, home_tools, room_program
     from .room_skills import verified_control
 else:
+    import effect_review
     import home_tools
     import room_program
     from room_skills import verified_control
@@ -388,18 +389,58 @@ class Tools:
                 room_program.specification(self.media_programs, self.tv_volume)
             )
 
+    def enable_effect_review(self, check):
+        self.effect_review = check
+        if check is None or not self.startup or not self.media_programs:
+            return
+        # Only a commissioned room has this precondition. It can restrict
+        # an existing command, never add a source or choose another display.
+        self.specs = copy.deepcopy(self.specs)
+        for spec in self.specs:
+            if spec["name"] not in ("room_program", "viewing_session"):
+                continue
+            props = spec["parameters"]["properties"]
+            if spec["name"] == "room_program":
+                props = props["steps"]["items"]["properties"]
+            props["from_source"] = dict(
+                home_tools.choices(*home_tools.START_LABELS),
+                description="Only for a viewing start from a named origin source. HA must prove this source is currently active.",
+            )
+
     def volume_direction(self, action):
         return directed_volume(action, self.turn.trace)
 
-    async def program(self, proposals):
-        if self.movie and not self.used and not self.looked_on_web and not self.broken:
+    def accepts(self, agreement, proposals):
+        """An isolated meaning check can replace a parser, never an HA permission."""
+        if agreement is None:
+            return self.effect_review is None or not effect_review.required(proposals)
+        return (
+            type(agreement) is effect_review.Agreement
+            and self.effect_reviewed
+            and self.effect_review is not None
+            and agreement.matches(self, proposals)
+        )
+
+    async def program(self, proposals, *, agreement=None):
+        if not self.accepts(agreement, proposals):
+            self.used = True
+            return [dict(status="intent_mismatch", dispatched=False) for _ in proposals]
+        if (
+            agreement is None
+            and self.movie
+            and not self.used
+            and not self.looked_on_web
+            and not self.broken
+        ):
             plan = room_program.movie_batch(
                 self, await room_program.speech(self), proposals
             )
             if plan:
                 result = await self.cinema(plan)
                 return [dict(result, session="movie_night") for _ in proposals]
-        return await room_program.execute(self, proposals)
+        return await room_program.execute(
+            self, proposals, reviewed=agreement is not None
+        )
 
     def enable_lookup(self, lookup):
         if lookup is not None and self.lookup is None and self.native and self.area:
@@ -536,7 +577,7 @@ class Tools:
             spec if item["name"] == "tv_position" else item for item in self.specs
         ]
 
-    async def seek(self, args):
+    async def seek(self, args, *, reviewed=False):
         if (
             not self.position
             or self.used
@@ -549,16 +590,20 @@ class Tools:
         ):
             return {"status": "blocked", "dispatched": False}
         self.used = True
-        words = await room_program.speech(self)
-        canonical = dict(args)
-        if args.get("action") == "move_movie" and "room" in args:
-            canonical["room"] = args["room"].casefold().title()
-        if (
-            not self.turn.paired.is_set()
-            or self.turn.finished.is_set()
-            or home_tools.position_request(words, self.area) != canonical
-        ):
-            return {"status": "need_explicit_request", "dispatched": False}
+        if reviewed:
+            if not home_tools.position_shape(args):
+                return {"status": "invalid", "dispatched": False}
+        else:
+            words = await room_program.speech(self)
+            canonical = dict(args)
+            if args.get("action") == "move_movie" and "room" in args:
+                canonical["room"] = args["room"].casefold().title()
+            if (
+                not self.turn.paired.is_set()
+                or self.turn.finished.is_set()
+                or home_tools.position_request(words, self.area) != canonical
+            ):
+                return {"status": "need_explicit_request", "dispatched": False}
         if args.get("action") == "move_movie" and not self.handoff:
             return {"status": "not_configured", "dispatched": False}
         return await self._exchange("tv_position", args, "position")
@@ -695,7 +740,7 @@ class Tools:
             return {"status": "need_explicit_request", "dispatched": False}
         return await self._exchange("movie_volume", bound, "movie_volume")
 
-    async def cinema(self, args):
+    async def cinema(self, args, *, reviewed=False):
         if (
             not self.movie
             or self.used
@@ -711,12 +756,18 @@ class Tools:
         action = args.get("action")
         if action != "status":
             self.used = True
-            spoken = home_tools.bind_movie(
-                await room_program.speech(self), self.area, args
-            )
-            if not spoken:
-                return {"status": "need_explicit_request", "dispatched": False}
-            args = spoken
+            if reviewed:
+                if not home_tools.movie_shape(
+                    args, self.turn.trace.data["user"]["text"]
+                ):
+                    return {"status": "invalid", "dispatched": False}
+            else:
+                spoken = home_tools.bind_movie(
+                    await room_program.speech(self), self.area, args
+                )
+                if not spoken:
+                    return {"status": "need_explicit_request", "dispatched": False}
+                args = spoken
         if "volume" in args and not self.movie_levels:
             return {"status": "not_configured", "dispatched": False}
         if not self.turn.paired.is_set() or self.turn.finished.is_set():
@@ -857,7 +908,7 @@ class Tools:
         self.used = True
         return await self._exchange(name, {**args, "_expect": skill.stamp}, name)
 
-    async def invoke_combined(self, pair, *, expected=None):
+    async def invoke_combined(self, pair, *, expected=None, agreement=None):
         # This envelope is private to the paired link, never a model tool.
         def refused(status):
             return {k: {"status": status} for k in ("home_control", "television")}
@@ -877,6 +928,12 @@ class Tools:
             or self.turn.finished.is_set()
         ):
             return refused("blocked")
+        if expected is None and (
+            not isinstance(pair, dict)
+            or not self.accepts(agreement, list(pair.items()))
+        ):
+            self.used = True
+            return refused("intent_mismatch")
         # A rejected pair cannot turn into a second, narrower write in a later round.
         self.used = True
         if not isinstance(pair, dict) or set(pair) != {"home_control", "television"}:
@@ -905,7 +962,9 @@ class Tools:
             )
         ):
             return refused("one_command_at_a_time")
-        if not await room_program.compatible(self, list(pair.items())):
+        if agreement is None and not await room_program.compatible(
+            self, list(pair.items())
+        ):
             return refused("need_explicit_request")
         args = {"home_control": {"steps": control["steps"]}, "television": tv}
         if expected is not None:
@@ -918,7 +977,11 @@ class Tools:
             return refused("invalid")
         return await self._exchange("combined_control", args, "combined_control")
 
-    async def invoke(self, name, args):
+    async def invoke(self, name, args, *, agreement=None):
+        if not self.accepts(agreement, [(name, args)]):
+            self.used = True
+            return {"status": "intent_mismatch", "dispatched": False}
+        reviewed = agreement is not None
         if self.looked_on_web:
             return {"status": "blocked"}
         if self.broken or self.sequence >= 5 or not isinstance(args, dict):
@@ -966,14 +1029,20 @@ class Tools:
         ):
             args["room"] = "here"
         if (
-            self.position
+            not reviewed
+            and self.position
             and name in ("video", "viewing_session", "movie_night")
             and home_tools.writes(name, args)
             and home_tools.transfer_intent(await room_program.speech(self))
         ):
             self.used = True
             return {"status": "need_explicit_request", "dispatched": False}
-        if self.movie and name == "video" and home_tools.writes(name, args):
+        if (
+            not reviewed
+            and self.movie
+            and name == "video"
+            and home_tools.writes(name, args)
+        ):
             words = await room_program.speech(self)
             if not words:
                 return {"status": "need_explicit_request", "dispatched": False}
@@ -1001,7 +1070,7 @@ class Tools:
             if request or args["action"] in ("mute", "unmute"):
                 return await self.receiver_operation(request, args)
         if name == "tv_position":
-            return await self.seek(args)
+            return await self.seek(args, reviewed=reviewed)
         if name == "timer" and (self.media_programs or "scope" in args):
             if not self.media_programs:
                 return {"status": "blocked", "dispatched": False}
@@ -1010,8 +1079,8 @@ class Tools:
                 self.used = True
                 return {"status": "need_explicit_request", "dispatched": False}
         if name == "movie_night":
-            return await self.cinema(args)
-        if not await room_program.compatible(self, [(name, args)]):
+            return await self.cinema(args, reviewed=reviewed)
+        if not reviewed and not await room_program.compatible(self, [(name, args)]):
             self.used = True
             return {"status": "need_explicit_request", "dispatched": False}
         if (
@@ -1069,7 +1138,7 @@ class Tools:
                 **args,
             )
         if name == "room_program":
-            return (await self.program([(name, args)]))[0]
+            return (await self.program([(name, args)], agreement=agreement))[0]
         if name == "web_lookup":
             if (
                 not self.lookup
@@ -1101,6 +1170,10 @@ class Tools:
             and args.get("room", "here").strip().casefold()
             in ("here", "this room", "current room", self.area.casefold())
         ):
+            if reviewed:
+                # Never upgrade a checked player wake to a room deployment.
+                self.used = True
+                return {"status": "need_explicit_request", "dispatched": False}
             if args.keys() - {"action", "room"}:
                 return {"status": "invalid"}
             name, args = "viewing_session", {"action": "start", "source": "apple_tv"}
@@ -1114,20 +1187,26 @@ class Tools:
                 or self.turn.finished.is_set()
             ):
                 return {"status": "blocked"}
+            if args["action"] == "status" and "from_source" in args:
+                return {"status": "invalid", "dispatched": False}
             if args["action"] in ("start", "end"):
                 start = args["action"] == "start"
                 if self.used:
                     return {"status": "blocked"}
                 # This request can move equipment. Require affirmative, final speech
                 # from this turn as well as a model call. Never use prior context.
-                effect = home_tools.viewing_effect(
-                    await room_program.speech(self),
-                    self.area,
-                    args.get("source", "current"),
-                    panel=self.panel,
-                    start=start,
-                    transitions=self.media_programs,
-                )
+                if reviewed:
+                    effect = room_program.viewing_fields(self, args)
+                    args.pop("from_source", None)
+                else:
+                    effect = home_tools.viewing_effect(
+                        await room_program.speech(self),
+                        self.area,
+                        args.get("source", "current"),
+                        panel=self.panel,
+                        start=start,
+                        transitions=self.media_programs,
+                    )
                 if (
                     not effect
                     or (start and not self.startup)

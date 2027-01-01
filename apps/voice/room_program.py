@@ -809,6 +809,36 @@ def require(value, reason="invalid"):
         raise Invalid(reason)
 
 
+def viewing_fields(tools, request):
+    """Constrain a reviewed local route. HA proves both ends under lock."""
+    action = request["action"]
+    source = request.get("source")
+    allowed = {s["name"]: s["parameters"] for s in tools.specs}.get("viewing_session")
+    fields = {
+        k: v for k, v in request.items() if k in {"source", "action", "from_source"}
+    }
+    if (
+        not tools.viewing
+        or not source
+        or not allowed
+        or not ht.validate(allowed, fields)
+    ):
+        return
+    previous = request.get("from_source")
+    if action == "end" and previous is None:
+        return {"source": source}
+    if (
+        action != "start"
+        or not tools.startup
+        or tools.panel
+        or source not in ht.START_LABELS
+        or previous == source
+        or (previous is not None and previous not in ht.START_LABELS)
+    ):
+        return
+    return {"source": source, **({"_from": previous} if previous else {})}
+
+
 def compile_calls(tools, proposals):
     """Lower typed instructions and ordinary parallel function calls to one IR."""
     schemas = {s["name"]: s["parameters"] for s in tools.specs}
@@ -834,6 +864,7 @@ def compile_calls(tools, proposals):
     audio = 0
     for s in steps:
         kind = s["kind"]
+        require(kind == "viewing" or "from_source" not in s)
         if s["action"] == "adjust":
             require(
                 getattr(tools, "media_programs", False) is True
@@ -907,7 +938,7 @@ def compile_calls(tools, proposals):
                 "wrong_room",
             )
             s.pop("room", None)
-            require(set(s) <= {"kind", "action", "source", "when"})
+            require(set(s) <= {"kind", "action", "source", "when", "from_source"})
             require(
                 all(a.get("when", "always") == "always" for a in steps),
                 "need_explicit_request",
@@ -1207,7 +1238,7 @@ def report(tools, steps, owners, output, chosen):
     ]
 
 
-async def execute(tools, proposals):
+async def execute(tools, proposals, *, reviewed=False):
     """One compile/observe/execute cycle. No replanning after a rejection or lost reply."""
 
     def alive():
@@ -1243,16 +1274,26 @@ async def execute(tools, proposals):
             and alive(),
             "blocked",
         )
-        require(await compatible(tools, proposals), "need_explicit_request")
+        if not reviewed:
+            require(await compatible(tools, proposals), "need_explicit_request")
         steps, owners = compile_calls(tools, proposals)
         for s in steps:
-            if s["kind"] == "tv_volume":
+            if not reviewed and s["kind"] == "tv_volume":
                 narrowed = tools.volume_direction(s["action"])
                 require(narrowed, "direction_conflict")
                 s["action"] = narrowed
         if any(s["kind"] == "viewing" for s in steps):
-            words = await speech(tools)
-            av = local_intent(words, tools, steps)
+            if reviewed:
+                av = steps[-1]
+                require(av["kind"] == "viewing", "need_explicit_request")
+                effect = viewing_fields(tools, av)
+                require(effect, "need_explicit_request")
+                av.pop("from_source", None)
+                av.update(effect)
+            else:
+                require(not any("from_source" in s for s in steps))
+                words = await speech(tools)
+                av = local_intent(words, tools, steps)
             if steps[-1] is not av:
                 require(
                     not re.search(r"\bthen\b", words, re.IGNORECASE),

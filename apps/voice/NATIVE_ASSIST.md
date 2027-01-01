@@ -338,15 +338,28 @@ enabled on the same integration entry and assigned to the named room.
 Ask “Is the Den Apple TV playing?”, “Pause the Den TV”, “Resume the Den TV”,
 “Skip forward on the Den Apple TV” or “Open Stream Plus on the Den Apple TV”.
 Skip moves one step forward or backward. App launch uses one matching installed
-source, ignoring punctuation and treating + as plus. A sent command might still
-be pending. This basic mode excludes title links, power, raw remote keys and purchases.
+source, ignoring punctuation and treating + as plus. A dispatch receipt alone
+can establish only that the command was sent. It gives no evidence of progress,
+completion or what appears on screen. The model gets that evidence limit when
+the result arrives and can phrase its reply naturally in the user's language.
+This basic mode excludes title links, power, raw remote keys and purchases.
 Test with synthetic services via `python -m unittest test_television`.
 
 ### App inventory and title offers
 
 An installation question uses the paired inventory. Never launch a candidate, type into a field or browse a film catalog to check if an app exists. Require an explicit request to open the App Store. Installation and any account interaction stay with the viewer.
 
-The optional bridge setting `"semantic_review_model": "gpt-6.2-sol"` requires a private journal, native paired TLS, area routing and room programs. On an eligible media adapter the voice model proposes a tool call. A separate text-only check compares the entire proposed batch with the final current utterance before an app launch, opening the store, typing a title, starting a title or setting up a movie. It receives only the utterance, originating room label and proposed public arguments. It sees no previous dialogue, credentials, recorder data or tool results, has no tools and requests no provider storage. It can emit only one decision label. Its result is never an authorization credential. Existing device restrictions and confirmation rules remain authoritative.
+The optional bridge setting `"semantic_review_model": "gpt-6.2-sol"` requires a private journal, native paired TLS, area routing and room programs. On an eligible media adapter the voice model proposes a tool call. A separate text-only check compares the entire proposed batch with the final current utterance before a TV change, player position change, title launch, on-screen search, movie session change, a light, shade or fan change, a room program or a supported parallel change. It receives only the utterance, originating room label and proposed public arguments. It sees no previous dialogue, credentials, recorder data or tool results, has no tools and requests no provider storage. It can emit only one decision label. Its result is never an authorization credential. Existing device restrictions and confirmation rules remain authoritative.
+
+Agreement binds the complete ordered proposal, final transcript, originating room and active paired turn. It lasts only for that dispatch. On the configured path, the bridge validates the agreed fields and limits directly. It cannot upgrade a title request into a theater setup, change the order, ignore a condition or infer additional parameters from English wording. Home Assistant resolves the destinations, confirms authority, checks initial facts and verifies results. Direct local viewing changes require an explicit typed source. An explicitly named origin becomes a checked source precondition on the authenticated link. A local player wake cannot be silently upgraded to display deployment. The paired controller retains the existing source, identity, activity, power and movement checks. The legacy parser remains for deployments without the meaning check. Neither a timeout nor disagreement falls back to it.
+
+### Reusing verified requests
+
+The independent check can distinguish a self-contained local instruction from a request that depends on conversation. An exact repeat after another wake can take the short path only when a matching Home Assistant receipt proves the original operation, room, devices and target count. Current capabilities, owner enablement and target binding are checked again. A speculative voice reply may already have started, but it cannot invoke a tool if the local path wins. The bridge plays a confirmation tone only after new evidence confirms the result.
+
+Eligible requests include local lights, shades, fans, supported app launches, player pause and resume, and independent light or shade changes paired with TV transport. Explicitly ordered programs, conditions, viewing power, movie setup, title selection and other effects still go to the agent. This feature adds no broad aliases. Differences in case, whitespace and apostrophe style normalize as in the existing caption path. A change in the other words or punctuation requires a new interpretation.
+
+At most 256 wording fingerprints live in bridge memory. A restart clears them. The private skill book persists typed operations and evidence under the existing retention policy, without saving additional speech in that database. A paused or quarantined skill is ineligible. Conflicting interpretations suppress fast reuse. A missing model, ambiguous outcome, interrupted response, unconfirmed delivery or changed target never grants a shortcut.
 
 A disagreement or missing evidence stops the entire batch. For a question, the voice model can recover once with an app inventory check or a read-only title search. No other action can follow. A timeout, incomplete transcript, changed origin or invalid output cannot cause a retry. The private trace records the decision, model and duration. Status questions and catalog reads have no second model round. This is a distinct model call with its own latency and cost. Run `test_effect_review` offline and compare model accuracy separately with invented requests and disconnected players. The catalog checks below still apply if an operator leaves the semantic check off.
 

@@ -107,6 +107,47 @@ class LightReplyTests(PairedReplies):
         self.assertNotIn("Speak exactly", reply["instructions"])
 
 
+class AppReplyTests(PairedReplies):
+    async def tv_reply(self, action, result):
+        tools = live_tools.Tools(
+            None, None, self.turn, True, None, native=True, area="Fixture A"
+        )
+        tools.enable_programs()
+        args = {"action": action}
+        if action == "open_app":
+            args["app"] = "Orbit"
+        self.handler.return_value = result
+        peer = Provider()
+        peer.done([call("television", args=args)])
+        peer.delta()
+        peer.done()
+        await generate(peer, {}, self.turn.offer, self.turn.mark, tools=tools)
+        self.handler.assert_awaited_once_with("television", dict(args, room="here"))
+        self.handler.reset_mock()
+        reply = peer.sent[-1]["response"]
+        self.assertEqual(reply["tool_choice"], "none")
+        return reply
+
+    async def test_bare_receipts_constrain_evidence_but_leave_voice_to_model(self):
+        for action in ("open_app", "open_store", "skip_forward"):
+            with self.subTest(action=action):
+                reply = await self.tv_reply(action, {"status": "sent"})
+                self.assertIn("cannot confirm the result", reply["instructions"])
+                self.assertNotIn("Speak exactly", reply["instructions"])
+                self.assertEqual(reply["tools"], [])
+
+    async def test_other_receipts_keep_their_own_evidence(self):
+        for result in (
+            {"status": "ok"},
+            {"status": "ok", "already": True},
+            {"status": "not_found"},
+            {"status": "unconfirmed"},
+            {"status": "sent", "dispatched": False},
+        ):
+            reply = await self.tv_reply("open_app", result)
+            self.assertNotIn("cannot confirm the result", reply["instructions"])
+
+
 class PlaybackTests(PairedReplies):
     async def test_group_refusal_reads_same_room_without_touching_speakers(self):
         group = ["media_player.example", "media_player.other"]

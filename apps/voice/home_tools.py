@@ -1328,6 +1328,55 @@ def titled_setup(words, area, args):
     return dict(args)
 
 
+def position_shape(args):
+    """Same structural limits as the paired player. No language parsing."""
+    if args["action"] == "move_movie":
+        return set(args) <= {"action", "room"} and bool(
+            args.get("room", "other").strip()
+        )
+    if args["action"] in ("next_episode", "restart"):
+        return set(args) == {"action"}
+    return (
+        args["action"] in ("back", "forward", "jump")
+        and set(args) == {"action", "seconds"}
+        and type(args["seconds"]) is int
+        and 1 <= args["seconds"] < 86400
+    )
+
+
+def movie_shape(args, words):
+    """Exact slots only. Intent belongs to the agents, limits to both endpoints."""
+    if args["action"] != "start":
+        return set(args) == {"action"}
+    for k, lo, hi in (("volume", 1, 65), ("dim", 1, 100), ("year", 1880, 2100)):
+        if k in args and not (type(args[k]) is int and lo <= args[k] <= hi):
+            return False
+    if "app" in args:
+        app = args["app"]
+        if not (
+            0 < len(app) <= 48
+            and app == app.strip()
+            and all(c.isalnum() or c in " .+'-" for c in app)
+            and "".join(c for c in app.casefold() if c.isalnum())
+            not in ("", "appstore")
+        ):
+            return False
+    if "title" not in args:
+        return "year" not in args
+
+    # Bind the proper name before a public catalog query. No memories or
+    # inferred title can ride along on an otherwise valid setup.
+    def tokens(text):
+        return " " + " ".join(re.findall(r"\w+", text.casefold())) + " "
+
+    title = args["title"]
+    return (
+        0 < len(title) <= 120
+        and bool(tokens(title).strip())
+        and tokens(title) in tokens(words)
+    )
+
+
 def bind_movie(text, area, args):
     """Fill omitted slots only from this turn. A conflicting proposal cannot act."""
     if "title" in args or "year" in args:

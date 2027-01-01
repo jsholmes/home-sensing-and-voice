@@ -12,6 +12,7 @@ import sqlite3
 import stat
 import struct
 import statistics
+import threading
 import time
 from contextlib import closing
 from dataclasses import dataclass, field, replace
@@ -983,8 +984,129 @@ def reply_cost(model, responses):
     return round(total / 1_000_000, 8)
 
 
+def lesson_operation(area, items):
+    """Canonical shape for the small subset independently provable from HA receipts."""
+    if not label(area) or not 1 <= len(items) <= 2:
+        return
+    effects = {}
+
+    def local(step):
+        return step.get("room", "here") in ("here", area)
+
+    for name, args in items:
+        if name in effects or not isinstance(args, dict):
+            return
+        if (
+            name == "television"
+            and local(args)
+            and args.get("action") in ("pause", "resume", "open_app")
+        ):
+            effects[name] = dict(args, room=area)
+        elif (
+            name == "home_control"
+            and args.get("preview") is not True
+            and args.get("steps")
+            and all(
+                isinstance(step, dict)
+                and step.get("kind") in ("light", "shade", "fan")
+                and local(step)
+                for step in args["steps"]
+            )
+        ):
+            effects[name] = {"steps": [dict(step, room=area) for step in args["steps"]]}
+        else:
+            return
+    return json.dumps(effects, sort_keys=True, allow_nan=False)
+
+
+@dataclass(frozen=True)
+class Lesson:
+    """Ephemeral evidence. A transcript or a saved tool log cannot create this."""
+
+    turn: str
+    area: str
+    spoken: str
+    operation: str
+
+    @classmethod
+    def from_check(cls, data, area, items):
+        words = caption(data)
+        turn = data.get("id")
+        if (
+            not words
+            or data.get("followup")
+            or area != data.get("voice_area")
+            or not isinstance(turn, str)
+            or not re.fullmatch(TURN, turn)
+        ):
+            return
+        operation = lesson_operation(area, items)
+        if operation:
+            return cls(turn, area, key([area, words]), operation)
+
+    def proves(self, data, skill):
+        name, args = skill.plan.operation()
+        items = list(args.items()) if name == "combined_control" else [(name, args)]
+        return self == Lesson.from_check(data, skill.plan.origin, items)
+
+
 class Learning(PrivateDatabase):
     filename = "room-skills.sqlite3"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._links = {}
+        self._lock = threading.Lock()
+
+    def _link(self, lesson, skill):
+        # Keep only a fingerprint with the exact independently verified binding.
+        with self._lock:
+            old = self._links.get(lesson.spoken)
+            if lesson.spoken in self._links and old != skill:
+                # Conflicting interpretations cannot compete for fast execution.
+                self._links[lesson.spoken] = None
+                return
+            if len(self._links) >= 256:
+                self._links.pop(next(iter(self._links)))
+            self._links[lesson.spoken] = skill
+
+    def _drop(self, sid):
+        with self._lock:
+            for token, skill in list(self._links.items()):
+                if skill and skill.plan.id == sid:
+                    del self._links[token]
+
+    def resolve(self, area, text, options, *, semantic=False):
+        if not text:
+            return
+        if semantic:
+            with self._lock:
+                token = key([area, text])
+                learned = self._links.get(token)
+                if learned is None and token in self._links:
+                    return None
+            if learned is not None:
+                for candidate in options:
+                    if (candidate.plan, candidate.stamp, candidate.count) == (
+                        learned.plan,
+                        learned.stamp,
+                        learned.count,
+                    ):
+                        return candidate
+                return None
+            # No approximate, generated or regex aliases for the reviewed domains.
+            # The agent gets a new request whenever any word or target changes.
+            options = [
+                s
+                for s in options
+                if not (
+                    s.plan.transport
+                    or s.plan.kind == "tv"
+                    or s.plan.kinds <= {"light", "shade", "fan"}
+                )
+            ]
+        found = [s for s in options if s.plan.matches(text, s.hall)]
+        return found[0] if len(found) == 1 else None
 
     @staticmethod
     def initialize(db):
@@ -1053,11 +1175,10 @@ class Learning(PrivateDatabase):
                     active.append(Skill(p, stamp, count, hall, duration))
             return active
 
-    def match(self, area, text):
-        found = [s for s in self.available(area) if s.plan.matches(text, s.hall)]
-        return found[0] if len(found) == 1 else None
+    def match(self, area, text, *, semantic=False):
+        return self.resolve(area, text, self.available(area), semantic=semantic)
 
-    def observe(self, data, *, commissioned=False):
+    def observe(self, data, *, commissioned=False, lesson=None):
         """Persist one idempotent receipt, or quarantine a failed fast attempt."""
         area, turn = data.get("voice_area"), data.get("id")
         route = data.get("learning", {})
@@ -1110,7 +1231,14 @@ class Learning(PrivateDatabase):
                     return None
             elif resolved(actual) != args:
                 return None
-        if not fast and not commissioned and not previous:
+        proven = (
+            not fast
+            and delivered
+            and skill
+            and type(lesson) is Lesson
+            and lesson.proves(data, skill)
+        )
+        if not fast and not commissioned and not previous and not proven:
             # An instruction inferred from a pronoun or clarification is not a lesson.
             active = self.available(area)
             hall = next((s.hall for s in active if s.hall), None)
@@ -1209,11 +1337,16 @@ class Learning(PrivateDatabase):
                 )
             else:
                 db.execute("UPDATE skills SET issue=? WHERE id=?", (reason, sid))
-            return sid
+        if successful and proven:
+            self._link(lesson, skill)
+        if not successful:
+            self._drop(sid)
+        return sid
 
     def flag(self, sid, reason):
         if reason not in ("correction", "changed", "unconfirmed", "interrupted"):
             raise ValueError("Unknown flag")
+        self._drop(sid)
         with closing(self.connect()) as db, db:
             db.execute("UPDATE skills SET issue=? WHERE id=?", (reason, sid))
 
@@ -1235,6 +1368,8 @@ class Learning(PrivateDatabase):
 
     def change(self, sid, change):
         _preference(sid, change)
+        if change["action"] == "forget":
+            self._drop(sid)
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             act = change["action"]
