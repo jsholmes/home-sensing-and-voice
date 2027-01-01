@@ -1,0 +1,19 @@
+apps/voice/test_paired_tools.py
+  s_5db303535af063::t_f941754f1d37b6 1152-1156,1201-1205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a4b67c1b63b54af3b8020cbc36faf6d01fa5e688",
+  "prompts": {},
+  "sessions": {
+    "s_5db303535af063": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0a617-a235-72e2-85ea-bca7992d0224",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
