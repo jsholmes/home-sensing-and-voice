@@ -1,0 +1,21 @@
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_67a81ca517d378 329-366
+apps/voice/test_zone_adjust.py
+  s_6cf5b9998f878d::t_6c7da5c2a71cee 35-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d5410b61f850353838acc81eefcba1e91c42e9e6",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
