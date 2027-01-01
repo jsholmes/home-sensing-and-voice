@@ -1,0 +1,62 @@
+JARVIS.md
+  s_ddaf79d1202ea7::t_58347f723359ce 42-43
+apps/voice/NATIVE_ASSIST.md
+  s_ddaf79d1202ea7::t_76e1faa731158d 44-66
+apps/voice/check_console.cjs
+  s_ddaf79d1202ea7::t_2967a7a19f85f7 69-82
+apps/voice/console/app.js
+  s_ddaf79d1202ea7::t_624f50916575ae 137-138,319-329,332-346,692
+  s_6cf5b9998f878d::t_34c1f81ebbe703 330-331
+apps/voice/console/desk.css
+  s_ddaf79d1202ea7::t_9a9b7b73942f05 647-660
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_948467e3b821c7 398-432,609
+apps/voice/live.py
+  s_5db303535af063::t_1f4a7a9dbaca56 42,60,209,484-488,601-602
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_435cda70e5929b 482-486,491-495,642-643,747-755
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_e78cf2107f8e46 265-266,339-343,525-526,553-574
+apps/voice/public_lookup.py
+  s_6cf5b9998f878d::t_81279d67fdd967 1-264
+apps/voice/review_turns.py
+  s_5db303535af063::t_c1a4299f8c2c1e 34-35
+apps/voice/test_paired_tools.py
+  s_6cf5b9998f878d::t_7231f7103d7fbb 440-487
+apps/voice/test_public_lookup.py
+  s_6cf5b9998f878d::t_dc9f446dee895c 1-240
+apps/voice/turn_assessment.py
+  s_5db303535af063::t_dd0650de2493cb 40-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2d6f0cc4e6de3ea0e535e29b4ed4eb2c43da91b",
+  "prompts": {},
+  "sessions": {
+    "s_5db303535af063": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0a617-a235-72e2-85ea-bca7992d0224",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_ddaf79d1202ea7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ce1b-591c-7163-bc79-1963ad2153b8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
