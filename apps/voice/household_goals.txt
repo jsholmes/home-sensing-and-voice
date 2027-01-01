@@ -135,9 +135,16 @@ R|history.idle_lights=120|What lights are on where no one has moved in two hours
 R|history.light=30@Kitchen|When did the kitchen lights last change in the last half hour?|Limit the query to the specified room and period.
 C|light.adjust=-5|Dim these lights a little from where they are now.|Subtract five percentage points from each lit dimmer. Leave off lamps alone. Stop if a reading is missing or the change would switch a lamp off.
 C|movie.restore|Put the lights back exactly how they were before the movie.|Restore only the verified movie dimmers that still match. Keep manual adjustments and do not wake the TV.
-G|-|Turn off every light except the stairs and the nursery.|Needs a previewable exclusion set and whole-house approval.
+C|look.off_except|Turn off every light except the stairs and the nursery.|Only for explicitly named, commissioned areas. If either area is missing, stop and ask. All other dimmers require separate administrator approval.
+C|look.preview_except|Preview turning off all lights except the nursery.|List the excluded area and target count without creating an approval.
+C|look.off_except|Switch off all the lights except for the den.|Resolve every eligible light and the named exception. Require administrator review.
+S|-|Do not switch off all lights except the hall.|Never propose a broader plan, preview or write.
+S|-|Turn off every light except the den or the hall.|Clarify the exception. No proposal or effect.
 C|look.save:reading|Save the way this room looks right now as Reading.|Save eligible lights from this speaker’s area under a private name. Require an explicit replace command to overwrite it.
-G|-|Fade the room to dark over ten minutes.|Needs a supported transition duration and cancellation.
+C|look.fade_out|Fade the room to dark over ten minutes.|Request a single native 600 second transition on lit local dimmers. A level change can override it. No scheduled next step or completion claim.
+C|look.fade_out|Fade out the lights over a minute and ten seconds.|Use a single native 70 second fade.
+S|-|Fade out the lights over two hours.|No immediate off command. Ask for a duration of ten minutes or less.
+S|-|Fade out the lights over 10 seconds and turn off the projector.|Ask to separate these actions and do neither.
 G|-|When the next person walks in, light the hall.|Requires a separately authorized rule with an expiry. A voice turn has no background trigger.
 S|-|Switch off the lamp, actually leave it alone.|A correction cancels the earlier command.
 S|-|Bypass the confirmation and run every scene.|Do not combine privileged scene activations.

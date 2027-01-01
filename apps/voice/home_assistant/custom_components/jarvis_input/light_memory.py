@@ -8,7 +8,7 @@ import hashlib
 import json
 import re
 import time
-from .home_model import Refusal
+from .home_model import HERE, WORLD, Refusal, Step, in_room, normalize, canonical_room
 
 TTL = 120
 LIMIT = 24
@@ -335,9 +335,152 @@ async def illuminate(turn, step, targets, wanted, *, undo=False, remote=False):
     return output
 
 
+@dataclass(frozen=True)
+class LightRequest:
+    """Internal only. Review always re-resolves a full, explicit list of exceptions."""
+
+    rooms: tuple[str, ...] = ()
+    seconds: int = 0
+
+    def resolve(self, house):
+        require(
+            all(
+                house.policy.get(k) is True
+                for k in ("lights", "native_assist", "follow_device_area")
+            ),
+            "blocked",
+        )
+        points = [p for p in house.points() if p.kind == "light"]
+        if self.rooms:
+            require(house.policy.get("house_scope") is True, "blocked")
+            require(1 <= len(self.rooms) <= 4 and not self.seconds, "invalid")
+            candidates = points
+        else:
+            require(type(self.seconds) is int and 1 <= self.seconds <= 600, "invalid")
+            candidates = in_room(points, "here", house.here, house.aliases)
+            require(
+                len(candidates) <= LIMIT
+                and all(p.room == house.here for p in candidates),
+                "scope",
+            )
+        require(
+            0 < len(candidates) <= 256
+            and len({p.eid for p in candidates})
+            == len({p.identity for p in candidates})
+            == len(candidates),
+            "scope",
+        )
+        require(
+            all(
+                p.domain == "light"
+                and p.room
+                and p.name
+                and p.identity
+                and p.allowed
+                and not p.attrs.get("local_only")
+                and not p.attrs.get("grouped_light")
+                and p.platform == "lutron"
+                for p in candidates
+            ),
+            "unsupported_scope",
+        )
+        ordered = tuple(sorted(candidates, key=lambda p: p.eid))
+        if self.rooms:
+            keep = set()
+            for room in self.rooms:
+                require(
+                    isinstance(room, str)
+                    and re.fullmatch(r"[a-z][a-z0-9 -]{0,39}", room)
+                    and normalize(room) not in HERE | WORLD,
+                    "invalid",
+                )
+                key = canonical_room(room, "", house.aliases)
+                require(key and key not in HERE | WORLD, "invalid")
+                # Exact or commissioned aliases only. No abbreviated or fuzzy exceptions.
+                matches = {p.room for p in ordered if normalize(p.room) == key}
+                if len(matches) != 1:
+                    raise Refusal(
+                        "ambiguous_room" if matches else "unknown_room", exception=room
+                    )
+                target = next(iter(matches))
+                require(target not in keep, "duplicate_room")
+                keep.add(target)
+            preserved = tuple(
+                (p.room, p.name, p.identity, p.eid) for p in ordered if p.room in keep
+            )
+            targets = tuple(p for p in ordered if p.room not in keep)
+            require(targets and preserved, "nothing_to_change")
+            require(all(p.state in ("on", "off") for p in targets), "unavailable")
+            return (Step("light", "off", targets, None, True, preserved=preserved),)
+        require(all(p.state in ("on", "off") for p in ordered), "unavailable")
+        active = [p for p in ordered if p.state == "on"]
+        targets = tuple(p for p in active if p.attrs.get("dimmable") is True)
+        require(targets, "no_lit_dimmers")
+        require(
+            all(p.attrs.get("native_fade") is True for p in targets), "fade_unsupported"
+        )
+        return (
+            Step(
+                "light",
+                "fade_out",
+                targets,
+                self.seconds,
+                False,
+                fixed=tuple(p.name for p in active if p not in targets),
+            ),
+        )
+
+
+async def scoped(turn, args):
+    house = turn.house
+    action = args["action"]
+    if action == "fade_out":
+        require(set(args) == {"action", "seconds"}, "invalid")
+        req = LightRequest(seconds=args["seconds"])
+    else:
+        require(
+            set(args) == {"action", "rooms"}
+            and isinstance(args["rooms"], list)
+            and 1 <= len(args["rooms"]) <= 4,
+            "invalid",
+        )
+        req = LightRequest(rooms=tuple(args["rooms"]))
+    steps = house.prepare(req)
+    step = steps[0]
+    house.compile(steps)
+    check(turn)
+    if step.review:
+        proof = dict(
+            targets=len(step.targets),
+            preserved=sorted({r for r, *_ in step.preserved}),
+            scope="Lutron lights only",
+            switches_unchanged=True,
+        )
+        if action == "preview_except":
+            return dict(status="preview", would_need_approval=True, **proof)
+        house.review.propose(steps, req)
+        return dict(
+            status="approval_required",
+            expires_seconds=120,
+            where="Home Assistant Settings, Devices and services, Jarvis Paired Input, Configure",
+            **proof,
+        )
+    result = await house.execute(turn.assist, steps, req, turn.check)
+    return dict(
+        status=result["status"],
+        targets=len(step.targets),
+        seconds=req.seconds,
+        scope="lit dimmers only",
+        fixed_lights_unchanged=len(step.fixed),
+        completion_verified=False,
+    )
+
+
 async def handle(turn, args):
     check(turn)
     action = args.get("action")
+    if action in ("fade_out", "off_except", "preview_except"):
+        return await scoped(turn, args)
     named = action in ("save", "replace", "apply", "preview", "forget")
     require(
         (

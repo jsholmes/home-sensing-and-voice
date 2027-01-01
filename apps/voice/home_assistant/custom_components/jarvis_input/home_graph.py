@@ -142,6 +142,18 @@ def as_point(
         attrs["dimmable"] = bool(
             set(a.get("supported_color_modes") or ()) - {"onoff", "unknown"}
         )
+        # The installed Lutron adapter registers only dimmable outputs as lights.
+        # Keypad relays and switched outputs live in a separate domain.
+        if (
+            platform == "lutron"
+            and attrs["dimmable"]
+            and not a.get("entity_id")
+            and isinstance(a.get("supported_features"), int)
+            and a["supported_features"] & 32
+        ):
+            attrs["native_fade"] = True
+        if a.get("entity_id"):
+            attrs["grouped_light"] = True
         if number(a.get("brightness")):
             attrs["level"] = round(a["brightness"] * 100 / 255)
     if kind == "fan":

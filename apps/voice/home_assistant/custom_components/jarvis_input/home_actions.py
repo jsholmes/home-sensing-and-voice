@@ -30,7 +30,9 @@ def compile_step(step: Step):
         targets = tuple(points)
         act = step.action
         v = step.value
-        if domain in {"light", "fan", "switch"} and act in {"on", "off"}:
+        if domain == "light" and act == "fade_out":
+            cmd = Command(targets, "turn_off", {"transition": v})
+        elif domain in {"light", "fan", "switch"} and act in {"on", "off"}:
             cmd = Command(targets, "turn_" + act, {}, "HassTurn" + act.title())
         elif domain == "light" and act == "set":
             cmd = Command(
@@ -149,6 +151,9 @@ def confirmed(step: Step, point: Point | None):
         return False
     a = point.attrs
     act = step.action
+    if act == "fade_out":
+        # A transition is dispatch-only even when a driver echoes its target.
+        return False
     if step.kind == "shade":
         original = next((p for p in step.targets if p.eid == point.eid), None)
         state = observed_shade(original, point) if original else None

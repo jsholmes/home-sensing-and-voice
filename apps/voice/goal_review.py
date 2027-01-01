@@ -179,6 +179,13 @@ def atoms(tools, calls, words):
                 )
                 if route and "_from" in route:
                     params.setdefault("_from", route["_from"])
+            if (
+                kind == "room_lighting"
+                and params.keys() == {"action"}
+                and params["action"] in ht.SCOPED_LIGHT_ACTIONS
+            ):
+                params = ht.lighting_effect(words, tools.area, params)
+                room_program.require(params)
             if kind == "viewing_session" and params.get("action") == "end":
                 params.setdefault("source", "current")
             effect.append((kind, json.dumps(params, sort_keys=True)))
