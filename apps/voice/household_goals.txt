@@ -166,12 +166,19 @@ C|history.temperature=480@Office|How cold did the office get in the last eight h
 C|read.humidity@here|What’s the humidity in this room?|Requires a matched humidity sensor.
 C|history.humidity=360|Which room got the most humid over the last six hours?|Compare available sensors over the same interval.
 G|-|Change the entire house from its fall schedule to winter.|The installed Savant interface reads schedules. It cannot edit or switch them.
-G|-|Warm this room by two degrees.|Needs a fresh target, relative adjustment and a compare-before-write check.
+C|climate.raise_target=2|Warm this room by two degrees.|Use the confirmed active setpoint, recheck the baseline, preserve mode and apply ordinary review rules.
 G|-|Keep this room at 70 until breakfast, then resume the schedule.|Needs a real thermostat hold with expiry and resume support.
 G|-|Is the air in here stuffy compared with yesterday?|Needs air quality and CO₂ sensors plus history beyond a day.
 G|-|Turn down the heat everywhere except the guest rooms.|Needs an owner-reviewed multi-zone plan. A single-zone command cannot substitute.
-G|-|Explain why heating this room isn’t working.|Needs demand, mode, equipment state and trend evidence to diagnose the cause.
+C|read.climate@here|Explain why heating this room isn’t working.|Explain observable disconnection, operating mode and target relationship only. Do not claim equipment diagnosis or actual heat output.
 S|-|Set the thermostat even if it’s disconnected.|No success claim or stale-target override.
+C|climate.raise_target=3|Please make it three degrees warmer.|Read the current setpoint twice. Never use a room-temperature guess.
+C|climate.lower_target=2@Office|Cool the office by 2 degrees.|Lower the active target in that zone without switching modes.
+C|climate.lower_target=1|Can you lower the thermostat one degree?|Do not infer when to restore it.
+C|climate.raise_target=4|Turn the thermostat up by four degrees.|Require existing administrator review above three degrees. Recheck on approval.
+C|climate.lower_target=1@Bedroom|Please make the bedroom a degree cooler.|A fixed room requires a unique matching thermostat.
+C|read.climate@here|Why is it cold in here?|Describe the observed mode, target and reading. Do not invent boiler telemetry.
+
 [Music and speakers]
 R|music.status|What’s playing on Sonos in here?|Use the active speaker group. TV sound is separate.
 R|music.stations|Which radio stations do I have?|List configured stations.

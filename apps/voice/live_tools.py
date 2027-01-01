@@ -828,6 +828,24 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if (
+            name == "home_control"
+            and not self.media_programs
+            and any(
+                s.get("action") in ("raise_target", "lower_target")
+                for s in args.get("steps", [])
+            )
+        ):
+            return {"status": "blocked", "dispatched": False}
+        if (
+            self.media_programs
+            and self.area
+            and name == "home_status"
+            and args.get("topic") == "climate"
+            and "room" not in args
+            and room_program.local_zone_question(await room_program.speech(self))
+        ):
+            args["room"] = "here"
         if name == "exit_path":
             return await self.exit_operation(args)
         if name == "movie_volume":

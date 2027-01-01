@@ -27,7 +27,7 @@ ACTIONS = {
     "switch": {"on", "off"},
     "speaker": {"volume", "mute", "unmute", "join", "separate"},
     "pool": {"on", "off", "heat", "set", "open", "close", "stop"},
-    "climate": {"set", "off", "heat", "cool", "auto"},
+    "climate": {"set", "off", "heat", "cool", "auto", "raise_target", "lower_target"},
 }
 WORLD = {
     "all",
@@ -137,6 +137,8 @@ class Step:
                             "volume",
                             "muted",
                             "target",
+                            "heat",
+                            "cool",
                             "level",
                             "speed_pct",
                             "location",
@@ -216,7 +218,15 @@ def make_step(points, request, here, aliases):
     if action not in ACTIONS.get(k, set()):
         raise Refusal("unsupported")
     value = request.get("value")
-    if action in {"set", "volume"}:
+    delta = k == "climate" and action in ("raise_target", "lower_target")
+    if delta:
+        if (
+            type(value) is not int
+            or not 1 <= value <= 5
+            or set(request) != {"kind", "action", "room", "value"}
+        ):
+            raise Refusal("invalid_value")
+    elif action in {"set", "volume"}:
         if not number(value) or not 0 <= value <= 120:
             raise Refusal("invalid_value")
         if k not in ("climate", "pool") and (type(value) is not int or value > 100):
@@ -248,6 +258,31 @@ def make_step(points, request, here, aliases):
         raise Refusal(
             "unavailable", devices=[p.name for p in targets if p.state in OFFLINE][:8]
         )
+    if delta:
+        # Interpret a relative change under the same state/limits as an absolute
+        # change. A second resolution under reservation must have the exact same
+        # baseline, destination, mode, room and controller identity.
+        p = targets[0]
+        if (
+            whole
+            or p.platform != "paired_savant"
+            or not p.identity
+            or p.attrs.get("unit") != "°F"
+        ):
+            raise Refusal("unsupported")
+        if p.state not in ("heat", "cool") or p.state not in p.attrs.get("modes", ()):
+            raise Refusal("select_mode_first")
+        prior = p.attrs.get("target")
+        if (
+            not number(prior)
+            or not 55 <= prior <= 82
+            or int(prior) != prior
+            or prior != p.attrs.get(p.state)
+            or not number(p.attrs.get("current_temperature"))
+        ):
+            raise Refusal("unavailable")
+        value = int(prior) + (value if action == "raise_target" else -value)
+        action = "set"
     partner = None
     fixed = ()
     review = k in {"scene", "pool", "switch"} or whole or len(targets) > 24
@@ -496,6 +531,20 @@ READ_FIELDS = {
 }
 
 
+def heating_check(point):
+    """Describe observations only. No relay, burner or heat-flow telemetry."""
+    mode = point.state
+    if mode not in ("heat", "cool", "auto", "off"):
+        return "unavailable"
+    if mode != "heat":
+        return {"off": "off", "cool": "cooling_mode", "auto": "auto_mode"}[mode]
+    current = point.attrs.get("current_temperature")
+    target = point.attrs.get("target")
+    if not number(current) or not number(target):
+        return "unavailable"
+    return "below_target" if current < target else "at_or_above_target"
+
+
 def project(p, here=None):
     result = {"name": p.name, "state": p.state}
     if p.room and p.room != here:
@@ -507,6 +556,7 @@ def project(p, here=None):
             **({"keypad": p.attrs["keypad"]} if p.attrs.get("keypad") else {}),
         }
     if p.platform == "paired_savant" and p.kind == "climate":
+        result["heating_check"] = heating_check(p)
         result.update(
             {
                 k: p.attrs[k]
