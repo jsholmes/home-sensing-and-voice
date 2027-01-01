@@ -57,7 +57,7 @@ The only verified outcome is that the request was sent. Say briefly that you sen
 
 
 REPEAT_RULES = """
-One optional stronger form of MATCH is SELF_CONTAINED. Use it only for an otherwise complete direct MATCH whose exact wording makes the same request in isolation, at any time in this speaking room. It must name each device class and action independently. A named application is a target. Omit this distinction if there is any doubt and use the regular decision. No context, pronouns with unstated referents, relative changes, conditions, future, one-time modifiers, prior actions, corrections, room changes, or references to another person. Never upgrade an unclear or partial proposal.
+One optional stronger form of MATCH is SELF_CONTAINED. Use it only for an otherwise complete direct MATCH whose exact wording makes the same request in isolation, at any time in this speaking room. It must name each device class and action independently. A named application is a target. For ordered programs evaluate every step and its position. Any step depending on context disqualifies the entire program for reuse. Omit this distinction if there is any doubt and use the regular decision. No context, pronouns with unstated referents, relative changes, conditions, future, one-time modifiers, prior actions, corrections, room changes, or references to another person. Never upgrade an unclear or partial proposal.
 """
 
 

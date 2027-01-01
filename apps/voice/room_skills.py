@@ -180,7 +180,20 @@ class Part:
     value: int | None = None
 
     def __post_init__(self):
-        if not label(self.room) or (self.name is not None and not label(self.name)):
+        if not label(self.room):
+            raise ValueError("Invalid room")
+        if self.kind == "tv" and self.action == "open_app":
+            if (
+                self.value is not None
+                or not isinstance(self.name, str)
+                or not 1 <= len(self.name) <= 48
+                or self.name != self.name.strip()
+                or not self.name.isprintable()
+                or re.sub("[^a-z0-9]", "", self.name.casefold()) in ("", "appstore")
+            ):
+                raise ValueError("Invalid app")
+            return
+        if self.name is not None and not label(self.name):
             raise ValueError("Invalid target")
         if self.kind == "tv_audio":
             if self.action not in AUDIO_ACTIONS or self.name is not None:
@@ -211,6 +224,17 @@ class Part:
     def step(self):
         return {k: v for k, v in vars(self).items() if v is not None}
 
+    def program_step(self):
+        # No private fields are ever generated from a transcript.
+        fields = dict(self.step(), room="here")
+        if self.kind == "tv":
+            fields["kind"] = "television"
+            if "name" in fields:
+                fields["app"] = fields.pop("name")
+        elif self.kind == "tv_audio":
+            fields["kind"] = "tv_volume"
+        return fields
+
     def noun(self):
         return (
             self.name
@@ -226,6 +250,8 @@ class Part:
         )
 
     def phrase(self):
+        if self.kind == "tv" and self.action == "open_app":
+            return f"Open {self.name} on the {self.room} TV"
         thing = f"the {self.room} {self.noun()}"
         act = self.action
         if self.kind == "tv_audio":
@@ -396,6 +422,32 @@ class Plan:
         )
 
     def __post_init__(self):
+        if self.kind == "ordered":
+            if not (
+                label(self.origin)
+                and self.action == "apply"
+                and self.transport is None
+                and self.rooms == (self.origin,)
+                and isinstance(self.commands, tuple)
+                and 2 <= len(self.commands) <= 6
+                and all(
+                    isinstance(p, Part)
+                    and p.room == self.origin
+                    and (
+                        p.kind in ("light", "shade", "fan", "tv")
+                        or p.kind == "tv_audio"
+                        and p.action in ("set", "lower_to", "raise_to")
+                    )
+                    for p in self.commands
+                )
+                and len(set(self.commands)) == len(self.commands)
+                and all(
+                    sum(p.kind == k for p in self.commands) <= 1
+                    for k in ("tv", "tv_audio")
+                )
+            ):
+                raise ValueError("Invalid ordered program")
+            return
         if self.commands:
             if not (
                 label(self.origin)
@@ -477,7 +529,7 @@ class Plan:
 
     @property
     def id(self):
-        if self.kind != "tv" and len(self.effects) > 1:
+        if self.kind not in ("tv", "ordered") and len(self.effects) > 1:
             # Rewording/reordering must not duplicate, reactivate or bypass a
             # paused lesson. The stored order still matches the adapter digest.
             ordered = sorted(
@@ -503,6 +555,8 @@ class Plan:
         ]
 
     def operation(self):
+        if self.kind == "ordered":
+            return "room_program", {"steps": [p.program_step() for p in self.commands]}
         if self.transport:
             return "combined_control", dict(p.operation() for p in self.parts())
         if "tv_audio" in self.kinds:
@@ -523,7 +577,8 @@ class Plan:
             effects = list(self.commands)
             if self.transport:
                 effects.append(Part("tv", *self.transport))
-            return " and ".join(s.phrase() for s in effects)
+            separator = " then " if self.kind == "ordered" else " and "
+            return separator.join(s.phrase() for s in effects)
         if self.transport:
             device, tv = self.parts()
             second = tv.phrase(inverse)
@@ -546,6 +601,8 @@ class Plan:
 
     def matches(self, text, hall=None):
         """Only explicit, positive imperatives. A pronoun always goes to dialogue."""
+        if self.kind == "ordered":
+            return False  # Only the reviewed, in-memory link can match a program.
         v = command(text)
         if self.transport or self.commands:
             parts = self.effects + (
@@ -677,10 +734,134 @@ def verified_tv(call, area):
     return Skill(Plan(area, "tv", action, (room,)), digest, 1)
 
 
+def ordered_plan(area, args):
+    """Lossless, room-local subset of the agent's typed program. Never parse speech."""
+    if (
+        not isinstance(args, dict)
+        or set(args) != {"steps"}
+        or type(args["steps"]) is not list
+        or not 2 <= len(args["steps"]) <= 6
+    ):
+        return
+    parts = []
+    try:
+        for step in args["steps"]:
+            if (
+                type(step) is not dict
+                or step.get("room", "here") not in ("here", area)
+                or step.get("when", "always") != "always"
+            ):
+                return
+            raw = dict(step, room="here")
+            raw.pop("when", None)
+            kind = raw["kind"]
+            item = Part(
+                {"television": "tv", "tv_volume": "tv_audio"}.get(kind, kind),
+                raw["action"],
+                area,
+                raw.get("app" if kind == "television" else "name"),
+                raw.get("value"),
+            )
+            if raw != item.program_step():
+                return
+            parts.append(item)
+        return Plan(area, "ordered", "apply", (area,), commands=tuple(parts))
+    except (KeyError, ValueError, TypeError):
+        return
+
+
+def verified_program(call, area):
+    """Require one complete prepare/run pair and proof for every ordered effect."""
+    pair = call.get("parts")
+    if (
+        not isinstance(pair, list)
+        or len(pair) != 2
+        or not all(
+            isinstance(c, dict)
+            and c.get("layer") == "adapter"
+            and c.get("state") == "returned"
+            and c.get("name") == expected
+            and type(c.get("arguments")) is dict
+            and type(c.get("result")) is dict
+            for c, expected in zip(pair, ("room_prepare", "room_run"))
+        )
+    ):
+        return
+    prep, run = pair
+    args = prep["arguments"].copy()
+    ready = prep["result"]
+    done = run["result"]
+    stamp = done.get("_binding")
+    if (
+        not isinstance(stamp, str)
+        or not re.fullmatch(STAMP, stamp)
+        or done.get("_area") != area
+        or done.get("status") != "ok"
+        or done.get("dispatched") is False
+        or ready.get("status") != "prepared"
+        or ready.get("facts") != {}
+        or (
+            "_expect" in args
+            and (args.pop("_expect") != stamp or ready.get("bound") is not True)
+        )
+    ):
+        return
+    plan = ordered_plan(area, args)
+    rows = done.get("steps")
+    if not plan or type(rows) is not list or len(rows) != len(plan.commands):
+        return
+    if run["arguments"] != {"indices": list(range(len(rows)))} or not all(
+        type(i) is int for i in run["arguments"]["indices"]
+    ):
+        return
+    count = 0
+    for part, row in zip(plan.commands, rows):
+        if (
+            type(row) is not dict
+            or row.get("status") != "ok"
+            or row.get("kind") != part.program_step()["kind"]
+            or row.get("action") != part.action
+        ):
+            return
+        if part.kind == "tv":
+            if part.action == "open_app":
+                if row.get("verified_app") is not True:
+                    return
+            elif (
+                row.get("verified_playback")
+                != {"pause": "paused", "resume": "playing"}[part.action]
+            ):
+                return
+            count += 1
+        elif part.kind == "tv_audio":
+            if (
+                row.get("confirmed") is not True
+                or row.get("source") != "apple_tv"
+                or type(row.get("level")) is not int
+                or row["level"] != part.value
+            ):
+                return
+            count += 1
+        else:
+            n = row.get("targets")
+            if (
+                type(n) is not int
+                or not 1 <= n <= 24
+                or type(row.get("confirmed")) is not int
+                or row["confirmed"] != n
+            ):
+                return
+            count += n
+    if count <= 24:
+        return Skill(plan, stamp, count)
+
+
 def verified(call, area):
     """Compile parameters from the authenticated adapter receipt, never model text."""
     if not label(area):
         return None
+    if call.get("name") == "room_program":
+        return verified_program(call, area)
     if call.get("name") == "combined_control":
         parts = call.get("parts", {})
         if (
@@ -875,12 +1056,33 @@ def verified_control(args, result, area):
         return None
 
 
+def program_candidate(calls):
+    if len(calls) != 2 or [c.get("name") for c in calls] != [
+        "room_prepare",
+        "room_run",
+    ]:
+        return []
+    return [
+        dict(
+            name="room_program",
+            layer="adapter",
+            parts=calls,
+            arguments=calls[0].get("arguments"),
+            result=calls[1].get("result"),
+            start_ms=calls[0].get("start_ms"),
+            end_ms=calls[1].get("end_ms"),
+        )
+    ]
+
+
 def candidates(data):
+    adapter = [c for c in data.get("calls", []) if c.get("layer") == "adapter"]
+    if any(c.get("name") in ("room_prepare", "room_run") for c in adapter):
+        return program_candidate(adapter)
     calls = [
         c
-        for c in data.get("calls", [])
-        if c.get("layer") == "adapter"
-        and isinstance(c.get("arguments"), dict)
+        for c in adapter
+        if isinstance(c.get("arguments"), dict)
         and (
             (
                 c.get("name") == "home_control"
@@ -987,6 +1189,11 @@ def reply_cost(model, responses):
 def lesson_operation(area, items):
     """Canonical shape for the small subset independently provable from HA receipts."""
     if not label(area) or not 1 <= len(items) <= 2:
+        return
+    if len(items) == 1 and items[0][0] == "room_program":
+        plan = ordered_plan(area, items[0][1])
+        if plan:
+            return json.dumps(dict([plan.operation()]), sort_keys=True, allow_nan=False)
         return
     effects = {}
 
@@ -1115,6 +1322,11 @@ class Learning(PrivateDatabase):
           id TEXT PRIMARY KEY, area TEXT NOT NULL, body TEXT NOT NULL, stamp TEXT NOT NULL,
           targets INTEGER NOT NULL, validated INTEGER NOT NULL,
           issue TEXT NOT NULL DEFAULT '', paused INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS program_skills(
+          id TEXT PRIMARY KEY, area TEXT NOT NULL, body TEXT NOT NULL, stamp TEXT NOT NULL,
+          targets INTEGER NOT NULL, validated INTEGER NOT NULL,
+          issue TEXT NOT NULL DEFAULT '', paused INTEGER NOT NULL DEFAULT 0);
+        CREATE VIEW IF NOT EXISTS all_skills AS SELECT * FROM skills UNION ALL SELECT * FROM program_skills;
         CREATE TABLE IF NOT EXISTS attempts(
           turn TEXT PRIMARY KEY, skill TEXT NOT NULL, ts INTEGER NOT NULL,
           path TEXT NOT NULL, ok INTEGER NOT NULL, action_ms INTEGER, verify_ms INTEGER,
@@ -1151,7 +1363,7 @@ class Learning(PrivateDatabase):
             rows = db.execute(
                 """SELECT s.id,s.body,s.stamp,s.targets,r.hall,
                 (SELECT speech_ms FROM attempts a WHERE a.skill=s.id AND a.ok=1 AND a.ts>=?
-                 ORDER BY a.ts DESC, a.rowid DESC LIMIT 1) FROM skills s
+                 ORDER BY a.ts DESC, a.rowid DESC LIMIT 1) FROM all_skills s
                 LEFT JOIN relations r ON s.area=r.origin AND r.paused=0
                 WHERE s.area=? AND s.issue='' AND s.paused=0 AND s.validated BETWEEN ? AND ?
                 ORDER BY s.validated DESC LIMIT 100""",
@@ -1290,7 +1502,7 @@ class Learning(PrivateDatabase):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
-                "SELECT area,stamp,validated FROM skills WHERE id=?", (sid,)
+                "SELECT area,stamp,validated FROM all_skills WHERE id=?", (sid,)
             ).fetchone()
             if (fast or previous) and (not row or row[0] != area):
                 return None
@@ -1322,8 +1534,10 @@ class Learning(PrivateDatabase):
             if not added.rowcount:
                 return None
             if successful:
+                # A rollback must still be able to decode every row in the old table.
+                table = "program_skills" if skill.plan.kind == "ordered" else "skills"
                 db.execute(
-                    """INSERT INTO skills(id,area,body,stamp,targets,validated)
+                    f"""INSERT INTO {table}(id,area,body,stamp,targets,validated)
                             VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                             body=excluded.body, stamp=excluded.stamp, targets=excluded.targets, validated=excluded.validated, issue=''""",
                     (
@@ -1336,23 +1550,28 @@ class Learning(PrivateDatabase):
                     ),
                 )
             else:
-                db.execute("UPDATE skills SET issue=? WHERE id=?", (reason, sid))
+                self._issue(db, sid, reason)
         if successful and proven:
             self._link(lesson, skill)
         if not successful:
             self._drop(sid)
         return sid
 
+    @staticmethod
+    def _issue(db, sid, reason):
+        db.execute("UPDATE skills SET issue=? WHERE id=?", (reason, sid))
+        db.execute("UPDATE program_skills SET issue=? WHERE id=?", (reason, sid))
+
     def flag(self, sid, reason):
         if reason not in ("correction", "changed", "unconfirmed", "interrupted"):
             raise ValueError("Unknown flag")
         self._drop(sid)
         with closing(self.connect()) as db, db:
-            db.execute("UPDATE skills SET issue=? WHERE id=?", (reason, sid))
+            self._issue(db, sid, reason)
 
             if reason == "correction":
                 row = db.execute(
-                    "SELECT body FROM skills WHERE id=?", (sid,)
+                    "SELECT body FROM all_skills WHERE id=?", (sid,)
                 ).fetchone()
                 if row:
                     lesson = Plan.decode(row[0])
@@ -1390,9 +1609,10 @@ class Learning(PrivateDatabase):
                         (act == "pause", rel),
                     )
                 return
-            if not db.execute("SELECT 1 FROM skills WHERE id=?", (sid,)).fetchone():
+            if not db.execute("SELECT 1 FROM all_skills WHERE id=?", (sid,)).fetchone():
                 raise LookupError
             if act == "forget":
+                db.execute("DELETE FROM program_skills WHERE id=?", (sid,))
                 db.execute("DELETE FROM skills WHERE id=?", (sid,))
                 db.execute(
                     "DELETE FROM relations WHERE evidence IN (SELECT turn FROM attempts WHERE skill=?)",
@@ -1400,6 +1620,10 @@ class Learning(PrivateDatabase):
                 )
                 db.execute("DELETE FROM attempts WHERE skill=?", (sid,))
             else:
+                db.execute(
+                    "UPDATE program_skills SET paused=? WHERE id=?",
+                    (act == "pause", sid),
+                )
                 db.execute(
                     "UPDATE skills SET paused=? WHERE id=?", (act == "pause", sid)
                 )
@@ -1410,7 +1634,12 @@ class Learning(PrivateDatabase):
         with closing(self.connect()) as db:
             db.row_factory = sqlite3.Row
             db.execute("BEGIN")
-            for row in db.execute("SELECT * FROM skills ORDER BY validated DESC, id"):
+            # The console can start read-only just before the bridge upgrades its DB.
+            current = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='view' AND name='all_skills'"
+            ).fetchone()
+            table = "all_skills" if current else "skills"
+            for row in db.execute(f"SELECT * FROM {table} ORDER BY validated DESC, id"):
                 p = Plan.decode(row["body"])
                 origin, kind, action, rooms = p.body[:4]
                 runs = list(

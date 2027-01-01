@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
+import json
 import time
 from dataclasses import dataclass, replace
 
 from . import television, tv_audio, viewing
 from .home_actions import confirmed
-from .home_model import Refusal, canonical_room, normalize, string
+from .home_model import Refusal, binding, canonical_room, normalize, string
 
 ACTIONS = {
     "light": ("on", "off", "set"),
@@ -187,7 +189,7 @@ def prepare(turn, steps):
             require(
                 args["action"] in ("movie", "up", "down", "lower_to", "raise_to", "set")
             )
-            # Do not give programs a shortcut stamp, a direct path or a receiver address.
+            # Only the local adapter can resolve the receiver identity and route.
             route, ids = tv_audio.resources(turn, args)
             sound = (route, ids)
             keys.update((*ids, "receiver:" + route.mac))
@@ -277,13 +279,73 @@ def prepare(turn, steps):
     )
 
 
+def replay_binding(plan):
+    """Identity of the complete ordered plan, not authority or a state snapshot."""
+    if plan.display or plan.facts or not 2 <= len(plan.steps) <= 6:
+        return
+    origin = plan.origin
+    here = origin[2]
+    pins = []
+    for i, step in enumerate(plan.steps):
+        if (
+            step.get("room", "here") not in ("here", here)
+            or step.get("when", "always") != "always"
+            or step.get("action") == "adjust"
+        ):
+            return
+        if i in plan.groups:
+            g = plan.groups[i]
+            pin = binding([g], [selection(step)])
+            if not pin or any(p.room != here for p in g.targets):
+                return
+            pins.append(pin)
+        elif step["kind"] == "television":
+            tv = plan.transport
+            if tv is None or tv.room != here:
+                return
+            if isinstance(tv, television.AppLaunch):
+                action, source = "open_app", tv.installed
+            elif isinstance(tv, television.Transport):
+                action, source = tv.action, tv.app
+            else:
+                return
+            pins.append(
+                television.tv_binding(
+                    here, tv.device, tv.player, tv.remote, action, source
+                )
+            )
+        elif step["kind"] == "tv_volume" and plan.sound:
+            route, keys = plan.sound
+            if route.room != here or step["action"] not in (
+                "set",
+                "lower_to",
+                "raise_to",
+            ):
+                return
+            pins.append(
+                (route.room, route.device, route.mac, route.ceiling, sorted(keys))
+            )
+        else:
+            return
+    requests = [dict(selection(s), room="here") for s in plan.steps]
+    payload = ("ordered_v1", origin, requests, pins)
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
 def observe(turn, args):
-    require(set(args) == {"steps"})
+    require(set(args) in ({"steps"}, {"steps", "_expect"}))
     plan = prepare(turn, args["steps"])
     with turn.house.reserve(plan.keys):
         verify_caller(turn)
+        result = {"status": "prepared", "facts": plan.facts.copy()}
+        if "_expect" in args:
+            pin = replay_binding(plan)
+            require(pin and pin == args["_expect"], "changed")
+            result["bound"] = True
         turn.room_plan = plan
-        return {"status": "prepared", "facts": plan.facts.copy()}
+        return result
 
 
 def receipt(step, result):
@@ -434,7 +496,12 @@ async def run(turn, plan, args):
             status = "ok"
         elif statuses <= {"ok", "sent", "skipped"}:
             status = "sent"
-        return {"status": status, "steps": rows}
+        output = {"status": status, "steps": rows}
+        if statuses == {"ok"}:
+            pin = replay_binding(plan)
+            if pin:
+                output.update(_binding=pin, _area=plan.origin[2])
+        return output
 
 
 async def dispatch(turn, plan, index, av, expected, baseline):
