@@ -37,6 +37,10 @@ locations, credentials or private details. Use brief, abstract language suitable
 Decide independently, even when the speaker never complained and the reply sounded confident.
 Infer a useful specific capability from an actual unmet request. Do not invent wishes.
 
+When web_lookup is offered, a public fact search or a movie identification
+request with plot or cast clues warrants a lookup before asking for more.
+A public performer clue is not biometric identification. A search cannot prove
+private viewing history. A failed lookup is different from refusing to try.
 For viewing_session, distinguish pause, end and start. Start can select a new input.
 A sent start may still be warming up. selected means a verified route, not console
 power or a visible picture. A player wake alone does not prepare a projection room.

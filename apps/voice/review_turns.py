@@ -31,6 +31,8 @@ TOOLS = {
     "tv_volume",
     "viewing_session",
     "video",
+    "web_lookup",
+    "web.sources",
     "video.find",
     "home_status",
     "home_history",

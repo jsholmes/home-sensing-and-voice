@@ -41,6 +41,29 @@ Run `test_combined.py` and `test_paired_tools.py` for synthetic bridge and paire
 
 For an assigned suite microphone, a short list of related registry area names accompanies the request. No light or device state is sent in this hint. A shared prefix never makes two rooms interchangeable. For other names the bridge can ask for rooms on demand. A [shortcut](ROOM_SKILLS.md) can reuse a complete verified plan. The normal target, permission, approval and readback checks still run on each request.
 
+### Optional public search
+
+Enable \`public_web\` as a boolean on the bridge only, with the existing
+\`catalog_model\`. Leave it absent to keep the earlier catalog-only behavior.
+Add private names and distinctive local terms to \`web_private_terms\` in the
+protected configuration. Keep those terms out of Git. Only a paired, assigned
+speaker with the native tool set receives the search tool.
+
+Use \`web_lookup\` for public questions and film identification from clues.
+A short keyword query is sent to the Responses web search tool. Local checks
+reject common private patterns and configured terms but cannot identify every
+personal reference. Never attach raw voice, transcripts, account details or
+home data to a search. Verify the completed search and citations. The console
+renders clickable sources while the diagnostic trace is retained. No page is
+opened by the bridge. The voice model receives the short answer and host names.
+
+A web lookup occupies a standalone turn. Mixed calls are refused and the
+provider connection is released from service after the answer. A separate
+request can use the spoken title with the existing catalog controls. A listing
+does not establish playback. Test with \`python -m unittest test_public_lookup
+test_paired_tools\`. Run the local console browser suite before releasing.
+Remove the opt-in and reload the bridge to disable. No HA enrollment changes.
+
 ### Optional TV receiver volume
 
 Commission only after checking the local Apple TV device and the receiver input and calibrating a controller reading. This adapter supports a CINEMA 40 with variable main-zone output and a Blu-ray input renamed Apple TV. Put a private `tv_audio.json` next to the pairing policy, mode 0600, outside source control. An illustrative profile follows.

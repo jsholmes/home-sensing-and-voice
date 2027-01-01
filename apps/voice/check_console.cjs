@@ -66,6 +66,20 @@ async function run() {
         }
         await page.waitForSelector(".out .play");
         await checkSize();
+        const citations = await page.evaluate(() => {
+          const span = document.createElement("div");
+          span.innerHTML = webSources([
+            { name: "web.sources", layer: "catalog", result: {
+              status: "ok", sources: [
+                "https://news.example/report", "javascript:alert(1)", "https://127.0.0.1/private",
+                "https://private.ts.net/hidden"
+              ]
+            } },
+            { name: "web.sources", layer: "model", result: { status: "ok", sources: ["https://fake.example"] } }
+          ]);
+          return Array.from(span.querySelectorAll("a"), (a) => [a.href, a.rel, a.referrerPolicy]);
+        });
+        assert.deepEqual(citations, [["https://news.example/report", "noopener noreferrer", "no-referrer"]]);
         await shot("turn");
         await page.click(".player.in .play");
         await page.waitForSelector('.player.in [aria-label^="Pause"]');
