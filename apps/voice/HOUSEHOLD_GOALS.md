@@ -62,8 +62,8 @@ Only outcome labels reach the generated report. A proposal is never executed. Ch
 
 ## Priorities after this release
 
-* **Cold starts and handoffs.** Acknowledgment of a room start is insufficient for an app launch. A future second phase needs fresh controller, receiver and player readiness, a deadline and cancellation. Console input selection alone cannot establish whether a particular game is running.
-* **Restore only what Jarvis changed.** Keep per-target before and after values and a stable identity. Leave a fixture alone if a person has changed it since. Offer explicit capture and recall before learning a routine.
+* **Movie sessions.** The [commissioned room transaction](NATIVE_ASSIST.md#movie-night) checks readiness, launches an installed app and records changed lamp levels. Exercise both a slow cold start and an already active room. Test manual changes, canceled setup and missing playback identity. Keep title launch, app menus and physical travel confirmation separate.
+* **Lighting memory.** Extend per-fixture restore to explicit named captures and previews, with clear expiry and control over edits.
 * **Media capabilities.** Exact seeking, captions, episode selection, game state, group handoff and dialogue modes each need a supported interface and readback. Never approximate a chapter or episode with a fixed skip.
 * **Group selection and time.** Add previews of named groups, exclusions and totals. Future actions need cancellation, expiry and fresh authorization. Countdown timers alone cannot perform a delayed household action.
 * **Evidence across systems.** Use timestamped history for network, energy, temperature and availability. Distinguish temporal overlap from cause. A camera health sensor gives no evidence about a delivery.

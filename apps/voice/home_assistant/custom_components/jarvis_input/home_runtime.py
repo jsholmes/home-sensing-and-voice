@@ -26,7 +26,7 @@ from .home_model import (
     summarize_history,
 )
 from .television import prepare_transport, resolve as resolve_tv, television, tv_binding
-from . import room_program, savant, tv_audio, viewing
+from . import cinema, room_program, savant, tv_audio, viewing
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY = {
@@ -104,7 +104,7 @@ async def recent(hass, points, args, here, aliases):
 
 
 def is_write(name, args):
-    if name in ("tv_volume", "viewing_session"):
+    if name in ("tv_volume", "viewing_session", "movie_night"):
         return args.get("action") != "status"
     if name == "combined_control":
         return True
@@ -129,6 +129,7 @@ class House:
         self.here = policy["room"]
         self.aliases = policy.get("room_aliases", {})
         self.review = Review()
+        self.movies = {}
         self.busy = set()
         self.active = True
 
@@ -481,6 +482,14 @@ class HouseholdTurn:
 
                     args = {**args, "room": canonical(args["room"], house.aliases)}
                 return await self.legacy.call(name, args)
+            if name == "movie_night":
+                result = await cinema.session(self, args)
+                if (
+                    "resumed" in result.get("confirmed", ())
+                    and args.get("action") == "resume"
+                ):
+                    self.video_started = True
+                return result
             if name == "viewing_session":
                 return await viewing.session(self, args)
             if name == "tv_volume":

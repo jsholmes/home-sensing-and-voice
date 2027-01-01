@@ -306,6 +306,8 @@ class Tools:
         self.tv_volume = False
         self.viewing = False
         self.startup = False
+        self.movie = False
+        self.movie_ack = None
         self.startup_ack = None
         self.panel = False
         self.shutdown_ack = None
@@ -367,6 +369,13 @@ class Tools:
         return directed_volume(action, self.turn.trace)
 
     async def program(self, proposals):
+        if self.movie and not self.used and not self.looked_on_web and not self.broken:
+            plan = room_program.movie_batch(
+                self, await room_program.speech(self), proposals
+            )
+            if plan:
+                result = await self.cinema(plan)
+                return [dict(result, session="movie_night") for _ in proposals]
         return await room_program.execute(self, proposals)
 
     def enable_lookup(self, lookup):
@@ -388,6 +397,67 @@ class Tools:
                         )
             else:
                 self.specs.append(home_tools.PANEL if panel else home_tools.VIEWING)
+
+    def enable_movie(self):
+        if (
+            not self.movie
+            and self.combined
+            and self.media_programs
+            and self.tv_volume
+            and self.viewing
+            and self.startup
+            and self.native
+            and self.area
+            and self.playback
+        ):
+            self.movie = True
+            self.specs.append(home_tools.MOVIE_NIGHT)
+
+    async def cinema(self, args):
+        if (
+            not self.movie
+            or self.used
+            or self.broken
+            or self.looked_on_web
+            or self.searched
+            or self.video_lookups
+            or self.sequence >= 5
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return {"status": "blocked", "dispatched": False}
+        action = args.get("action")
+        if action != "status":
+            self.used = True
+            spoken = home_tools.bind_movie(
+                await room_program.speech(self), self.area, args
+            )
+            if not spoken:
+                return {"status": "need_explicit_request", "dispatched": False}
+            args = spoken
+        if not self.turn.paired.is_set() or self.turn.finished.is_set():
+            return {"status": "blocked", "dispatched": False}
+        result = await self._exchange("movie_night", args, "movie_" + action)
+        if (
+            action == "start"
+            and result.get("phase") == "starting"
+            and result.get("status") == "sent"
+        ):
+            self.movie_ack = "Setting up movie night."
+        elif (
+            result.get("status") == "ok"
+            and not result.get("preserved")
+            and not result.get("manual_changes")
+            and not result.get("adjusted")
+        ):
+            self.movie_ack = {
+                ("start", "ready"): "Movie night is ready.",
+                ("resume", "ready"): "Resuming.",
+                ("break", "break"): "Paused.",
+                ("restore", "restored"): "Lights restored.",
+                ("cancel", "cancelling"): "Stopping setup.",
+            }.get((action, result.get("phase")))
+        return result
 
     def enable_tv_volume(self):
         if not self.tv_volume and self.native and self.area and self.playback:
@@ -590,6 +660,8 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "movie_night":
+            return await self.cinema(args)
         if not await room_program.compatible(self, [(name, args)]):
             self.used = True
             return {"status": "need_explicit_request", "dispatched": False}
@@ -830,7 +902,7 @@ class Tools:
         try:
             timeout = (
                 9.5
-                if name == "room_run"
+                if name in ("room_run", "movie_night")
                 else 6.6
                 if name in ("home_control", "combined_control", "viewing_session")
                 else 4.6

@@ -39,6 +39,8 @@ The paired path checks the originating device and active Assist run before strea
 
 Use the [household field guide](apps/voice/HOUSEHOLD_GOALS.md) to audit a request, inspect the two synthetic capability profiles and simulate program branches without any access to the house. Keep first tool proposals, completed device actions and physical verification separate.
 
+[Movie night](apps/voice/NATIVE_ASSIST.md#movie-night) is one bounded local session. Simulate startup, a delayed verified route, a person touching a dimmer, break and resume with `test_movie_night`. A busy controller may confirm the existing route for later checks but it still blocks motion. Distinguish pending setup, app selection, actual playback and physical observation.
+
 For compound requests, keep a shared verb with every target. Separate volume and device modifiers only when each has its own instruction. For plans ending in a controller sequence, reserve the full viewing window and time for intervening steps before dispatch. An expired preflight must leave all devices untouched. After dispatch, preserve individual receipts and never replay a partial request automatically. Exercise both word orders and a delayed controller in `test_room_program` and `test_tv_audio`.
 
 [Room programs](apps/voice/NATIVE_ASSIST.md#paired-room-programs) let a paired speaker request an ordered sequence or a condition on fresh room state. The [bridge interpreter](apps/voice/room_program.py) selects typed steps and the [Home Assistant adapter](apps/voice/home_assistant/custom_components/jarvis_input/room_program.py) independently verifies them before dispatch. The same opt-in adds elapsed stopwatches and installed-app lookup.

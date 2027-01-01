@@ -49,6 +49,8 @@ def translated(tools, words, calls):
     )
     steps = []
     if len(calls) > 1 or calls[0][0] == "room_program":
+        if plan := room_program.movie_batch(tools, words, calls):
+            return [("movie_night", plan)]
         choices, _ = room_program.compile_calls(tools, calls)
         if any(s["kind"] == "viewing" for s in choices):
             av = room_program.local_intent(words, tools, choices)
@@ -83,6 +85,9 @@ def translated(tools, words, calls):
             )
             room_program.require(effect)
             a.update(effect)
+        if n == "movie_night" and a.get("action") != "status":
+            a = ht.bind_movie(words, tools.area, a)
+            room_program.require(a)
         if n == "tv_volume":
             a["action"] = live_tools.directed_volume(a["action"], trace)
             room_program.require(a["action"])

@@ -177,6 +177,7 @@ class Channel:
                             "home_history",
                             "home_control",
                             "room_prepare",
+                            "movie_night",
                             "room_run",
                             "combined_control",
                             "television",
@@ -191,7 +192,7 @@ class Channel:
                     try:
                         async with asyncio.timeout(
                             9
-                            if obj["name"] == "room_run"
+                            if obj["name"] in ("room_run", "movie_night")
                             else 6
                             if obj["name"] in ("home_control", "viewing_session")
                             else 4

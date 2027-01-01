@@ -708,6 +708,8 @@ async def generate(
                 else:
                     from room_program import MEDIA_RULES
                 request["instructions"] += MEDIA_RULES
+        if getattr(tools, "movie", False) is True:
+            request["instructions"] += home_tools.MOVIE_RULES
         if getattr(tools, "tv_volume", False) is True:
             request["instructions"] += home_tools.TV_VOLUME_RULES
         if native and getattr(tools, "lookup", None) is not None:
@@ -843,6 +845,15 @@ async def generate(
                     and start in home_tools.START_ACKS
                 ):
                     ack = start
+            if getattr(tools, "movie_ack", None) in (
+                "Setting up movie night.",
+                "Movie night is ready.",
+                "Paused.",
+                "Resuming.",
+                "Lights restored.",
+                "Stopping setup.",
+            ):
+                ack = tools.movie_ack
             program_ack = getattr(tools, "program_ack", None)
             if isinstance(program_ack, str) and program_ack in home_tools.START_ACKS | {
                 "Done.",

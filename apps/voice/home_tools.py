@@ -385,6 +385,212 @@ START_VIEWING = tool(
         "action",
     ),
 )
+MOVIE_NIGHT = tool(
+    "movie_night",
+    "One local movie session. Use start for movie night or full Apple TV + app + dim + movie volume. "
+    "Break pauses and restores touched lights. Resume reverses the break. Restore is lighting only. "
+    "Status checks progress. Cancel stops pending setup, never reverses motion.",
+    obj(
+        {
+            "action": choices(
+                "start", "break", "resume", "restore", "status", "cancel"
+            ),
+            "app": {
+                "type": "string",
+                "description": "Only a named streaming app, never a title.",
+            },
+            "dim": {
+                "type": "integer",
+                "description": "Optional explicit dimming ceiling in percent.",
+            },
+        },
+        "action",
+    ),
+)
+MOVIE_RULES = """
+For 'get everything ready for a movie', 'movie night', or a full Apple TV + app + movie volume + lights setup,
+call movie_night start ONCE, never split into other tools. Include the app only when named. This starts the room,
+checks the route, opens that app, sets the commissioned movie volume and dims lit lamps to at most 15% by default.
+It does not play or choose a title. Ordinary app, title and playback requests still use their normal tools.
+For 'take a movie break' or pause and restore the lights, call movie_night break. Resume movie night uses resume.
+For pre-movie lighting alone use restore. Ask status to check readiness. Cancel only stops pending setup.
+Sent means starting. Never promise a picture, mechanical position or a playing title. Preserve manual changes.
+Report only confirmed steps, the specific blocker and how to recover. Never retry, approximate or substitute.
+For restore_first ask to restore the previous movie lights. For need_explicit_request or a suggestion, ask if
+they want the room set up. Never turn a conditional or a hypothetical into a start. For an adjusted session,
+describe the actual readings.
+"""
+
+
+def bind_movie(text, area, args):
+    """Fill omitted slots only from this turn. A conflicting proposal cannot act."""
+    if not validate(MOVIE_NIGHT["parameters"], args):
+        return
+    spoken = movie_request(text, area, args.get("app"))
+    if not spoken or args["action"] != spoken["action"]:
+        return
+
+    def key(value):
+        name = " ".join(value.replace("+", " plus ").casefold().split())
+        return {"max": "hbo max", "amazon prime video": "prime video"}.get(name, name)
+
+    if "app" in args and key(args["app"]) != key(spoken.get("app", "")):
+        return
+    if "dim" in args and (
+        args["action"] != "start" or args["dim"] != spoken.get("dim", 15)
+    ):
+        return
+    return spoken
+
+
+def movie_request(text, area, app_hint=None):
+    """Bind a single proposed transaction to complete positive local speech."""
+    if (
+        not isinstance(text, str)
+        or not area
+        or len(text) > 260
+        or re.search(r'["“”:/\\<>−]|(?<!\w)-\s*\d|\d[.,]\d', text)
+    ):
+        return
+    plain = text.casefold().replace("’", "'").replace("+", " plus ")
+    plain = re.sub(r"(?<=\w)'(?=\w)", "", plain)
+    if "'" in plain:
+        return
+    t = " ".join(re.sub(r"[,.!?;–—-]", " ", plain.replace("%", " percent ")).split())
+    t = re.sub(
+        r"^(?:(?:ok|okay|hey jarvis|jarvis|please|could you|can you|would you|go ahead and|will you) )+",
+        "",
+        t,
+    )
+    t = re.sub(r"(?: (?:for me|now|please|thanks|tonight|thank you))+$", "", t)
+    room = re.escape(area.casefold())
+    t = re.sub(
+        rf"^(?:in (?:the )?{room} )|(?: (?:in (?:the )?{room}|here|in here))$", "", t
+    )
+    t = re.sub(r"\bapple ?t ?v\b", "apple tv", t)
+    t = re.sub(r"\b(?:the|our|my|this) ", "", t)
+    if re.fullmatch(
+        r"(?:(?:is|how is|hows|whats|check|show me|tell me) )?(?:movie night|movie setup|cinema setup)(?: status| ready| going| progress| coming along)|(?:check|whats) status of movie night|is (?:everything|room) ready for (?:a )?movie",
+        t,
+    ):
+        return {"action": "status"}
+    if re.fullmatch(
+        r"(?:cancel|stop|abort) (?:setting up (?:for )?(?:a )?movie|movie night setup|movie setup|movie night preparations)",
+        t,
+    ):
+        return {"action": "cancel"}
+    if re.fullmatch(
+        r"(?:restore (?:pre ?movie (?:lighting|lights)|lights to (?:how|where) they were before (?:movie|film))|(?:put|bring|set) (?:lights|lighting) back(?: exactly)? (?:(?:how|where|as|way) (?:they|it) (?:were|was) )?before (?:movie|film))",
+        t,
+    ):
+        return {"action": "restore"}
+    if re.fullmatch(
+        r"(?:(?:were taking a break|lets take a break|its intermission) )?pause(?: (?:movie|film))? and (?:restore (?:pre ?movie )?(?:lights|lighting)|(?:bring|put) lights back(?: (?:way|how|where) they were)?)|(?:lets )?(?:take a movie break|pause movie night|start (?:movie )?intermission|take an intermission|movie break|intermission)",
+        t,
+    ):
+        return {"action": "break"}
+    if re.fullmatch(
+        r"(?:lets )?(?:resume (?:movie night|movie after (?:break|intermission))|end intermission|go back to movie night|dim lights (?:again )?and resume (?:movie|film))",
+        t,
+    ):
+        return {"action": "resume"}
+    level = None
+    pct = re.search(
+        r"(?:^| )(?:and )?(?:dim|set)(?: (?:lights|lighting|room))? to (\d{1,3}|fifteen|twenty|ten)(?: percent)?(?: and)?(?= |$)",
+        t,
+    )
+    if pct:
+        num = pct[1]
+        level = (
+            int(num) if num.isdigit() else {"fifteen": 15, "twenty": 20, "ten": 10}[num]
+        )
+        if not 1 <= level <= 100:
+            return
+        t = " ".join((t[: pct.start()] + " " + t[pct.end() :]).split())
+    t = re.sub(
+        r"^(?:i want to|we want to|id like to|wed like to|lets) watch (?:a )?(?:movie|film) (?:can you |could you |please )?(?:get (?:everything|room) ready|set (?:everything|room) up|set up (?:everything|room))$",
+        "start movie night",
+        t,
+    )
+    t = re.sub(r" on apple tv$", "", t)
+    patterns = {
+        "Netflix": "netflix",
+        "Hulu": "hulu",
+        "Disney+": "disney plus",
+        "HBO Max": "(?:hbo )?max",
+        "Prime Video": "(?:amazon )?prime video",
+        "Paramount+": "paramount plus",
+        "Peacock": "peacock",
+        "Plex": "plex",
+        "YouTube": "you ?tube",
+        "YouTube TV": "you ?tube tv",
+        "Apple TV": "apple tv",
+        "Criterion Channel": "criterion channel",
+        "Infuse": "infuse",
+        "MUBI": "mubi",
+    }
+    if (
+        app_hint
+        and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9 +]{0,36}", app_hint)
+        and app_hint.casefold() not in ("app store", "appstore")
+        and not re.search(
+            r"\b(?:or|and|then|if|unless|in|instead|not|to|please|stop|turn|open|watch|without)\b",
+            app_hint,
+            re.I,
+        )
+    ):
+        patterns.setdefault(
+            app_hint,
+            re.escape(" ".join(app_hint.casefold().replace("+", " plus ").split())),
+        )
+    app = None
+    for name, alias in patterns.items():
+        pat = rf"(?:lets watch|watch|open|launch|bring up|using|with|on) (?:{alias})"
+        part = re.fullmatch(pat + r"(?: and)? (.+)", t) or re.fullmatch(
+            r"(.+?)(?: and)? " + pat, t
+        )
+        if part:
+            app = name
+            t = part.group(1)
+            break
+        part = re.fullmatch(
+            r"(?:turn on|set up|start|power on) apple tv(?: and)? (?:open|launch|bring up) "
+            + alias
+            + r"(?: and)? (.+)",
+            t,
+        )
+        if part:
+            app = name
+            t = "apple tv " + part.group(1)
+            break
+    t = re.sub(
+        r"^set (everything|room|us|things|projector|apple tv|it all) up for ",
+        r"set up \1 for ",
+        t,
+    )
+    t = re.sub(r"^(?:lets |its time for |time for )", "", t)
+    if not (
+        re.fullmatch(
+            r"(?:start |set up |get ready for |prepare for |turn on |activate |do |begin )?(?:movie|cinema|film) night(?: mode| setup)?|(?:get|make|prepare|set up) (?:everything|room|us|things|projector|apple tv|it all)(?: ready| set up)? for (?:a )?(?:movie|film|movie night|film night)|(?:get ready|set up|prepare) for (?:a )?(?:movie|film)",
+            t,
+        )
+        or (
+            app
+            and level
+            and re.fullmatch(
+                r"apple tv (?:and )?(?:use|set|set volume to) movie volume", t
+            )
+        )
+    ):
+        return
+    result = {"action": "start"}
+    if app:
+        result["app"] = app
+    if level:
+        result["dim"] = level
+    return result
+
+
 PANEL = tool(
     "viewing_session",
     "Check or end local fixed TV viewing via its active service. No remote room, physical motion or player-only sleep.",
@@ -646,7 +852,10 @@ def writes(name, args):
         return False
     return (
         name in ("room_program", "stopwatch")
-        or (name == "viewing_session" and args.get("action") != "status")
+        or (
+            name in ("viewing_session", "movie_night")
+            and args.get("action") != "status"
+        )
         or (name == "video" and args.get("action") != "find")
         or (name == "music" and args.get("action") not in ("stations", "status"))
         or (name == "television" and args.get("action") not in ("status", "find_app"))
