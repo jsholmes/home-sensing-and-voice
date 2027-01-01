@@ -62,7 +62,7 @@ The browser check needs Node 22 or newer and a local Chrome or Chromium, but no 
 ## What this does not show
 
 - Real detection, range, accuracy, point density or still-target behavior.
-- A TI frame decoder, mount transform or radial velocity. The frame format here is private to the explorer and is not a shared contract.
+- Radial velocity. The frame format here is private to the explorer and is not a shared contract. For TI packets and the mount transform, see [Decode one ODS packet format offline](ods-decoder.md).
 - Restart detection on hardware. These frames carry an explicit session name. A real adapter needs its own evidence of a restart.
 - Clock error. Acquisition and arrival share one replay clock in whole milliseconds. The receiver refuses a time that is invalid or runs backwards.
 
@@ -70,4 +70,4 @@ Hardware acceptance stays separate. Follow the [commissioning gates](commissioni
 
 ## Rollback
 
-Remove `apps/sensing/radar`, `apps/sensing/test_radar.py` and this guide. Nothing else imports them. Delete `artifacts/radar-explorer.html` and `artifacts/radar-shots` if you generated them.
+Roll back the [ODS decoder](ods-decoder.md#rollback) first. Then remove `apps/sensing/radar`, `apps/sensing/test_radar.py` and this guide. Nothing else imports them. Delete `artifacts/radar-explorer.html` and `artifacts/radar-shots` if you generated them.
