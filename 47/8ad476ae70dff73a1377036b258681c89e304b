@@ -1,0 +1,41 @@
+JARVIS.md
+  s_6cf5b9998f878d::t_709b5bbd644892 42-43
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_3ed14c5159462d 100-124,168
+apps/voice/home_assistant/custom_components/jarvis_input/home_runtime.py
+  s_6cf5b9998f878d::t_a5e5757f7e952d 28,494-500
+apps/voice/home_assistant/custom_components/jarvis_input/link.py
+  s_6cf5b9998f878d::t_ae30f75c922787 93
+apps/voice/home_assistant/custom_components/jarvis_input/viewing.py
+  s_6cf5b9998f878d::t_e2f20ad043df09 1,22,88,122,137,142,145-148,157-164,240-248,281-283,299-384
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_eae6b220ac1c33 10-15,48,100-155,187-188,221-234,316-326
+apps/voice/live.py
+  s_6cf5b9998f878d::t_e141818f16aa41 588,590-593
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_0d30c11c53e48a 627-630,738-755
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_80609270c90704 299-300,337,341-350,544-555,566-567,583,593,689-690
+apps/voice/test_paired_tools.py
+  s_6cf5b9998f878d::t_9d47489da0c8ac 551-593,617
+apps/voice/test_viewing.py
+  s_6cf5b9998f878d::t_05f08fce62c255 7,183-185,224,237-400
+apps/voice/turn_assessment.py
+  s_6cf5b9998f878d::t_d39f6d762a1c79 40-42,47,174,180-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "478ad476ae70dff73a1377036b258681c89e304b",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
