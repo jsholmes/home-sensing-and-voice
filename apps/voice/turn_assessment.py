@@ -130,8 +130,22 @@ def evidence(d):
                     continue
                 safe = {}
                 for key, choices in {
-                    "kind": ("light", "shade", "fan", "television", "viewing"),
+                    "kind": (
+                        "light",
+                        "shade",
+                        "fan",
+                        "television",
+                        "viewing",
+                        "tv_volume",
+                    ),
                     "action": (
+                        "adjust",
+                        "open_app",
+                        "movie",
+                        "up",
+                        "down",
+                        "lower_to",
+                        "raise_to",
                         "pause",
                         "resume",
                         "start",
@@ -163,6 +177,14 @@ def evidence(d):
                 for k in ("targets", "confirmed"):
                     if type(row.get(k)) is int and 0 <= row[k] <= 24:
                         safe[k] = row[k]
+                if (
+                    safe.get("kind") == "television"
+                    and safe.get("action") == "open_app"
+                    and row.get("verified_app") is True
+                ):
+                    safe["verified_app"] = True
+                if safe.get("kind") == "tv_volume" and row.get("confirmed") is True:
+                    safe["confirmed"] = True
                 item["steps"].append(safe)
         if item["name"] == "television" and isinstance(result, dict):
             args = c.get("arguments")
@@ -488,7 +510,7 @@ class Assessor:
                 options[name]["search"] = "query" in fields
         if getattr(tools, "programs", False) is True and "room_program" in options:
             options["room_program"]["limits"] = (
-                "ordered local steps, guarded playback or a final viewing change, no arbitrary service calls"
+                "ordered permitted steps, verified media or one final viewing change, no arbitrary service calls"
             )
         elif getattr(tools, "combined", False) is True:
             options["combined_control"] = (

@@ -42,7 +42,6 @@ class Speech(unittest.TestCase):
                 "I'm done watching.",
                 "Power off the projector.",
                 "Turn the TV off",
-                "I'm done watching the movie.",
                 "Shut off the TV in the Den.",
                 "Please put the projector away and raise the screen.",
             ],
@@ -50,6 +49,9 @@ class Speech(unittest.TestCase):
                 "Hey Jarvis, turn off the Apple TV!",
                 "Turn the AppleTV off.",
                 "Can you turn off the Den Apple TV please?",
+                "I'm done watching the movie.",
+                "We’re through with the film, can you put the projector away?",
+                "I'm finished with the film.",
                 "I'm done with Apple TV.",
             ],
             "game": [
@@ -75,6 +77,8 @@ class Speech(unittest.TestCase):
             "Is the screen up?",
             "Pause the Apple TV.",
             "I said turn off the Apple TV",
+            "We’re halfway through with the film. Can you put away the popcorn?",
+            "We’re through with the film, can you put the projector away in the other room?",
             "What if I turn off the TV?",
             "I'm not done watching.",
             "Turn off the TV in the kitchen.",
@@ -360,6 +364,58 @@ class Session(unittest.IsolatedAsyncioTestCase):
                 self.outgoing.close()
                 await asyncio.wait_for(server, 1)
         self.hass.services.async_call.assert_not_awaited()
+
+    async def test_named_source_change_requires_matching_live_source(self):
+        self.policy["viewing"] = replace(PROFILE, startup=True)
+        for previous, success in [("off", False), ("ps5", False), ("apple_tv", True)]:
+            with self.subTest(previous=previous):
+                self.status = (
+                    OFF.copy() if previous == "off" else dict(ACTIVE, source=previous)
+                )
+                self.power = "OFF" if previous == "off" else "ON"
+                if previous != "off":
+                    self.source = INPUTS[previous][0]
+                self.result = dict(ACTIVE, source="xbox", status="sent")
+                self.log.clear()
+                t = self.tools("Switch from Apple TV to the Xbox.", False)
+                t.enable_viewing(startup=True)
+                t.enable_programs(media=True)
+                ch = link.Channel()
+                ch.reader, ch.writer = self.outgoing.reader, self.incoming
+                server = asyncio.create_task(ch.serve("synthetic", self.turn().call))
+                try:
+                    row = await t.invoke(
+                        "viewing_session", {"action": "start", "source": "xbox"}
+                    )
+                    self.assertEqual(row["status"], "sent" if success else "changed")
+                    self.assertEqual(
+                        self.log,
+                        ["view-status"]
+                        + (["view-start xbox apple_tv"] if success else []),
+                    )
+                finally:
+                    self.outgoing.close()
+                    await asyncio.wait_for(server, 1)
+        self.hass.services.async_call.assert_not_awaited()
+
+    async def test_transition_cannot_be_injected_or_downgraded(self):
+        for words, enabled, extra in [
+            ("Switch from Apple TV to Xbox", False, {}),
+            ("Switch from the Xbox to Apple TV", True, {}),
+            ("Switch from PS5 to Xbox in another room", True, {}),
+            ("Switch from Xbox to Xbox", True, {}),
+            ("Don't switch from PS5 to Xbox", True, {}),
+            ("Switch to Xbox", True, {"_from": "apple_tv"}),
+        ]:
+            t = self.tools(words, False)
+            t.enable_viewing(startup=True)
+            t.enable_programs(media=enabled)
+            t._exchange = AsyncMock()
+            result = await t.invoke(
+                "viewing_session", {"action": "start", "source": "xbox", **extra}
+            )
+            self.assertIn(result["status"], ("invalid", "need_explicit_request"))
+            t._exchange.assert_not_awaited()
 
     async def test_no_start_from_ambiguous_speech_history_or_wrong_target(self):
         self.use_start()

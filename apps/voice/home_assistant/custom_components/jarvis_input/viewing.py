@@ -257,7 +257,15 @@ async def session(turn, args, *, held=None, probe=False, expected=None):
     sources = PANEL_SOURCES if panel else SOURCES
     action, requested = args.get("action"), args.get("source", "current")
     if (
-        set(args) - {"action", "source"}
+        set(args) - {"action", "source", "_from"}
+        or (
+            "_from" in args
+            and (
+                action != "start"
+                or args["_from"] not in SOURCES
+                or args["_from"] == requested
+            )
+        )
         or action not in ("status", "end", "start")
         or (
             action == "start"
@@ -337,6 +345,8 @@ async def session(turn, args, *, held=None, probe=False, expected=None):
                             else "changed"
                         )
                         return dict(status=reason, dispatched=False, **observed)
+                    if "_from" in args and args["_from"] != previous:
+                        return dict(status="changed", dispatched=False)
                     if expected is not None and expected != previous:
                         raise Refusal("changed")
                     await receiver(previous)

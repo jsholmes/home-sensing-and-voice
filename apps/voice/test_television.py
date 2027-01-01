@@ -207,6 +207,52 @@ class Television(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.ask("pause"))["status"], "unavailable")
         self.assertFalse(self.calls)
 
+    async def test_playback_progress_is_current_numeric_and_private(self):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        self.player.attributes.update(
+            media_position=450,
+            media_duration=1200,
+            media_position_updated_at=now - timedelta(seconds=10),
+        )
+        r = await self.ask("status")
+        self.assertIn(r["remaining_seconds"], (739, 740))
+        self.assertTrue(r["estimated"])
+        self.assertNotIn("Private", json.dumps(r))
+        self.player.state = "paused"
+        r = await self.ask("status")
+        self.assertEqual(r["remaining_seconds"], 750)
+        self.assertFalse(r["estimated"])
+        self.assertFalse(self.calls)
+
+    async def test_timeline_withheld_on_bad_metadata(self):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        for pos, age in [
+            (1, 300),
+            (1, -25),
+            (False, 0),
+            (-1, 0),
+            (1201, 0),
+            (float("nan"), 0),
+            (float("inf"), 0),
+            (1190, 25),
+        ]:
+            self.player.attributes.update(
+                media_position=pos,
+                media_duration=1200,
+                media_position_updated_at=now - timedelta(seconds=age),
+            )
+            r = await self.ask("status")
+            self.assertNotIn("remaining_seconds", r)
+        self.player.state = "idle"
+        self.player.attributes.update(
+            media_position=50, media_duration=1200, media_position_updated_at=now
+        )
+        self.assertNotIn("remaining_seconds", await self.ask("status"))
+
     async def test_status_and_latch(self):
         with patch(
             "tv_fixture.television.entities",

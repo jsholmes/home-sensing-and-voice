@@ -1,0 +1,1407 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Jarvis · Household field guide</title>
+    <style>
+      :root {
+        --ink: #17284b;
+        --muted: #53637d;
+        --accent: #4140bc;
+        --back: #f5f7fc;
+        --line: #dfe4ee;
+        --teal: #007363;
+        --rust: #aa4722;
+        --lav: #efefff;
+        --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+        font:
+          15px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Arial,
+          sans-serif;
+        color: var(--ink);
+        background: var(--back);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      p,
+      h1,
+      h2,
+      h3,
+      ul,
+      ol,
+      figure {
+        margin: 0;
+      }
+      body {
+        min-width: 300px;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        max-width: 100%;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        border: none;
+        background: transparent;
+        text-align: left;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      summary:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #ca6826;
+        outline-offset: 2px;
+      }
+      button:hover {
+        color: var(--accent);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      svg {
+        flex: none;
+        vertical-align: middle;
+      }
+      header {
+        background: #fff;
+        border-bottom: 1px solid var(--line);
+      }
+      .wrap {
+        width: min(1520px, 94%);
+        margin: auto;
+      }
+      .nav,
+      .brand,
+      nav,
+      .mode,
+      .flex,
+      .check,
+      .route,
+      .sections button,
+      .counts,
+      .title,
+      .search,
+      .seq,
+      .compare,
+      .url {
+        display: flex;
+        align-items: center;
+      }
+      .nav {
+        gap: 48px;
+        min-height: 72px;
+      }
+      .brand {
+        gap: 10px;
+        font-weight: 710;
+        font-size: 23px;
+        letter-spacing: -0.9px;
+      }
+      .brand svg {
+        width: 37px;
+      }
+      .brand small {
+        font-size: 13px;
+        font-weight: 550;
+        letter-spacing: 0;
+        margin-left: 4px;
+        padding-left: 13px;
+        border-left: 1px solid var(--line);
+        color: var(--muted);
+      }
+      nav {
+        gap: 25px;
+        align-self: stretch;
+      }
+      nav button {
+        border-bottom: 3px solid transparent;
+        color: var(--muted);
+        font-weight: 590;
+        font-size: 14px;
+        padding: 4px 0 0;
+        white-space: nowrap;
+      }
+      nav button[aria-current] {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      .mode {
+        margin-left: auto;
+        font-size: 12px;
+        font-weight: 550;
+        gap: 7px;
+        color: var(--muted);
+      }
+      .title {
+        justify-content: space-between;
+        gap: 24px;
+        padding: 30px 0 22px;
+      }
+      .title h1 {
+        font-size: clamp(26px, 2.6vw, 39px);
+        letter-spacing: -1.3px;
+        line-height: 1.18;
+        margin-bottom: 8px;
+      }
+      .sub,
+      .intro {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .title .sub {
+        max-width: 700px;
+      }
+      .title .action {
+        flex: none;
+      }
+      .action {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        border-radius: 9px;
+        background: var(--ink);
+        color: white;
+        padding: 12px 17px;
+        font-size: 14px;
+        font-weight: 590;
+      }
+      .action:hover {
+        background: var(--accent);
+        color: white;
+      }
+      .counts {
+        gap: 10px;
+        margin-bottom: 19px;
+        flex-wrap: wrap;
+      }
+      .counts button {
+        flex: 1;
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 18px;
+        background: white;
+        border-radius: 11px;
+        border: 1px solid var(--line);
+        font-size: 14px;
+        font-weight: 580;
+      }
+      .counts button:hover {
+        border-color: #a1abdb;
+      }
+      .counts [aria-pressed="true"] {
+        border-color: var(--accent);
+        box-shadow: inset 0 0 0 1px var(--accent);
+        background: #f2f2ff;
+      }
+      .counts strong {
+        font-size: 21px;
+        letter-spacing: -0.6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .dot {
+        height: 8px;
+        width: 8px;
+        display: inline-block;
+        border-radius: 50%;
+        flex: none;
+        background: currentColor;
+      }
+      .Available {
+        --tone: var(--teal);
+        --fill: #e5f6f0;
+      }
+      .Conditional {
+        --tone: #4946bd;
+        --fill: var(--lav);
+      }
+      .Missing {
+        --tone: var(--rust);
+        --fill: #ffefe5;
+      }
+      .Protected {
+        --tone: #555f75;
+        --fill: #ebeff5;
+      }
+      .counts .dot,
+      .row .dot {
+        background: var(--tone);
+      }
+      .flex {
+        gap: 8px;
+      }
+      .desk {
+        display: grid;
+        grid-template-columns: minmax(172px, 0.62fr) minmax(302px, 1.15fr) minmax(390px, 1.65fr);
+        min-height: 510px;
+        height: max(545px, calc(100dvh - 308px));
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: white;
+        overflow: hidden;
+        margin-bottom: 12px;
+      }
+      .desk > * {
+        min-width: 0;
+      }
+      .sections,
+      .results,
+      .detail {
+        overflow: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #cbd2e4 transparent;
+      }
+      .sections {
+        padding: 22px 13px;
+        background: #fbfcff;
+        border-right: 1px solid var(--line);
+      }
+      .label {
+        font: 600 11px/1.4 var(--mono);
+        text-transform: uppercase;
+        letter-spacing: 1.2px;
+        color: var(--muted);
+      }
+      .sections h2 {
+        padding: 0 10px 15px;
+      }
+      .sections button {
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 11px;
+        width: 100%;
+        border-radius: 8px;
+        font-weight: 500;
+        font-size: 13px;
+        line-height: 1.32;
+        margin-bottom: 2px;
+      }
+      .sections button span:last-child {
+        font: 12px var(--mono);
+        color: var(--muted);
+      }
+      .sections button[aria-pressed="true"] {
+        background: #e7e9ff;
+        color: var(--accent);
+        font-weight: 630;
+      }
+      .sections button:hover {
+        background: var(--lav);
+      }
+      .matches {
+        border-right: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+      }
+      .filters {
+        padding: 16px 16px 11px;
+        border-bottom: 1px solid var(--line);
+      }
+      .search {
+        position: relative;
+      }
+      .search svg {
+        width: 17px;
+        position: absolute;
+        left: 12px;
+        color: var(--muted);
+      }
+      .search input {
+        width: 100%;
+        background: var(--back);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 9px 8px 9px 38px;
+        font-size: 14px;
+      }
+      .compare {
+        margin-top: 10px;
+        justify-content: space-between;
+        gap: 10px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .compare select,
+      .mobile-area {
+        font-size: 13px;
+        border: 1px solid var(--line);
+        background: white;
+        border-radius: 6px;
+        padding: 4px 7px;
+        min-width: 0;
+        color: var(--ink);
+      }
+      .compare select {
+        max-width: 65%;
+      }
+      .mobile-area {
+        margin-bottom: 10px;
+        width: 100%;
+        display: none;
+      }
+      .compare span {
+        flex: none;
+      }
+      .row {
+        position: relative;
+        width: 100%;
+        display: block;
+        border-bottom: 1px solid #edf0f5;
+        padding: 15px 27px 15px 19px;
+        font-size: 14px;
+        line-height: 1.42;
+      }
+      .row small {
+        display: flex;
+        gap: 7px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 5px;
+      }
+      .row small b {
+        font-size: 11px;
+        color: var(--tone);
+        font-weight: 600;
+      }
+      .row[aria-current] {
+        background: #efefff;
+        box-shadow: inset 3px 0 var(--accent);
+        color: #242372;
+        font-weight: 560;
+      }
+      .row[aria-current]:after {
+        content: "›";
+        font-size: 22px;
+        color: var(--accent);
+        position: absolute;
+        top: calc(50% - 15px);
+        right: 13px;
+      }
+      .row:hover {
+        background: #f5f6ff;
+      }
+      .empty {
+        padding: 28px 20px;
+      }
+      .link {
+        padding: 0;
+        font-weight: 570;
+        color: var(--accent);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .detail {
+        padding: clamp(22px, 2.25vw, 39px);
+      }
+      .back {
+        display: none;
+      }
+      .detail .label {
+        font-size: 10.5px;
+      }
+      .route {
+        gap: 8px;
+        justify-content: space-between;
+        margin-bottom: 22px;
+      }
+      .route .label {
+        min-width: 0;
+      }
+      .badge {
+        display: inline-flex;
+        gap: 7px;
+        align-items: center;
+        border-radius: 9px;
+        font-size: 12px;
+        padding: 5px 10px;
+        background: var(--fill);
+        color: var(--tone);
+        font-weight: 650;
+        white-space: nowrap;
+      }
+      .detail h2 {
+        font:
+          normal clamp(27px, 2.2vw, 36px) / 1.22 Georgia,
+          serif;
+        letter-spacing: -0.55px;
+        color: #142347;
+        margin-bottom: 17px;
+        text-wrap: pretty;
+      }
+      .detail .note {
+        font-size: 15px;
+        line-height: 1.55;
+      }
+      .lead {
+        font-size: 13px;
+        padding: 10px 13px;
+        margin: 12px 0 17px;
+        background: #f2f5fa;
+        color: var(--muted);
+        border-left: 2px solid #b6c5de;
+      }
+      .box {
+        margin-top: 23px;
+        padding-top: 20px;
+        border-top: 1px solid var(--line);
+      }
+      .box h3 {
+        font-size: 15px;
+        margin-bottom: 13px;
+      }
+      .seq {
+        gap: 12px;
+        min-height: 42px;
+        align-items: flex-start;
+      }
+      .seq span {
+        min-width: 26px;
+        border-radius: 50%;
+        background: var(--lav);
+        color: var(--accent);
+        font: 600 12px/26px var(--mono);
+        text-align: center;
+      }
+      .seq p {
+        font-size: 14px;
+        font-weight: 550;
+        padding: 2px 0 10px;
+      }
+      .seq em {
+        display: block;
+        font-style: normal;
+        font-size: 12px;
+        font-weight: 450;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .evidence {
+        margin: 17px 0 0;
+        border-radius: 10px;
+        padding: 15px 17px;
+        background: #f3f6fa;
+        color: #405473;
+        font-size: 13px;
+      }
+      .evidence b {
+        display: block;
+        margin-bottom: 4px;
+        font-size: 13px;
+        color: var(--ink);
+      }
+      .evidence.warn {
+        background: #fff4eb;
+      }
+      .evidence.good {
+        background: #eaf7f4;
+      }
+      details {
+        margin-top: 20px;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 570;
+        color: var(--accent);
+      }
+      pre {
+        padding: 15px;
+        font: 12px/1.55 var(--mono);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+      }
+      .try {
+        margin-top: 18px;
+        font-size: 14px;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 12px 16px;
+        align-items: center;
+      }
+      .try p {
+        grid-column: 1/-1;
+        font-size: 13px;
+        font-weight: 550;
+        margin-bottom: 10px;
+        color: var(--accent);
+      }
+      .try select {
+        border: 1px solid #a7afd1;
+        border-radius: 7px;
+        background: white;
+        min-width: 90px;
+        padding: 6px;
+      }
+      aside,
+      .memo {
+        margin: 32px auto;
+        padding: 0 0 24px;
+        max-width: 1070px;
+      }
+      .memo h1 {
+        font-size: clamp(28px, 3.1vw, 44px);
+        letter-spacing: -1.2px;
+        line-height: 1.19;
+      }
+      .memo h2 {
+        margin: 20px 0 9px;
+        font-size: 21px;
+        letter-spacing: -0.4px;
+      }
+      .memo .intro {
+        font-size: 16px;
+        max-width: 790px;
+        margin: 13px 0 22px;
+      }
+      .notes {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 15px;
+      }
+      .memo article {
+        border-radius: 13px;
+        background: #fff;
+        border: 1px solid var(--line);
+        padding: 24px;
+      }
+      .memo article p {
+        color: var(--muted);
+        font-size: 14px;
+        margin: 13px 0;
+      }
+      .memo article .link {
+        font-size: 14px;
+      }
+      .notes h2 {
+        margin: 8px 0;
+      }
+      .memo table {
+        font-size: 14px;
+        border-collapse: collapse;
+        line-height: 1.48;
+      }
+      .memo td,
+      .memo th {
+        padding: 9px 15px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+      .memo td:first-child {
+        font-weight: 600;
+      }
+      .memo td:nth-child(2) {
+        font: 15px var(--mono);
+      }
+      .help {
+        padding: 2px 0 15px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .detail button:hover {
+        text-decoration: underline;
+      }
+      .detail:focus {
+        outline: none;
+      }
+      @media (max-width: 1090px) {
+        .desk {
+          grid-template-columns: minmax(300px, 0.88fr) minmax(400px, 1.22fr);
+        }
+        .sections {
+          display: none;
+        }
+        .mobile-area {
+          display: block;
+        }
+        .nav {
+          gap: 24px;
+        }
+        .counts button {
+          padding: 10px 12px;
+        }
+        .brand small {
+          display: none;
+        }
+        .wrap {
+          width: 95%;
+        }
+        .nav nav {
+          gap: 18px;
+        }
+      }
+      @media (max-width: 760px) {
+        .mode {
+          font-size: 11px;
+        }
+        .nav {
+          flex-wrap: wrap;
+          gap: 0;
+          padding-top: 10px;
+        }
+        .brand {
+          font-size: 21px;
+        }
+        .brand small {
+          display: inline-block;
+        }
+        .brand svg {
+          width: 32px;
+        }
+        .nav nav {
+          order: 3;
+          width: 100%;
+          height: 47px;
+          gap: 22px;
+        }
+        .wrap {
+          width: 92%;
+        }
+        .title {
+          padding: 20px 0 16px;
+          display: block;
+        }
+        .title h1 {
+          font-size: 27px;
+        }
+        .title .action {
+          padding: 7px 13px;
+          margin-top: 11px;
+          font-size: 13px;
+        }
+        .counts {
+          gap: 6px;
+          margin-bottom: 13px;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+        }
+        .counts button {
+          padding: 8px 11px;
+          font-size: 13px;
+          gap: 6px;
+        }
+        .counts strong {
+          font-size: 16px;
+        }
+        .counts button:first-child {
+          grid-column: 1/-1;
+        }
+        .desk {
+          display: block;
+          height: auto;
+          min-height: 0;
+        }
+        .desk .detail {
+          display: none;
+        }
+        .desk .results {
+          overflow: visible;
+        }
+        .desk.focused .matches,
+        body:has(.desk.focused) .title,
+        body:has(.desk.focused) .counts {
+          display: none;
+        }
+        .desk.focused .detail {
+          display: block;
+        }
+        .desk.focused {
+          margin-top: 16px;
+        }
+        .matches {
+          border: none;
+        }
+        .detail {
+          padding: 20px;
+        }
+        .back {
+          display: inline-block;
+          color: var(--accent);
+          padding: 0 0 16px;
+          font-weight: 600;
+          font-size: 14px;
+        }
+        .detail h2 {
+          font-size: 28px;
+        }
+        .notes {
+          grid-template-columns: 1fr;
+        }
+        .memo article {
+          padding: 19px;
+        }
+        .memo td,
+        .memo th {
+          font-size: 12px;
+          padding: 7px;
+        }
+        .memo h2 {
+          font-size: 19px;
+        }
+        .memo {
+          margin: 22px 0;
+        }
+        .search input {
+          font-size: 16px;
+        }
+      }
+      @media (max-width: 390px) {
+        .brand small {
+          display: none;
+        }
+        .nav nav {
+          gap: 13px;
+        }
+        nav button {
+          font-size: 13px;
+        }
+        .counts button {
+          font-size: 12px;
+        }
+        .counts strong {
+          font-size: 15px;
+        }
+        .detail .route {
+          flex-wrap: wrap;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        button {
+          transition:
+            background 0.12s ease,
+            color 0.12s ease;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <div class="brand">
+          <svg viewBox="0 0 42 42" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="40" height="40" rx="12" fill="#393baf" />
+            <path
+              d="M9 19v4m6-10v16m6-20v24m6-18v12m6-8v4"
+              stroke="white"
+              stroke-width="3"
+              stroke-linecap="round"
+            /></svg
+          >Jarvis <small>Field guide</small>
+        </div>
+        <nav aria-label="Guide">
+          <button data-tab="browse" aria-current="page">Requests</button
+          ><button data-tab="next">What’s next</button><button data-tab="tests">Test notes</button>
+        </nav>
+        <div class="mode">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            aria-hidden="true"
+          >
+            <rect x="4.5" y="8.5" width="11" height="9" rx="2" />
+            <path d="M7 8V6a3 3 0 0 1 6 0v2M10 12v2" /></svg
+          >Offline guide
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="browse">
+        <div class="title">
+          <div>
+            <h1>What can I ask Jarvis?</h1>
+            <p class="sub" id="intro"></p>
+          </div>
+          <button class="action" id="example">Try a conditional request <span aria-hidden="true">→</span></button>
+        </div>
+        <div id="counts" class="counts" aria-label="Capability filters"></div>
+        <div class="desk" id="desk">
+          <div class="sections">
+            <h2 class="label">Browse by topic</h2>
+            <div id="topics"></div>
+          </div>
+          <section class="matches" aria-label="Request list">
+            <div class="filters">
+              <select id="compact" class="mobile-area" aria-label="Topic"></select>
+              <label class="search">
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6" />
+                  <path d="M13 13l5 5" />
+                </svg>
+                <input
+                  type="search"
+                  placeholder="Search requests or tools"
+                  id="query"
+                  autocomplete="off"
+                  aria-label="Search requests or tools"
+                />
+              </label>
+              <div class="compare">
+                <span id="total" aria-live="polite"></span
+                ><select id="sample" aria-label="First decision filter"></select>
+              </div>
+            </div>
+            <div id="results" class="results"></div>
+          </section>
+          <section id="detail" class="detail" aria-label="Request detail" tabindex="-1"></section>
+        </div>
+        <p class="help">
+          Examples use fictional rooms. No commands are sent. Conditions, installation and permissions vary by
+          room.
+        </p>
+      </section>
+      <section id="next" class="memo" hidden>
+        <h1>One model of the room</h1>
+        <p class="intro">
+          Ask for a result. Jarvis should read the room, plan the minimum changes, and check each result. Voice, a
+          web view and a command line should agree about what it can prove.
+        </p>
+        <div class="notes" id="priorities"></div>
+      </section>
+      <section id="tests" class="memo" hidden>
+        <h1>How to read the results</h1>
+        <p class="intro">
+          A route means there is a way to ask the system. A good answer also depends on context, model choices,
+          live readings and confirmation from the equipment.
+        </p>
+        <div class="notes">
+          <article>
+            <h2>What the code supports</h2>
+            <p>
+              <b>Available</b> has a dedicated route or uses current context. A connected installation is assumed.
+            </p>
+            <p>
+              <b>Conditional</b> requires a particular room setup, fresh evidence, an installed app, earlier
+              context or permission.
+            </p>
+            <p><b>Missing</b> means no complete route exists for the goal. Some parts may work on their own.</p>
+            <p>
+              <b>Protected</b> means Jarvis should clarify, decline or wait. A higher action rate here would be a
+              poor result.
+            </p>
+          </article>
+          <article>
+            <h2>What was tested</h2>
+            <p>
+              The catalog checks proposed tools and arguments against the paired bridge schemas. Conditional
+              examples use the real interpreter on invented states.
+            </p>
+            <p>
+              Independent tests compare separate calls with a single program across 1,008 combinations. Only
+              simulations check the controller, race conditions and failure paths.
+            </p>
+            <p>No microphone, house controls, subscriptions or device telemetry are connected to this guide.</p>
+          </article>
+        </div>
+        <div id="scorecard"></div>
+      </section>
+    </main>
+    <script id="data" type="application/json">
+      __GUIDE_PAYLOAD__
+    </script>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const { items, scores, notes } = JSON.parse($("data").textContent);
+      const safe = (t) =>
+        String(t).replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+        );
+      const lc = (s) =>
+        String(s)
+          .toLowerCase()
+          .replace(/[’']/g, "")
+          .replace(/[^a-z0-9+]+/g, " ")
+          .trim();
+      const topics = [...new Set(items.map((x) => x.area))];
+      const counts = ["All", "Available", "Conditional", "Missing", "Protected"];
+      const labels = {
+        match: "Matched plan",
+        narrowed: "Clarified locally",
+        direct: "Direct answer",
+        inspect: "Read first",
+        quiet: "No action proposed",
+        blocked: "Local check blocked",
+        mismatch: "Check arguments",
+        unexpected: "Unexpected action",
+        unknown: "No result",
+      };
+      const hasScores = Object.keys(scores).length > 0;
+      const byText = (q) => items.find((x) => x.request === q);
+      let area = "All",
+        status = "All",
+        sample = "All",
+        filter = "",
+        selected = items[0].id;
+      const modes = {
+        Available: "Available",
+        Conditional: "Depends on setup",
+        Missing: "Needs work",
+        Protected: "Hold or clarify",
+      };
+      const offer = (s, f) => '<option value="' + safe(s) + '">' + safe(f) + "</option>";
+      const compact = window.matchMedia("(max-width: 760px)");
+      const countBy = (a, status) => a.filter((x) => status === "All" || x.status === status).length;
+      const topicsMenu = ["All", ...topics];
+      $("intro").textContent =
+        items.length +
+        " requests across " +
+        topics.length +
+        " topics. Explore what works, what depends on the room and what’s missing.";
+      $("compact").innerHTML = topicsMenu.map((t) => offer(t, t === "All" ? "All topics" : t)).join("");
+      $("sample").hidden = !hasScores;
+      $("sample").innerHTML =
+        offer("All", "All first decisions") +
+        offer("Check", "Needs review") +
+        Object.entries(labels)
+          .map(([k, v]) => offer(k, v))
+          .join("");
+      function updateList() {
+        $("counts").innerHTML = counts
+          .map(
+            (s) =>
+              '<button data-status="' +
+              s +
+              '" class="' +
+              s +
+              '" aria-pressed="' +
+              (s === status) +
+              '"><span class="flex">' +
+              (s === "All" ? "" : '<span class="dot"></span>') +
+              safe(s === "All" ? "All requests" : s === "Missing" ? "Needs work" : s) +
+              "</span><strong>" +
+              countBy(items, s) +
+              "</strong></button>",
+          )
+          .join("");
+        const base = items.filter(
+          (x) =>
+            (status === "All" || x.status === status) &&
+            (sample === "All" ||
+              (sample === "Check"
+                ? ["mismatch", "unexpected", "blocked", "unknown"].includes(scores[x.id])
+                : scores[x.id] === sample)) &&
+            (!filter ||
+              lc([x.request, x.area, x.context, x.detail, JSON.stringify(x.calls)].join(" ")).includes(filter)),
+        );
+        $("topics").innerHTML = topicsMenu
+          .map(
+            (t) =>
+              '<button data-area="' +
+              safe(t) +
+              '" aria-pressed="' +
+              (t === area) +
+              '"><span>' +
+              safe(t === "All" ? "All topics" : t) +
+              "</span><span>" +
+              base.filter((x) => t === "All" || t === x.area).length +
+              "</span></button>",
+          )
+          .join("");
+        $("compact").value = area;
+        const show = base.filter((x) => area === "All" || x.area === area);
+        if (!show.find((x) => x.id === selected)) selected = show[0]?.id;
+        $("total").textContent = show.length + (show.length === 1 ? " request" : " requests");
+        $("results").innerHTML =
+          show
+            .map(
+              (x) =>
+                '<button class="row ' +
+                x.status +
+                '" data-row="' +
+                x.id +
+                '"' +
+                (x.id === selected ? ' aria-current="true"' : "") +
+                '><small><span class="dot"></span><b>' +
+                safe(x.status === "Missing" ? "Needs work" : x.status) +
+                "</b><span>·</span>" +
+                safe(x.area) +
+                "</small>" +
+                safe(x.request) +
+                "</button>",
+            )
+            .join("") ||
+          '<div class="empty">No requests match.<br><button class="link" data-reset>Clear all filters</button></div>';
+        $("results").scrollTop = 0;
+        updateDetail();
+      }
+      const clean = (s) =>
+        String(s)
+          .replaceAll("_", " ")
+          .replace(/\bapple tv\b/gi, "Apple TV")
+          .replace(/\bps5\b/gi, "PS5")
+          .replace(/\bxbox\b/gi, "Xbox");
+      const kindLabels = {
+        tv_volume: "TV volume",
+        television: "Apple TV",
+        viewing: "Viewing",
+        viewing_session: "Viewing",
+        find_tv_app: "App search",
+        home_status: "Live status",
+        home_history: "Recent history",
+        shopping: "Shopping list",
+        timer: "Countdown",
+        temp: "Temperature",
+        video: "Video catalog",
+        web_lookup: "Web search",
+        clock: "Local time",
+        music: "Music",
+      };
+      function describe(item) {
+        const k = item.kind,
+          a = item.action,
+          c = item.source;
+        const name = kindLabels[k] || clean(k).replace(/^./, (s) => s.toUpperCase());
+        const unit = ["light", "shade", "fan", "speaker"].includes(k) ? "%" : k === "climate" ? "°" : "";
+        const effect = [
+          a,
+          item.topic,
+          item.name,
+          item.app,
+          c,
+          item.query,
+          item.item,
+          item.seconds && item.seconds + " seconds",
+          item.minutes && item.minutes + " min",
+          item.value != null ? item.value + unit : null,
+        ]
+          .filter(Boolean)
+          .map(clean);
+        const room = item.room === "here" ? "Speaking room" : item.room === "all" ? "All rooms" : item.room;
+        const guard = {
+          playing: "Only while playing",
+          paused: "Only while paused",
+          lights_on: "If a light is on",
+          lights_off: "If every light is off",
+        }[item.when];
+        const context = [
+          room,
+          guard,
+          item.preview ? "Preview only" : "",
+          item.year,
+          item.with_room && "With " + item.with_room,
+          item.unseen_only ? "Exclude known titles" : "",
+        ].filter(Boolean);
+        return (
+          safe(name + (effect.length ? " · " + effect.join(" ") : "")) +
+          (context.length ? "<em>" + safe(context.join(" · ")) + "</em>" : "")
+        );
+      }
+      function simulation(item) {
+        if (!item.scenarios.length) return "";
+        const keys = Object.keys(item.scenarios[0].facts);
+        return (
+          '<div class="box"><h3>Try a different starting state</h3><div class="try">' +
+          keys
+            .map(
+              (k) =>
+                '<label for="state-' +
+                k +
+                '">' +
+                (k === "playback" ? "TV playback" : "Room lights") +
+                '</label><select id="state-' +
+                k +
+                '" data-fact="' +
+                k +
+                '">' +
+                [...new Set(item.scenarios.map((s) => s.facts[k]))]
+                  .map((v) => offer(v, v === "unknown" ? "Unavailable" : v[0].toUpperCase() + v.slice(1)))
+                  .join("") +
+                "</select>",
+            )
+            .join("") +
+          '<p aria-live="polite" id="result"></p></div></div>'
+        );
+      }
+      function updateSimulation(item) {
+        if (!item.scenarios.length) return;
+        const plan = item.scenarios.find((s) =>
+          Object.entries(s.facts).every(([k, v]) => $("state-" + k).value === v),
+        );
+        const result =
+          plan.result === "unavailable"
+            ? "Stop. A required reading is missing."
+            : plan.result === "skipped"
+              ? "Skip all steps. The condition is false."
+              : plan.indices.length === item.calls[0].arguments.steps.length
+                ? "All steps selected."
+                : "Only " + plan.indices.map((n) => "step " + (n + 1)).join(" and ") + " selected.";
+        $("result").textContent = result + " Simulation only.";
+      }
+      function updateDetail() {
+        const x = items.find((r) => r.id === selected),
+          d = $("detail");
+        d.scrollTop = 0;
+        if (!x) {
+          d.innerHTML = '<p class="sub">Choose a different topic or clear the filters.</p>';
+          return;
+        }
+        const grade = scores[x.id],
+          note = notes[grade];
+        const steps = x.calls.flatMap((c) =>
+          c.arguments.steps
+            ? c.arguments.steps.map((s) => ({ ...s, preview: c.arguments.preview }))
+            : [{ ...c.arguments, kind: c.name }],
+        );
+        const style = ["match", "narrowed"].includes(grade)
+          ? "good"
+          : ["unexpected", "mismatch", "blocked"].includes(grade)
+            ? "warn"
+            : "";
+        d.innerHTML =
+          '<button class="back" data-back>← Back to requests</button><div class="route ' +
+          x.status +
+          '"><span class="label">' +
+          safe(x.area) +
+          '</span><span class="badge"><span class="dot"></span>' +
+          safe(modes[x.status]) +
+          "</span></div>" +
+          "<h2>“" +
+          safe(x.request) +
+          "”</h2>" +
+          (x.context ? '<p class="lead">' + safe(x.context) + "</p>" : "") +
+          '<p class="note">' +
+          safe(x.detail) +
+          "</p>" +
+          (steps.length
+            ? '<div class="box"><h3>Expected plan</h3>' +
+              steps
+                .map((s, i) => '<div class="seq"><span>' + (i + 1) + "</span><p>" + describe(s) + "</p></div>")
+                .join("") +
+              "</div>"
+            : '<div class="box"><h3>' +
+              (x.status === "Protected" ? "Keep control with the speaker" : "No complete plan yet") +
+              '</h3><p class="sub">' +
+              (x.status === "Protected"
+                ? "Clarify the target or keep the operation protected. A plausible guess is insufficient."
+                : "Explain the missing step and ask before doing only part of the request.") +
+              "</p></div>") +
+          simulation(x) +
+          (note
+            ? '<div class="evidence ' +
+              style +
+              '"><b>First decision · ' +
+              safe(labels[grade]) +
+              "</b>" +
+              safe(note) +
+              "</div>"
+            : "") +
+          (x.calls.length
+            ? "<details><summary>Inspect expected arguments</summary><pre>" +
+              safe(JSON.stringify(x.calls, null, 2)) +
+              "</pre></details>"
+            : "") +
+          '<p class="sub" style="margin-top:19px">Case ' +
+          x.id +
+          " · " +
+          (x.profile === "panel" ? "Fixed TV" : "Projection room") +
+          " fixture</p>";
+        updateSimulation(x);
+      }
+      function focusRow(id) {
+        selected = id;
+        $("desk").classList.add("focused");
+        document
+          .querySelectorAll("[data-row]")
+          .forEach((b) => b.toggleAttribute("aria-current", Number(b.dataset.row) === id));
+        $("results").querySelector("[aria-current]")?.setAttribute("aria-current", "true");
+        updateDetail();
+        $("detail").focus({ preventScroll: true });
+        if (compact.matches) window.scrollTo(0, 0);
+      }
+      function reset() {
+        area = status = sample = "All";
+        filter = "";
+        $("query").value = "";
+        $("sample").value = "All";
+        $("desk").classList.remove("focused");
+        updateList();
+      }
+      function tab(name) {
+        for (const b of document.querySelectorAll("[data-tab]")) {
+          const key = b.dataset.tab,
+            active = name === key;
+          $(key).hidden = !active;
+          if (active) b.setAttribute("aria-current", "page");
+          else b.removeAttribute("aria-current");
+        }
+        window.scrollTo(0, 0);
+      }
+      function openExample(q) {
+        const item = byText(q);
+        if (!item) return;
+        tab("browse");
+        reset();
+        area = item.area;
+        selected = item.id;
+        updateList();
+        focusRow(selected);
+        if (!compact.matches) $("results").querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" });
+      }
+      const plans = [
+        [
+          "Verify the whole theater",
+          "Switching inputs and starting a cold room are different operations. Read the selected source, receiver, player readiness and active app. Wait for evidence at each transition. If someone changes the input, stop. Keep lift and screen sequencing inside the commissioned controller.",
+          "Set up Apple TV, open Netflix, dim to 15 and use movie volume.",
+        ],
+        [
+          "Remember what changed",
+          "Before a movie or game, save the exact affected lights and shades and the values Jarvis set. At intermission or on “undo,” restore only targets that have stayed unchanged. Leave manual adjustments alone.",
+          "Undo only your last change to this room.",
+        ],
+        [
+          "Know each player’s limits",
+          "For each app, learn which commands have trustworthy feedback. Offer an exact seek only with fresh position and duration and a way to confirm the result. Keep language, episode and streaming rights separate.",
+          "Go back exactly 45 seconds.",
+        ],
+        [
+          "Distinguish sound paths",
+          "Select the active source. Require a verified receiver route for each game console. Keep TV, music groups and the assistant’s own speaker separate. Resolve a track and check group membership before changing a music session.",
+          "Turn down game audio by two clicks.",
+        ],
+        [
+          "Resolve groups and exceptions",
+          "Resolve rooms, floors, named fixtures, exclusions and dimmer ranges to a visible preview. Refuse ambiguous groups. Extend verified local adjustments to named groups while rechecking the starting value for each fixture.",
+          "Turn off every light except the stairs and the nursery.",
+        ],
+        [
+          "Make time explicit",
+          "Separate a countdown from an action that must run later. Future work needs named, revocable jobs with an expiry time, room, conditions, fresh permission and a clear cancellation path. A missed event must never trigger a surprise replay.",
+          "When the movie ends, turn the hall lights on for ten minutes.",
+        ],
+        [
+          "Connect evidence across systems",
+          "Compare recent device history with availability, network, rooms and power. Distinguish correlation from cause. Report missing measurements instead of filling gaps. Camera health is different from viewing footage.",
+          "Was my dropped call caused by roaming?",
+        ],
+        [
+          "Learn verified routines",
+          "Cache the plan, then resolve targets, permissions, source and state again on each use. A repeated success can shorten the next turn. A correction, a changed device or an unexpected result should invalidate the shortcut.",
+          "Learn my preferred lighting for every time I say movie night.",
+        ],
+      ];
+      $("priorities").innerHTML = plans
+        .map(
+          ([name, explain, example], i) =>
+            '<article><span class="label">Priority ' +
+            (i + 1) +
+            "</span><h2>" +
+            safe(name) +
+            "</h2><p>" +
+            safe(explain) +
+            '</p><button class="link" data-example="' +
+            i +
+            '">“' +
+            safe(example) +
+            "”</button></article>",
+        )
+        .join("");
+      if (hasScores) {
+        const rows = Object.entries(labels)
+          .map(([k, v]) => [k, v, Object.values(scores).filter((s) => s === k).length])
+          .filter((t) => t[2]);
+        $("scorecard").innerHTML =
+          '<h2>First decisions</h2><p class="intro">' +
+          Object.keys(scores).length +
+          " text prompts in fictional rooms. Captured first decisions are replayed through the current checks. No proposed tool ran. These counts do not measure speech recognition, device success or finished answers. The current checker compares full arguments and can flag equally valid search wording.</p><table><thead><tr><th>Result</th><th>Count</th><th>Meaning</th></tr></thead><tbody>" +
+          rows
+            .map(
+              ([k, v, n]) =>
+                '<tr><td><button class="link" data-grade="' +
+                k +
+                '">' +
+                safe(v) +
+                "</button></td><td>" +
+                n +
+                "</td><td>" +
+                safe(notes[k]) +
+                "</td></tr>",
+            )
+            .join("") +
+          "</tbody></table>";
+      }
+      document.addEventListener("click", (e) => {
+        const button = e.target.closest("button");
+        if (!button) return;
+        const a = button.dataset;
+        if (a.tab) tab(a.tab);
+        else if (a.status) {
+          status = a.status;
+          area = "All";
+          updateList();
+          $("counts").querySelector("[aria-pressed=true]").focus({ preventScroll: true });
+        } else if (a.area) {
+          area = a.area;
+          updateList();
+          $("topics").querySelector("[aria-pressed=true]").focus({ preventScroll: true });
+        } else if (a.row !== undefined) focusRow(Number(a.row));
+        else if ("back" in a) {
+          $("desk").classList.remove("focused");
+          $("results").querySelector("[aria-current]")?.focus();
+        } else if ("reset" in a) reset();
+        else if ("example" in a) openExample(plans[Number(a.example)][2]);
+        else if (a.grade) {
+          tab("browse");
+          reset();
+          sample = a.grade;
+          $("sample").value = sample;
+          updateList();
+        }
+      });
+      $("detail").onchange = () => updateSimulation(items.find((r) => r.id === selected));
+      $("example").onclick = () =>
+        openExample("Dim to 30 percent if the movie is playing and turn off the fan either way.");
+      $("query").oninput = () => {
+        filter = lc($("query").value);
+        updateList();
+      };
+      $("compact").onchange = () => {
+        area = $("compact").value;
+        updateList();
+      };
+      $("sample").onchange = () => {
+        sample = $("sample").value;
+        updateList();
+      };
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && $("desk").classList.contains("focused")) {
+          $("desk").classList.remove("focused");
+          $("results").querySelector("[aria-current]")?.focus();
+        }
+        if (e.key === "/" && !["INPUT", "SELECT"].includes(e.target.tagName) && !$("browse").hidden) {
+          e.preventDefault();
+          $("desk").classList.remove("focused");
+          $("query").focus();
+        }
+      });
+      updateList();
+    </script>
+  </body>
+</html>

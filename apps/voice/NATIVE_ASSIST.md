@@ -59,9 +59,37 @@ or service is required. Older peers keep the previous behavior.
   without launching anything. “Open the App Store” opens only a unique,
   advertised App Store. The person at the TV handles installs, PINs and payment.
 
+With `room_media_version` 1 negotiated on both peers under that same opt-in,
+the room program can open one exact installed app or change Apple TV playback
+and include one bounded receiver adjustment. A source startup or shutdown
+must remain the only AV operation, last and unconditional. Never use an app
+search as permission to launch, install or buy something.
+
+* “Pause the movie and turn the TV down two clicks” checks the local route,
+  receiver input, current volume and ceiling first. If the source or level
+  changes during the plan, stop and report what did happen.
+* “Open Netflix and dim the lights to 20 percent” requires an exact installed
+  app. An accepted launch without app feedback stops later steps. A player
+  status response may include numeric time remaining when the app exposes
+  a reliable playback timeline. It excludes the title.
+* “Switch from Apple TV to Xbox” adds a private starting-source condition from
+  the current utterance. Only a commissioned projection room may start or
+  change a service. If the actual source differs or the room is off, stop.
+* “Dim these lights a little” reduces lit local dimmers by five percentage
+  points. “Lower the shades by ten percent” subtracts ten points from each
+  measured position. Relative adjustments use `adjust` and signed whole points
+  from 2 through 20 in magnitude. They may be paired with each other alone.
+  Missing, changing, mixed fixed or out-of-range readings stop the operation.
+  Off lamps stay dark. Moving shades, pool covers and projection equipment
+  cannot be targeted as ordinary window shades.
+
+The [household field guide](HOUSEHOLD_GOALS.md) renders examples with the
+same schema, program compiler and initial-state interpreter. The offline CLI
+and HTML have no device execution path.
+
 The model emits a typed `room_program` or compatible ordinary tool proposals.
 The bridge accepts one to six ordered steps for lights, shades, fans and at
-most one TV operation (pause, resume or a commissioned viewing change), up to
+most one TV operation plus compatible audio when supported, up to
 24 targets. A simple independent lights or shades plus pause or resume pair
 can still use the verified shortcut path above. A room program never evaluates
 model code, accepts arbitrary service identifiers or schedules future work.
@@ -77,7 +105,7 @@ on failure or uncertainty. Earlier successes remain in effect. Each receipt
 distinguishes confirmed, requested, skipped and unexecuted work. Never replay
 an uncertain write. Controller feedback cannot prove physical travel.
 
-Run `python -m unittest test_room_program test_combined test_paired_tools test_television test_viewing`
+Run `python -m unittest test_household_goals test_room_program test_combined test_paired_tools test_television test_tv_audio test_viewing`
 with fixtures before enabling. To disable the feature, remove the bridge opt-in
 and restart the bridge while idle. Restore the matching adapter tree and
 restart Core for a full rollback. Keep the existing private profiles intact.

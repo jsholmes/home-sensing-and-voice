@@ -401,6 +401,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         depth=0,
         *,
         plans=False,
+        media_programs=False,
         programs=False,
         combined=False,
         tv_audio=None,
@@ -414,6 +415,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             identity,
             voice_area=room,
             room_plan_version=1 if plans else None,
+            room_media_version=1 if media_programs else None,
             room_program_version=1 if programs else None,
             combined_control_version=1 if combined else None,
             tv_volume_version=tv_audio,
@@ -507,6 +509,8 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             "Fixture West",
             combined=True,
             programs=True,
+            media_programs=True,
+            tv_audio=1,
             viewing=3,
         )
         light = {"kind": "light", "action": "on"}
@@ -534,6 +538,11 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(peer.answer.wait(), 1)
         req = peer.sent[-1]["response"]
         specs = {x["name"]: x for x in req["tools"]}
+        step_fields = specs["room_program"]["parameters"]["properties"]["steps"][
+            "items"
+        ]["properties"]
+        self.assertIn("tv_volume", step_fields["kind"]["enum"])
+        self.assertIn("open_app", step_fields["action"]["enum"])
         self.assertIn("room_program", specs)
         self.assertIn("stopwatch", specs)
         self.assertNotIn("end ALONE", req["instructions"])

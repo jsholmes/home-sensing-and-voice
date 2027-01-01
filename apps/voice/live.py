@@ -647,7 +647,11 @@ class LiveBridge(Bridge):
                     and type(ctx.get("room_program_version")) is int
                     and ctx["room_program_version"] == 1
                 ):
-                    turn.tools.enable_programs(self.stopwatch)
+                    turn.tools.enable_programs(
+                        self.stopwatch,
+                        media=type(ctx.get("room_media_version")) is int
+                        and ctx["room_media_version"] == 1,
+                    )
                 if (
                     native
                     and origin
