@@ -1,0 +1,25 @@
+JARVIS.md
+  s_6cf5b9998f878d::t_e2645cd4d76436 42-43
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_5ebd2c7500901c 254-256,260-265,268-270
+apps/voice/test_room_program.py
+  s_6cf5b9998f878d::t_eac77cb3040260 322-332
+apps/voice/test_tv_audio.py
+  s_6cf5b9998f878d::t_3e9a842f22434b 244-256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8b62aebd3bab598ccba562d6eb127a69662642ca",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
