@@ -90,6 +90,110 @@ class Appliance(unittest.IsolatedAsyncioTestCase):
                 await self.house.execute(None, steps, req, lambda: None)
         self.assertEqual(set(self.ops), {"climate"})
 
+    def adjust(self, action="raise_target", value=2):
+        return dict(kind="climate", room="here", action=action, value=value)
+
+    async def test_relative_target_uses_setpoint_and_only_existing_restricted_verb(
+        self,
+    ):
+        out = await self.call(self.adjust())
+        self.assertEqual(out["confirmed"], 1)
+        self.assertEqual(
+            self.ops, ["climate", "climate", "change 111 heat 67 heat 65.0 75.0"]
+        )
+        self.assertEqual(
+            (out["previous_target"], out["target"], out["mode"]), (65, 67, "heat")
+        )
+        self.ops.clear()
+        self.mode = "cool"
+        self.assertEqual(
+            (await self.call(self.adjust("lower_target", 1)))["target"], 74
+        )
+        self.assertEqual(self.ops[-1], "change 111 cool 74 cool 65.0 75.0")
+
+    async def test_relative_unavailable_preview_boundary_and_active_mode(self):
+        preview = await self.call(self.adjust(), preview=True)
+        self.assertIn("67", preview["plan"][0])
+        for offset in (0, -1, True, 2.5, 6, 99, None):
+            with self.assertRaises(Refusal):
+                await self.call(self.adjust(value=offset))
+        for room in ("Other", "all", "everywhere"):
+            with self.assertRaises(Refusal):
+                await self.call(dict(self.adjust(), room=room))
+        for mode in ("unavailable", "auto", "off"):
+            self.mode = mode
+            with self.assertRaises(Refusal):
+                await self.call(self.adjust())
+        self.mode = "heat"
+        for malformed in (None, False, 65.5, 81, 54, float("nan")):
+            self.heat = malformed
+            with self.assertRaises(Refusal):
+                await self.call(self.adjust())
+        self.assertEqual(set(self.ops), {"climate"})
+
+    async def test_no_change_on_drift_or_after_stale_approval(self):
+        self.assertEqual(
+            (await self.call(self.adjust(value=4)))["status"], "approval_required"
+        )
+        steps, requests = self.house.review.claim(self.house.review.get()[0])
+        self.heat = 66
+        with self.assertRaises(Refusal):
+            await self.house.execute(None, steps, requests, lambda: None)
+        self.ops.clear()
+
+        async def drift(*args):
+            result = await self.exchange(*args)
+            if len(self.ops) == 1:
+                self.heat += 1
+            return result
+
+        with patch.object(savant, "exchange", drift):
+            with self.assertRaises(Refusal):
+                await self.call(self.adjust())
+        self.assertEqual(self.ops, ["climate", "climate"])
+
+    async def test_heating_observations_stop_at_available_evidence(self):
+        for mode, heat, reason in (
+            ("heat", 65, "below_target"),
+            ("heat", 64, "at_or_above_target"),
+            ("cool", 65, "cooling_mode"),
+            ("auto", 65, "auto_mode"),
+            ("off", 65, "off"),
+            ("unavailable", 65, "unavailable"),
+        ):
+            self.mode = mode
+            self.heat = heat
+            pts = await savant.extra(self.house, "climate", lambda: None)
+            d = inspect_house(pts, dict(topic="climate", room="here"), "Study", {})[
+                "devices"
+            ][0]
+            self.assertEqual(d["heating_check"], reason)
+            self.assertNotIn("demand", d)
+            self.assertNotIn("running", d)
+        self.assertEqual(set(self.ops), {"climate"})
+
+    async def test_no_partial_claim_and_no_change_on_other_setpoint_drift(self):
+        async def change_other(house, command, check):
+            r = await self.exchange(house, command, check)
+            if len(self.ops) == 2 and command == "climate":
+                r["zones"][0]["cool"] = 74.0
+            return r
+
+        with patch.object(savant, "exchange", change_other):
+            with self.assertRaises(Refusal):
+                await self.call(self.adjust())
+        self.assertEqual(self.ops, ["climate", "climate"])
+        self.ops.clear()
+
+        async def pending(house, command, check):
+            r = await self.exchange(house, command, check)
+            return {"status": "sent"} if command.startswith("change ") else r
+
+        with patch.object(savant, "exchange", pending):
+            out = await self.call(self.adjust())
+        self.assertEqual(out, dict(status="sent", confirmed=0, targets=1))
+        self.assertEqual(len([v for v in self.ops if v.startswith("change ")]), 1)
+
     async def test_exact_scene_and_review(self):
         step = dict(kind="scene", room="Savant", name="Night lights", action="activate")
         with self.assertRaises(Refusal):

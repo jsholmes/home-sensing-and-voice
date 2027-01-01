@@ -270,6 +270,125 @@ def control_words(text, *, audio):
     return " ".join(kept) if target_seen else text
 
 
+def local_zone_question(text):
+    """A missing room in a local question should not fetch all zones."""
+    return bool(
+        isinstance(text, str)
+        and re.search(
+            r"\b(?:this room|in here|this thermostat|right here)\b", text, re.I
+        )
+        and not re.search(
+            r"\b(?:other|across|every|all|each|versus|compare|than|rest|else|whole)\b",
+            text,
+            re.I,
+        )
+    )
+
+
+def zone_delta(words, step):
+    """One immediate change in whole degrees, bound to the spoken zone."""
+    if (
+        set(step) != {"kind", "action", "room", "value"}
+        or type(step.get("value")) is not int
+    ):
+        return False
+    room = step.get("room")
+    if not isinstance(room, str) or not isinstance(words, str) or len(words) > 180:
+        return False
+    room = " ".join(room.casefold().split())
+    if not re.fullmatch(r"[a-z0-9][a-z0-9 '-]{0,47}", room) or re.search(
+        r"\b(?:all|each|every|whole|any|except|and|or|if|before|after|until|through|tomorrow|later|for|by|when|once|unless|not|other|pool|spa|outside|tub|upstairs|downstairs|schedule)\b",
+        room,
+    ):
+        return False
+    text = " ".join(
+        re.sub(r"[,.?!]", " ", words.casefold().replace("°", " degrees ")).split()
+    )
+    text = re.sub(
+        r"^(?:(?:hey jarvis|jarvis|okay|ok|please|can you|would you|could you) )+",
+        "",
+        text,
+    )
+    text = re.sub(r"(?: (?:please|now|thanks))+$", "", text)
+    action = step["action"]
+    size = step["value"]
+    local = room in ("here", "this room", "current room")
+    where = (
+        r"(?:here|in here|this room|the room)"
+        if local
+        else rf"(?:(?:the |my |our )?{re.escape(room)})"
+    )
+    obj = rf"(?:{where}|it)" if local else where
+    equipment = r"(?:the |my )?(?:thermostat|temperature|setpoint|set point)"
+    loc = rf"(?:(?:in |for )?{where})"
+    target = (
+        rf"(?:{equipment}(?: {loc})?|{where} (?:thermostat|temperature))"
+        if local
+        else rf"(?:{equipment} {loc}|{where} (?:thermostat|temperature))"
+    )
+    if action == "set" and 55 <= size <= 82:
+        # An explicit destination is an absolute set, even with a direction.
+        # Bind the proposed value and room before allowing that reading.
+        tens = ("fifty", "sixty", "seventy", "eighty")[size // 10 - 5]
+        ones = (
+            "",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+        )[size % 10]
+        spelled = tens + ("[ -]" + ones if ones else "")
+        absolute = rf"to (?:{size}|{spelled})(?: degrees?(?: f| fahrenheit)?)?"
+        device = r"(?:(?:the|my) |this )?(?:heat|heating|air conditioning|thermostat|temperature|set ?point)"
+        area = rf"(?:{device} {loc}|{where} (?:heat|thermostat|temperature))"
+        zone = rf"(?:{area}|{device})" if local else area
+        return any(
+            re.fullmatch(p, text)
+            for p in (
+                rf"(?:raise|increase|bump up|lower|decrease|reduce|turn|set|put|move|bump) {zone}(?: up| down)? {absolute}",
+                rf"(?:turn|move|put|bump) (?:up|down) {zone} {absolute}",
+                rf"(?:warm|cool) {obj}(?: up| down)? {absolute}",
+            )
+        )
+    if action not in ("raise_target", "lower_target") or not 1 <= size <= 5:
+        return False
+    up = action == "raise_target"
+    verb = "warm" if up else "cool"
+    adj = "warmer" if up else "cooler"
+    change = r"(?:raise|increase|bump up)" if up else r"(?:lower|decrease|reduce)"
+    direction = "up" if up else "down"
+    number = ("", "(?:a|one)", "two", "three", "four", "five")[size]
+    amount = rf"(?:{number}|{size}) degrees?(?: f| fahrenheit)?"
+    patterns = (
+        rf"{verb} {obj} (?:by )?{amount}",
+        rf"(?:make|get) {obj} {amount} {adj}",
+        rf"(?:make it )?{amount} {adj} {loc}",
+        rf"{change} {target} (?:by )?{amount}",
+        rf"(?:turn|move|put|bump) {target} {direction} (?:by )?{amount}",
+        rf"(?:turn|move|put|bump) {direction} {target} (?:by )?{amount}",
+        rf"(?:turn|move|put|bump) {equipment} {direction} (?:by )?{amount} {loc}",
+    )
+    return any(re.fullmatch(p, text) for p in patterns)
+
+
+def relative_climate_intent(text):
+    return bool(
+        re.search(
+            r"\b(?:warmer|cooler|warm|cool|thermostat|temperature|degrees?|set ?point|heat)\b",
+            text,
+        )
+        and re.search(
+            r"\b(?:warmer|cooler|raise|lower|increase|decrease|reduce|up|down|by|another|a bit|a little|few|couple)\b|\b(?:warm|cool)\b.*(?:\bdegrees?\b|°)",
+            text,
+        )
+    )
+
+
 def conflicts(words, steps):
     """Reject incompatible target classes, even if the proposed schema is valid.
 
@@ -292,6 +411,16 @@ def conflicts(words, steps):
         and isinstance(s.get("kind"), str)
         and isinstance(s.get("action"), str)
     }
+    if "climate" in kinds and re.search(
+        r"\b(?:except|every room|everywhere|all rooms|whole (?:house|home)|do not|don't|never|avoid|instead of|unless|leave it alone|by tomorrow|tonight|later|at midnight)\b",
+        text,
+    ):
+        return True
+    if "climate" in kinds and (
+        any(a in ("raise_target", "lower_target") for k, a in actions)
+        or relative_climate_intent(text)
+    ):
+        return not (len(steps) == 1 and zone_delta(words, steps[0]))
     if any(action == "adjust" for kind, action in actions):
         clauses = re.split(r"\s+and(?: then)?\s+|\s+then\s+", text)
         expected = [relative_clause(s) for s in clauses]

@@ -100,6 +100,13 @@ def translated(tools, words, calls):
         if n == "tv_volume":
             a["action"] = live_tools.directed_volume(a["action"], trace)
             room_program.require(a["action"])
+        if (
+            n == "home_status"
+            and a.get("topic") == "climate"
+            and "room" not in a
+            and room_program.local_zone_question(words)
+        ):
+            a["room"] = "here"
         if n == "stopwatch":
             room_program.require(room_program.match_clock(words, a))
         if n == "timer":

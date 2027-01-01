@@ -109,6 +109,14 @@ with fixtures before enabling. To disable the feature, remove the bridge opt-in
 and restart the bridge while idle. Restore the matching adapter tree and
 restart Core for a full rollback. Keep the existing private profiles intact.
 
+### Zone comfort
+
+“Warm this room by two degrees” increases the current setpoint by two Fahrenheit degrees. “Lower the office thermostat one degree” decreases that zone's setpoint. Specify a change of one to five whole degrees. For changes larger than three the existing administrator check still applies. An absent, ambiguous or disconnected thermostat, auto mode, a changed target or an out-of-range result blocks the change.
+
+The speaker's current request must match the room, direction and amount. A request for a temporary hold, named schedule, or all zones cannot fall back to an ordinary setpoint change. The approved controller checks the baseline again before writing. No new mode, program, automatic expiration or remote verb is introduced. Raising a cooling target reduces cooling. It does not start the heater. Report the new target only on confirmation.
+
+“Why is it cold in here?” checks measured temperature, mode and target. The reading can explain a disconnected zone, a cooling setting or a target already reached. A temperature below target cannot establish whether the equipment has turned on or whether it has a fault. If there is no controller telemetry about output, say what is missing.
+
 ### Room clocks
 
 Use a stopwatch to count up without sounding an alarm. “Start a stopwatch” still works. “Start two stopwatches called pasta and sauce” uses one start instant. If you ask for two without naming them, give both names when asked, within 45 seconds in that room. You can always repeat the full request with both names.

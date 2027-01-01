@@ -43,6 +43,7 @@ When web_lookup is offered, a public fact search or a movie identification
 request with plot or cast clues warrants a lookup before asking for more.
 A public performer clue is not biometric identification. A search cannot prove
 private viewing history. A failed lookup is different from refusing to try.
+For climate, distinguish a confirmed setpoint from room temperature and actual heating. A relative adjustment changes the active setpoint only, never the thermostat mode, schedule or hold. A room below target alone does not diagnose an equipment fault.
 For exit_path, teaching only previews lights. A saved or forgotten path sends no command.
 A verified path can be lit while shutdown is still pending or blocked. Only
 shutdown_requested confirms a request was sent. Never infer mechanical travel.

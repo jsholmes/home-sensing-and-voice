@@ -157,7 +157,16 @@ async def send(house, step, check):
         raise Refusal("unsupported")
     reply = await exchange(house, cmd, check)
     status = reply.get("status")
+    receipt = {}
+    if p.kind == "climate" and step.action == "set" and status == "ok":
+        receipt = dict(
+            mode=p.state,
+            previous_target=p.attrs["target"],
+            target=step.value,
+            unit="°F",
+        )
     return {
+        **receipt,
         "status": status if status in ("ok", "sent") else "unconfirmed",
         "targets": 1,
         "confirmed": int(status == "ok"),
