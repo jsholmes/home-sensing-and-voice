@@ -38,6 +38,7 @@ TOOLS = {
     "find": "find_tv_app",
     "panel": "viewing_session",
     "position": "tv_position",
+    "preset": "movie_volume",
     "look": "room_lighting",
     "movie": "movie_night",
     "view": "viewing_session",
@@ -105,6 +106,7 @@ def tools_for(profile="cinema", *, media=True):
     tools.enable_programs(room_program.Stopwatch(), media=media)
     tools.enable_movie()
     tools.enable_receiver()
+    tools.enable_movie_levels()
     tools.enable_lighting()
     tools.enable_position()
     return tools
@@ -124,13 +126,13 @@ def operation(part):
         if not (
             sep
             and val
-            and field in {"kind", "year", "unseen_only", "app"}
+            and field in {"kind", "year", "unseen_only", "app", "volume"}
             and field not in args
         ):
             raise ValueError("bad fixture qualifier")
         args[field] = (
             int(val)
-            if field == "year"
+            if field in ("year", "volume")
             else (val == "yes" if field == "unseen_only" else val)
         )
     if name:
@@ -176,10 +178,13 @@ def operation(part):
                 "video": "query",
                 "music": "query",
                 "position": "seconds",
+                "preset": "level",
                 "movie": "dim",
                 "volume": "value",
             }[family]
-            args[field] = int(arg) if field in {"value", "seconds", "dim"} else arg
+            args[field] = (
+                int(arg) if field in {"value", "seconds", "dim", "level"} else arg
+            )
     return TOOLS[family], args
 
 
@@ -219,6 +224,10 @@ def supported(tools, calls, words):
             return "schema"
         if name == "tv_position" and (
             len(calls) != 1 or home_tools.position_request(words, tools.area) != args
+        ):
+            return "speech"
+        if name == "movie_volume" and (
+            len(calls) != 1 or not home_tools.volume_preference(words, tools.area, args)
         ):
             return "speech"
         if name == "room_lighting" and (
@@ -268,6 +277,8 @@ def supported(tools, calls, words):
             )
         if receiver and changes:
             return "speech"
+    if tools.movie_levels and changes and home_tools.preference_intent(words):
+        return "speech"
     if tools.lighting and changes and home_tools.lighting_request(words, tools.area):
         return "speech"
     if tools.position and changes and home_tools.position_request(words, tools.area):

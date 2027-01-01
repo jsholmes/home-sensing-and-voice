@@ -178,6 +178,7 @@ class Channel:
                             "home_control",
                             "room_prepare",
                             "room_lighting",
+                            "movie_volume",
                             "tv_position",
                             "movie_night",
                             "room_run",
@@ -201,6 +202,7 @@ class Channel:
                                 "home_control",
                                 "viewing_session",
                                 "room_lighting",
+                                "movie_volume",
                                 "tv_position",
                                 "tv_volume",
                             )

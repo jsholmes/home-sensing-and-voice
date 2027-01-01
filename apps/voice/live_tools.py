@@ -309,6 +309,7 @@ class Tools:
         self.lighting = False
         self.receiver = False
         self.position = False
+        self.movie_levels = False
         self.movie = False
         self.movie_ack = None
         self.startup_ack = None
@@ -517,6 +518,30 @@ class Tools:
             self.movie = True
             self.specs.append(home_tools.MOVIE_NIGHT)
 
+    def enable_movie_levels(self):
+        if self.movie and self.tv_volume and not self.movie_levels:
+            self.specs.append(home_tools.MOVIE_LEVEL)
+            self.movie_levels = True
+
+    async def level_preference(self, args):
+        if (
+            not self.movie_levels
+            or self.used
+            or self.broken
+            or self.looked_on_web
+            or self.searched
+            or self.video_lookups
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return {"status": "blocked", "dispatched": False}
+        words = await room_program.speech(self)
+        bound = home_tools.volume_preference(words, self.area, args)
+        self.used = True
+        if not bound or not self.turn.paired.is_set() or self.turn.finished.is_set():
+            return {"status": "need_explicit_request", "dispatched": False}
+        return await self._exchange("movie_volume", bound, "movie_volume")
+
     async def cinema(self, args):
         if (
             not self.movie
@@ -539,6 +564,8 @@ class Tools:
             if not spoken:
                 return {"status": "need_explicit_request", "dispatched": False}
             args = spoken
+        if "volume" in args and not self.movie_levels:
+            return {"status": "not_configured", "dispatched": False}
         if not self.turn.paired.is_set() or self.turn.finished.is_set():
             return {"status": "blocked", "dispatched": False}
         result = await self._exchange("movie_night", args, "movie_" + action)
@@ -764,6 +791,8 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "movie_volume":
+            return await self.level_preference(args)
         if name == "room_lighting":
             return await self.lighting_operation(args)
         if name == "tv_volume" and self.receiver:
@@ -1023,6 +1052,7 @@ class Tools:
                     "combined_control",
                     "viewing_session",
                     "tv_volume",
+                    "movie_volume",
                     "room_lighting",
                     "tv_position",
                 )

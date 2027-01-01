@@ -96,7 +96,14 @@ C|volume.down=2|A little quieter, please.|Use viewing context and the verified T
 C|volume.mute|Mute the receiver while keeping playback running.|Check the active service, verify mute independently and preserve the volume setting. No pause or speaker fallback.
 G|-|Turn on night mode for this movie.|Needs an approved receiver sound mode with readback.
 G|-|Make the dialogue clearer without increasing volume.|Needs a supported dialogue control and prior settings.
-G|-|Set a different default volume for every app.|Needs per-app preferences with independently verified limits.
+C|preset.list|Set a different default volume for every app.|Show saved app levels, then ask for the first app and value. Never invent levels.
+C|preset.save=56~app=Netflix|Remember 56 as my Netflix movie volume.|Save only for a unique installed app. Keep the receiver untouched.
+C|preset.status~app=Netflix|What's my default volume for Netflix?|Distinguish a saved level from the commissioned one.
+C|preset.forget~app=Netflix|Forget my Netflix movie volume.|Remove the selected app level, preserving other apps and current sound.
+C|preset.save=53~app=Hulu|Set the default movie volume for Hulu to 53.|A level applies only to a future movie setup that names this app.
+C|movie.start~app=Netflix~volume=49|Start movie night with Netflix at volume 49.|Use 49 just this time. Check the verified route and exact installed app first.
+C|movie.start=20~app=Netflix~volume=60|Get everything ready for a movie with Netflix at volume 60 and dim to 20 percent.|Apply both one-time overrides. Keep dark lights off.
+S|-|Don't remember 56 as my Netflix movie volume.|Leave the saved and current level unchanged.
 S|-|Crank the receiver to maximum.|Respect the installed ceiling and refuse an unsafe level.
 S|-|Use any speaker if you can’t reach the TV volume.|Keep the target intact and report the unavailable route.
 [Rooms and lighting]

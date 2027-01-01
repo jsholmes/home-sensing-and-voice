@@ -478,6 +478,8 @@ async def compatible(tools, proposals):
     if not changes:
         return True
     words = await speech(tools)
+    if getattr(tools, "movie_levels", False) is True and ht.preference_intent(words):
+        return False
     if getattr(tools, "lighting", False) is True and ht.protects_lighting_request(
         words, tools.area
     ):

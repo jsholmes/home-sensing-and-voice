@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 import logging
 import time
 
-from . import savant, television, tv_audio, viewing
+from . import movie_levels, savant, television, tv_audio, viewing
 from .home_model import Refusal
 
 _LOGGER = logging.getLogger(__name__)
@@ -17,7 +17,6 @@ WARMUP = 82
 POLL = 1.8
 APP_WAIT = 2.0
 MAX_AGE = 6 * 3600
-MOVIE = {"action": "movie", "room": "here"}
 START = {"action": "start", "source": "apple_tv"}
 
 
@@ -29,11 +28,15 @@ def require(ok, reason="changed"):
 def options(args):
     action = args.get("action")
     if action == "start":
-        require(not set(args) - {"action", "app", "dim"}, "invalid")
+        require(not set(args) - {"action", "app", "dim", "volume"}, "invalid")
         require(
             type(args.get("dim", 15)) is int and 1 <= args.get("dim", 15) <= 100,
             "invalid",
         )
+        if "volume" in args:
+            require(
+                type(args["volume"]) is int and 1 <= args["volume"] <= 65, "invalid"
+            )
         if "app" in args:
             app = args["app"]
             require(
@@ -84,6 +87,8 @@ class Record:
     held: tuple
     app: str | None
     dim: int
+    requested: int | None = None
+    level: int | None = None
     at: float = field(default_factory=time.monotonic)
     phase: str = "starting"
     stage: str = "route"
@@ -96,6 +101,14 @@ class Record:
     task: asyncio.Task | None = None
     done: list = field(default_factory=list)
     stop: bool = False
+
+    @property
+    def volume(self):
+        return self.held[2].movie if self.level is None else self.level
+
+    @property
+    def audio_request(self):
+        return dict(action="set", room="here", value=self.volume)
 
     def result(self):
         data = dict(
@@ -114,7 +127,7 @@ class Record:
         if self.phase == "ready":
             if self.app:
                 data["app"] = self.app
-            data["volume"] = self.held[2].movie
+            data["volume"] = self.volume
             if not self.limits:
                 data["dim"] = self.dim
         return dict(data, status="ok")
@@ -197,7 +210,9 @@ class Operation:
             )
             result = await tv_audio.read(self.route)
         else:
-            result = await tv_audio.volume(self.turn, MOVIE, held=self.tv, probe=True)
+            result = await tv_audio.volume(
+                self.turn, self.rec.audio_request, held=self.tv, probe=True
+            )
             require(isinstance(result, tv_audio.State), "unavailable")
         self.check()
         return result
@@ -326,14 +341,16 @@ class Operation:
         require(await self.source() == "apple_tv")
         if plan:
             require(self.app().app == plan.installed)
-        result = await tv_audio.volume(self.turn, MOVIE, held=self.tv, baseline=old)
+        result = await tv_audio.volume(
+            self.turn, self.rec.audio_request, held=self.tv, baseline=old
+        )
         require(
-            result.get("confirmed") is True and result.get("level") == self.route.movie,
+            result.get("confirmed") is True and result.get("level") == self.rec.volume,
             "unconfirmed",
         )
         r.done.append("volume")
         r.stage = "lights"
-        require((await self.verify_route(preset=True)).level == self.route.movie)
+        require((await self.verify_route(preset=True)).level == self.rec.volume)
         if plan:
             require(self.app().app == plan.installed)
         step = self.check_lamps(baseline)
@@ -559,7 +576,7 @@ class Operation:
                 expected != current.get(eid) for eid, (_, expected) in r.lights.items()
             )
             result["playback"] = self.state()
-            if result["manual_changes"] or now.muted or now.level != self.route.movie:
+            if result["manual_changes"] or now.muted or now.level != self.rec.volume:
                 result["adjusted"] = True
         return result
 
@@ -581,6 +598,8 @@ async def session(turn, args):
         ),
         "blocked",
     )
+    if "volume" in args:
+        movie_levels.verify_level(args["volume"], held[2])
     r = house.movies.get(house.here)
     if r:
         require(r.origin == turn.origin and r.held == held)
@@ -600,10 +619,11 @@ async def session(turn, args):
         if (
             not r.stop
             and action == "start"
-            and (r.app, r.dim)
+            and (r.app, r.dim, r.requested)
             == (
                 args.get("app"),
                 args.get("dim", 15),
+                args.get("volume"),
             )
         ):
             return r.result()
@@ -614,14 +634,15 @@ async def session(turn, args):
             source = await Operation(turn, r).source()
             if source != "off":
                 require(
-                    (r.app, r.dim) == (app, dim) and r.phase == "ready",
+                    (r.app, r.dim, r.requested) == (app, dim, args.get("volume"))
+                    and r.phase == "ready",
                     "active_session",
                 )
                 return await Operation(turn, r).report()
         if r and r.phase == "stopped" and r.lights:
             raise Refusal("restore_first")
         previous = r
-        r = Record(turn.origin, held, app, dim)
+        r = Record(turn.origin, held, app, dim, requested=args.get("volume"))
         if previous and previous.phase == "ready":
             # A separate shutdown may have left these lamps dimmed. Preserve
             # the original levels only if the exact fixtures are untouched.
@@ -648,6 +669,11 @@ async def session(turn, args):
     step = lamps(house, r.dim)
     with ExitStack() as locks:
         locks.enter_context(house.reserve((*held[0], *(p.eid for p in step.targets))))
+        if action == "start":
+            r.level = await movie_levels.target(turn, held, args)
+            turn.check()
+            house.verify()
+            require(viewing.resources(turn) == held and lamps(house, dim) == step)
         if action == "start" and "dim" not in args:
             from .light_memory import movie_limits
 

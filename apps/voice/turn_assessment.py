@@ -41,6 +41,8 @@ When web_lookup is offered, a public fact search or a movie identification
 request with plot or cast clues warrants a lookup before asking for more.
 A public performer clue is not biometric identification. A search cannot prove
 private viewing history. A failed lookup is different from refusing to try.
+For movie_volume, saved or forgotten refers to an app preference. Never treat
+it as an immediate change to speaker or TV volume.
 For room_lighting distinguish saved, forgotten and previewed lights from an actual
 change. The scope is lighting only. Undo requires a recent verified light operation
 and a matching room and baseline. Never infer full-room restoration.
@@ -267,6 +269,17 @@ def evidence(d):
                         and type(s.get("confirmed")) is int
                         and 0 <= s["confirmed"] <= s["targets"] <= total
                     ]
+        if (
+            item["name"] == "movie_volume"
+            and isinstance(c.get("arguments"), dict)
+            and isinstance(result, dict)
+        ):
+            a = c["arguments"].get("action")
+            if a in ("save", "list", "status", "forget"):
+                item["action"] = a
+                for key in ("saved", "forgotten"):
+                    if type(result.get(key)) is bool:
+                        item[key] = result[key]
         if (
             item["name"] == "room_lighting"
             and isinstance(c.get("arguments"), dict)

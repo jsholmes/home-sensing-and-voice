@@ -110,6 +110,35 @@ with fixtures before enabling. To disable the feature, remove the bridge opt-in
 and restart the bridge while idle. Restore the matching adapter tree and
 restart Core for a full rollback. Keep the existing private profiles intact.
 
+### Movie volume by app
+
+Use the paired movie room with a commissioned receiver and the movie
+volume feature advertised by both peers. The numbers use the controller
+slider. Only integer levels from one through the configured maximum
+(up to 65) can be set.
+
+* “Remember 56 as my Netflix movie volume.” This saves a preference
+  without touching equipment. Name one installed app and one level.
+  Giving a new value replaces just that app's preference.
+* “What’s my default volume for Netflix?” “List my app volume defaults.”
+  The list only names uniquely identified installed apps with saved
+  values. A missing catalog requires checking again when available.
+* “Start movie night with Netflix.” A saved value takes precedence over
+  the commissioned default only for a movie session naming the app.
+  An ordinary app launch leaves sound alone.
+* “Start movie night with Netflix at volume 49.” A one-time value wins.
+  It never replaces the saved level. A repeated setup call cannot change
+  the volume on an existing session. Use a normal receiver adjustment.
+* “Forget my Netflix movie volume.” A future setup uses the commissioned
+  level. This leaves any ongoing session and current receiver alone.
+
+Stored values are indexed by hashes of the speaker, area, route and app
+label in a private HA file, `.storage/jarvis_input.movie_levels.<entry id>`.
+App names must resolve uniquely at use time. Mute, source checks, verified
+readback and manual adjustments take precedence. A changed receiver or
+room does not inherit these preferences. To roll back, restore both peers
+and remove the new module from the old adapter. Retain the private store.
+
 ### Lighting memory
 
 The `room_lighting` tool needs paired version 1 for lighting, a verified

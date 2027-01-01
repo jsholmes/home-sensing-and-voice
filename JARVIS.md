@@ -39,6 +39,8 @@ The paired path checks the originating device and active Assist run before strea
 
 Use the [household field guide](apps/voice/HOUSEHOLD_GOALS.md) to audit a request, inspect the two synthetic capability profiles and simulate program branches without any access to the house. Keep first tool proposals, completed device actions and physical verification separate.
 
+For [movie volume defaults](apps/voice/NATIVE_ASSIST.md#movie-volume-by-app), run `test_movie_levels` and check the temporary HA store using `check_assist_core.py`. A saved app preference must never send a receiver command on its own.
+
 For [lighting memory](apps/voice/NATIVE_ASSIST.md#lighting-memory), simulate saved looks, a changed light roster, spoken overrides and an expired undo with `test_lighting_memory`. Include the private storage check in `check_assist_core.py`. A lighting snapshot never authorizes changes to another device class.
 
 For [receiver audio](apps/voice/NATIVE_ASSIST.md#sound-for-a-movie-or-console) test the real binding on synthetic console and player routes with `test_receiver`. A read of the active source cannot establish that a game launched. A mute command never implies permission to switch inputs, unmute above a limit or pause playback.

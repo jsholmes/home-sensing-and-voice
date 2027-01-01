@@ -322,6 +322,105 @@ def viewing_effect(
     return {"source": intent, **({"_from": previous} if previous else {})}
 
 
+MOVIE_LEVEL_RULES = """
+Use movie_volume alone to save, read or forget a default movie volume for a particular installed TV app in this room.
+For "Remember 56 as my Netflix movie volume" use save, app Netflix, level 56.
+For "What’s my default volume for Netflix?" use status. For "List my app volume defaults" use list.
+For "Set a different default volume for every app" list current defaults then ask for one app and level. Never guess.
+A preference never starts equipment or changes current sound. Defaults apply only when setting up movie night naming that app.
+For "start movie night with Netflix at volume 49" call movie_night start with app Netflix and volume 49, one time only.
+For an immediate adjustment, use tv_volume. Never use it to remember a setting. The site volume limit still applies.
+"""
+
+
+def preference_intent(text):
+    if not isinstance(text, str):
+        return False
+    text = " ".join(text.casefold().replace("’", "'").split())
+    return bool(
+        re.search(
+            r"\b(?:default[s]?|remember|forget|save|saved|always|preset|preferred|preference|every time|from now on)\b",
+            text,
+        )
+        and re.search(r"\b(?:volume|sound level|loudness)\b", text)
+    )
+
+
+def volume_preference(words, area, arguments):
+    if (
+        not isinstance(words, str)
+        or not area
+        or len(words) > 200
+        or re.search(r"[^a-zA-Z0-9 ?!.,’'+-]|\d[.,]\d|-\s*\d", words)
+        or not isinstance(arguments, dict)
+        or not validate(MOVIE_LEVEL["parameters"], arguments)
+    ):
+        return
+    text = " ".join(
+        re.sub(
+            r"[,.?!]", " ", words.casefold().replace("’", "'").replace("+", " plus ")
+        ).split()
+    )
+    text = re.sub(
+        r"^(?:(?:hey jarvis|jarvis|okay|ok|please|can you|could you|would you) )+",
+        "",
+        text,
+    )
+    text = re.sub(r"(?: (?:please|thanks|for me))+$", "", text)
+    text = re.sub(
+        rf" (?:here|in here|in (?:the )?{re.escape(area.casefold())})$", "", text
+    )
+    if re.fullmatch(
+        r"(?:(?:list|show|read|what are) (?:me )?(?:my |the )?(?:saved )?(?:app|movie|per[- ]app) volume (?:defaults|settings|presets)|set a different default volume for every app)",
+        text,
+    ):
+        return arguments if arguments == {"action": "list"} else None
+    app = arguments.get("app")
+    if (
+        type(app) is not str
+        or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9 +'-]{0,47}", app)
+        or re.search(
+            r"\b(?:and|then|or|all|any|every|app store|except|not|never|forget|save|please|default|volume|other|movie|change|to|in|set|this)\b",
+            app,
+            re.I,
+        )
+    ):
+        return
+    name = " ".join(app.replace("+", " plus ").casefold().split())
+    pattern = {
+        "max": r"(?:hbo )?max",
+        "hbo max": r"(?:hbo )?max",
+        "prime video": r"(?:amazon )?prime video",
+        "youtube": r"you ?tube",
+    }.get(name, re.escape(name))
+    subject = rf"(?:{pattern}(?:'s)? (?:default |saved |preferred )?(?:movie )?volume|(?:default |saved |preferred )?(?:movie )?volume for {pattern})"
+    if m := re.fullmatch(
+        rf"(?:remember|save|use) (\d{{1,2}}) as (?:my |the )?{subject}", text
+    ):
+        action = "save"
+    elif (
+        m := re.fullmatch(
+            rf"(?:set|change|make|save) (?:my |the )?{subject} (?:to |at )?(\d{{1,2}})",
+            text,
+        )
+    ) and re.search(r"\b(?:default|saved|preferred|save)\b", text):
+        action = "save"
+    elif re.fullmatch(rf"(?:forget|remove|clear) (?:my |the )?{subject}", text):
+        action = "forget"
+    elif re.fullmatch(
+        rf"(?:what is|what's|whats|read|show|check|tell me) (?:my |the )?{subject}",
+        text,
+    ) and re.search(r"\b(?:default|saved|preferred|movie)\b", text):
+        action = "status"
+    else:
+        return
+    expected = {"action": action, "app": app}
+    if action == "save":
+        expected["level"] = int(m[1])
+    if expected == arguments:
+        return expected
+
+
 LIGHTING_RULES = """
 For remembered lights use room_lighting alone. This is a real, editable lighting memory per speaker and area.
 "Save the way this room looks right now as Reading" is save name Reading.
@@ -840,6 +939,21 @@ def position_request(text, area):
                 return {"action": action, "seconds": n}
 
 
+MOVIE_LEVEL = tool(
+    "movie_volume",
+    "Remember, query or forget one installed app's default movie volume here, or list current defaults. Does not start the room or change current sound.",
+    obj(
+        {
+            "action": choices("save", "status", "forget", "list"),
+            "app": {"type": "string", "description": "Exact TV app, unless listing."},
+            "level": {
+                "type": "integer",
+                "description": "Only save an explicitly spoken whole controller level.",
+            },
+        },
+        "action",
+    ),
+)
 MOVIE_NIGHT = tool(
     "movie_night",
     "One local movie session. Use start for movie night or full Apple TV + app + dim + movie volume. "
@@ -853,6 +967,10 @@ MOVIE_NIGHT = tool(
             "app": {
                 "type": "string",
                 "description": "Only a named streaming app, never a title.",
+            },
+            "volume": {
+                "type": "integer",
+                "description": "One-time explicit movie volume in controller units. Only if spoken.",
             },
             "dim": {
                 "type": "integer",
@@ -890,6 +1008,10 @@ def bind_movie(text, area, args):
         return {"max": "hbo max", "amazon prime video": "prime video"}.get(name, name)
 
     if "app" in args and key(args["app"]) != key(spoken.get("app", "")):
+        return
+    if "volume" in args and (
+        args["action"] != "start" or args["volume"] != spoken.get("volume")
+    ):
         return
     if "dim" in args and (
         args["action"] != "start" or args["dim"] != spoken.get("dim", 15)
@@ -949,6 +1071,16 @@ def movie_request(text, area, app_hint=None):
         t,
     ):
         return {"action": "resume"}
+    volume = None
+    loud = re.search(
+        r"(?:^| )(?:and )?(?:at (?:a )?volume(?: of)?|set (?:movie )?volume to|use volume|with volume|volume) (\d{1,2})(?= |$)",
+        t,
+    )
+    if loud:
+        volume = int(loud[1])
+        if not 1 <= volume <= 65:
+            return
+        t = " ".join((t[: loud.start()] + " " + t[loud.end() :]).split())
     level = None
     pct = re.search(
         r"(?:^| )(?:and )?(?:dim|set)(?: (?:lights|lighting|room))? to (\d{1,3}|fifteen|twenty|ten)(?: percent)?(?: and)?(?= |$)",
@@ -1041,6 +1173,8 @@ def movie_request(text, area, app_hint=None):
     result = {"action": "start"}
     if app:
         result["app"] = app
+    if volume is not None:
+        result["volume"] = volume
     if level:
         result["dim"] = level
     return result
@@ -1306,7 +1440,8 @@ def writes(name, args):
     if not isinstance(args, dict):
         return False
     return (
-        name in ("room_program", "stopwatch", "tv_position", "room_lighting")
+        name
+        in ("room_program", "stopwatch", "tv_position", "room_lighting", "movie_volume")
         or (
             name in ("viewing_session", "movie_night")
             and args.get("action") != "status"
