@@ -1,0 +1,41 @@
+JARVIS.md
+  s_6cf5b9998f878d::t_7693001057f0f3 93
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_b547936adc48c9 345-352
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_462e4d3528b1f5 1819
+apps/voice/household_goals.py
+  s_6cf5b9998f878d::t_119a1f0ee01fba 259-264
+apps/voice/household_goals.txt
+  s_6cf5b9998f878d::t_772f455ae29ea3 44-45
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_599e8ef99cf14f 57-60,111,550-596,686-687,822-826
+apps/voice/test_film_start.py
+  s_6cf5b9998f878d::t_c2cbd7d3c434f4 97-131
+apps/voice/test_paired_tools.py
+  s_6cf5b9998f878d::t_ebaa8a124e6fae 340-342
+apps/voice/test_room_program.py
+  s_6cf5b9998f878d::t_938d4847f4786f 151-202,449-475,567-576
+apps/voice/test_video.py
+  s_6cf5b9998f878d::t_26990272f4bf02 33-34,218-342,458-465
+apps/voice/turn_assessment.py
+  s_6cf5b9998f878d::t_9ddc3b0fd2097a 64
+apps/voice/video_catalog.py
+  s_6cf5b9998f878d::t_15e8f1a9f4bd2b 31-32,173-176,208,256-263,295-307,378-400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ccdf3a113895247b1afc4b127d715787b9e3df80",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
