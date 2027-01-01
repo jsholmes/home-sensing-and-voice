@@ -76,10 +76,10 @@ A wrong choice should show up as rejected packets. Check all five against real b
 | Fault | Result |
 |---|---|
 | Noise or damage | Move on one byte and look for the next magic word. Never skip by a length that may be damaged. |
-| Impossible length, count or profile | Rejected as soon as the header or a record header shows it |
+| Impossible length, count or profile | Rejected as soon as the header or a record header shows it. The remaining records must fit in some order, with room for the points and at most 31 padding bytes. |
 | No point record, even with a count of zero | Rejected. TI does not say this means no points. Only a point record with its scales and no points is a fresh empty frame. |
 | Unknown type, mismatched count or bad value | The whole packet is rejected |
-| Bytes missing, so a packet runs into the next one | The damaged packet is rejected and the next one is kept |
+| Bytes missing, so a packet runs into the next one | If the next boundary is recognizable, the decoder rejects the damaged packet and tries the next one |
 | Repeated or lower packet number | Dropped. Counted as `duplicates` or `older`. |
 | Source restarted | The caller runs `restart()` |
 | End of stream | The caller runs `finish()`, which gives up on a cut packet and searches behind it |
@@ -90,10 +90,10 @@ A packet may be at most 8192 bytes, which is our limit. The decoder takes up to 
 
 - **Restarts are never guessed.** A replay, damage and a restart can all produce the same numbers. Without `restart()`, lower numbers are dropped and the view goes stale. A damaged number that is too high has the same effect until the stream passes it or the caller restarts.
 - **Empty your own input before `restart()`.** It drops the decoder's partial bytes. Old bytes fed afterwards look like the new session, and a high old number then blocks the real one.
-- **The magic word can be ordinary data.** It marks a new packet inside another only when a possible header follows or it crosses the end. A payload holding a whole possible header looks the same as a swallowed packet, so the outer packet is refused.
-- **Some good packets wait.** If a packet ends in bytes that could start the magic word, it is held until more bytes arrive or `finish()` is called.
+- **The magic word can be ordinary data.** It marks a new packet inside another only when the SDK version or the platform follows in its place, or when it crosses the end. The new packet need not be acceptable itself. A payload holding the same bytes looks like a swallowed packet, so the outer packet is refused.
+- **Some good packets wait.** If a packet ends in a possible marker, it waits for up to 19 more bytes or a call to `finish()`.
 - **Lost padding costs the packet.** The missing byte could equally have been in a point.
-- **A cut packet can hold up the next ones** until its stated length arrives or `finish()` is called.
+- **A cut packet can hold up the next ones** until its stated length arrives or `finish()` is called. This needs a length that its records could still fill.
 
 Held packets keep their own time. Each has the `offset` of its first byte, and the caller looks up when that byte arrived. The fixture's `Source` shows how. A packet released 2 s late is therefore stale on arrival.
 
@@ -113,6 +113,7 @@ The known-answer packet was typed by hand from TI's tables, and its coordinates 
 
 - **Agreement with real firmware.** No published sample packet was found. TI's server refused the `.cfg` file, so its settings and the scale values a board sends are unconfirmed.
 - **Undetected damage.** Packets have no checksum, so a changed value that is still possible is accepted. `test_a_changed_value_can_go_unnoticed` shows one.
+- **Two faults together.** If a packet is cut short and the next one has lost its magic word, or both its version and platform, nothing marks the boundary. Bytes of the next packet can then be read as points. The same can happen at `finish()` if the stream ends before either mark arrives.
 - **A live restart signal.** Something outside the decoder must know that the source reopened.
 - **Acquisition time.** The device clock cannot be compared with host time. A live adapter would have only the arrival time of a packet's first byte, which understates age.
 - **Real scenes in the explorer.** Its receiver rejects a whole frame over 256 points or with any point outside the room, and the format allows 300. The fixture sends 4 packets a second. TI lists a 50 ms frame, or 20 a second.

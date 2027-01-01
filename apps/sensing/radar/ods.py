@@ -8,7 +8,9 @@ Packets have no checksum, so a changed value that stays plausible goes unnoticed
 import math
 import struct
 from collections import Counter
+from collections.abc import Container
 from dataclasses import dataclass
+from itertools import combinations
 
 MAGIC = bytes.fromhex("0201040306050807")
 HEADER = struct.Struct("<8s8I")
@@ -24,6 +26,8 @@ CHUNK = 4096  # Input is taken in pieces this size to bound the buffer
 
 POINTS, TARGETS, INDEX, HEIGHT, PRESENCE = 1020, 1010, 1011, 1012, 1021
 TYPES = (POINTS, TARGETS, INDEX, HEIGHT, PRESENCE)
+TARGET_BYTES, HEIGHT_BYTES, PRESENCE_BYTES = 112, 12, 4
+ALIGNMENT = 32
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,8 +71,37 @@ class _Reject(Exception):
     """The argument is one of a fixed set of reasons."""
 
 
-def _pad(size: int) -> int:
-    return (size + 31) // 32 * 32
+def _check_total(total: int, at: int, left: int, points: int, found: Container[int]) -> None:
+    """Can `left` more records after byte `at` fill exactly this packet, in any order?
+
+    One of them must be the points if those have not been seen.
+    """
+    others = left - (POINTS not in found)
+    if others < 0:  # Silence about points is not a report of none
+        raise _Reject("no points record")
+    at += left * TLV.size
+    if POINTS not in found:
+        at += UNITS.size + points * POINT.size
+    if total % ALIGNMENT or total > MAX_PACKET or at > total:
+        raise _Reject("packet length")
+
+    # At most six sets of optional records. Targets come in 112-byte steps.
+    # Heights and index IDs can fill any smaller gap to within the padding
+    # allowance, so taking as many whole targets as fit is sufficient.
+    optional = (kind for kind in TYPES if kind != POINTS and kind not in found)
+    for kinds in combinations(optional, others):
+        gap = total - at - (PRESENCE_BYTES if PRESENCE in kinds else 0)
+        if gap < 0:
+            continue
+        if TARGETS in kinds:
+            gap %= TARGET_BYTES
+        if HEIGHT in kinds:
+            gap %= HEIGHT_BYTES
+        if INDEX in kinds:
+            gap = max(0, gap - MAX_POINTS)
+        if gap < ALIGNMENT:
+            return
+    raise _Reject("packet length")
 
 
 def _header(data: bytes) -> tuple[int, int, int]:
@@ -80,9 +113,7 @@ def _header(data: bytes) -> tuple[int, int, int]:
         raise _Reject("point count")
     if records > len(TYPES):
         raise _Reject("tlv count")
-    least = _pad(HEADER.size + records * TLV.size + UNITS.size + points * POINT.size)
-    if total % 32 or not least <= total <= MAX_PACKET or (records == 1 and total != least):
-        raise _Reject("packet length")
+    _check_total(total, HEADER.size, records, points, ())
     return total, points, records
 
 
@@ -92,8 +123,8 @@ def _length_ok(kind: int, length: int) -> bool:
     if kind == INDEX:  # One byte per point of the previous packet
         return length <= MAX_POINTS
     if kind == PRESENCE:
-        return length == 4
-    return length % (112 if kind == TARGETS else 12) == 0
+        return length == PRESENCE_BYTES
+    return length % (TARGET_BYTES if kind == TARGETS else HEIGHT_BYTES) == 0
 
 
 def _points(body: bytes) -> tuple[RadarPoint, ...]:
@@ -116,16 +147,14 @@ def _points(body: bytes) -> tuple[RadarPoint, ...]:
 def _layout(data: bytearray) -> tuple[int, bytes] | None:
     """Total length and the point record, or None until all of it has arrived.
 
-    Each record header is checked as it arrives. The last one settles the total, so a
-    damaged total is never waited for.
+    Each record header is checked as it arrives, leaving room for the records still to
+    come. A total that they cannot fill is never waited for.
     """
     if len(data) < HEADER.size:
         return None
     total, points, records = _header(data[: HEADER.size])
     at, found = HEADER.size, {}
-    for _ in range(records):
-        if at + TLV.size > total:
-            raise _Reject("tlv length")
+    for left in reversed(range(records)):
         if len(data) < at + TLV.size:
             return None
         kind, length = TLV.unpack_from(data, at)
@@ -138,34 +167,36 @@ def _layout(data: bytearray) -> tuple[int, bytes] | None:
             raise _Reject("point count")
         found[kind] = slice(at, at + length)
         at += length
-    if POINTS not in found:  # Silence about points is not a report of none
-        raise _Reject("no points record")
-    if _pad(at) != total:
-        raise _Reject("packet length")
+        _check_total(total, at, left, points, found)
     return (total, bytes(data[found[POINTS]])) if len(data) >= total else None
+
+
+def _boundary(head: bytes) -> bool | None:
+    """Does this magic word start a packet, whether or not that packet is acceptable?
+
+    Either the SDK or the platform is enough, so damage to one cannot hide it. None
+    means more bytes could tell. That takes at most 20.
+    """
+    sdk, platform = head[10:12], head[16:20]
+    marks = SDK.to_bytes(2, "little"), PLATFORM.to_bytes(4, "little")
+    if sdk == marks[0] or platform == marks[1]:
+        return True
+    return None if marks[0].startswith(sdk) or marks[1].startswith(platform) else False
 
 
 def _swallowed(data: bytearray, total: int, final: bool) -> bool | None:
     """Did bytes go missing, so that this packet runs into the next one?
 
-    The magic word alone can be ordinary payload. It counts only with a possible header
-    behind it, or when it crosses the end of the packet. None means more bytes could
-    tell. At the end of the stream, a matching SDK version is enough.
+    The magic word alone can be ordinary payload. It counts only when it starts a packet
+    or crosses the end of this one. None means more bytes could tell.
     """
     waiting = False
     at = data.find(MAGIC, 1, total)
     while at >= 0:
-        head = data[at : at + HEADER.size]
-        if len(head) == HEADER.size:
-            try:
-                _header(head)
-                return True
-            except _Reject:
-                pass
-        elif SDK.to_bytes(2, "little").startswith(bytes(head[10:12])):
-            if final and len(head) >= 12:
-                return True
-            waiting = True
+        boundary = _boundary(bytes(data[at : at + 20]))
+        if boundary:
+            return True
+        waiting = waiting or boundary is None
         at = data.find(MAGIC, at + 1, total)
     for inside in range(1, len(MAGIC)):
         tail = bytes(data[total - inside : total - inside + len(MAGIC)])
@@ -211,7 +242,7 @@ class Decoder:
             # A marker near the end may already have borrowed part of the next
             # chunk. Count that lookahead against the same buffer budget.
             room = MAX_PACKET + CHUNK - self.buffered
-            assert room > 0  # Deciding a marker takes at most one more header
+            assert room > 0  # Deciding a marker takes fewer than 20 more bytes
             end = start + min(CHUNK, room)
             self._buffer += data[start:end]
             start = end

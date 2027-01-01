@@ -1,6 +1,7 @@
 import math
 import struct
 import unittest
+from itertools import permutations
 
 from apps.sensing.radar import ods_fixture
 from apps.sensing.radar.__main__ import page
@@ -159,6 +160,19 @@ class RejectTest(unittest.TestCase):
             self.rejected(packet(1, [], [tlv(kind, bytes(size))]), "tlv length")
         self.rejected(packet(1, [], [tlv(1021, bytes(4))] * 2), "tlv type")
 
+    def test_records_may_come_in_any_order(self) -> None:
+        points = [(0.0, 2.0, 0.0)] * 3
+        extra = [tlv(1010, bytes(224)), tlv(1011, bytes(300)), tlv(1012, bytes(24)),
+                 tlv(1021, bytes(4))]  # fmt: skip
+        for count in range(5):
+            data = packet(1, points, extra[:count])
+            end = 40 + 28 + 8 * len(points)
+            tail = data[end + sum(map(len, extra[:count])) :]
+            for order in permutations([data[40:end], *extra[:count]]):
+                got, decoder = decode(data[:40] + b"".join(order) + tail)
+                self.assertEqual([len(p.points) for p in got], [3])
+                self.assertEqual(decoder.discarded, 0)
+
     def test_only_an_explicit_point_record_can_be_empty(self) -> None:
         empty = packet(1, [])
         self.assertEqual(decode(empty)[0][0].points, ())
@@ -206,11 +220,67 @@ class RecoveryTest(unittest.TestCase):
         later = b"".join(frames(8, 9))
         self.assertEqual(numbers(patch(KNOWN, 12, MAX_PACKET) + later), [8, 9])
         two = packet(7, [(0.0, 2.0, 0.0)], [tlv(1010, bytes(112))])
-        for head, total in ((KNOWN, 128), (KNOWN, MAX_PACKET), (two, 64), (two, 225)):
+        for head, total in (
+            (KNOWN, 128), (KNOWN, MAX_PACKET), (two, 64), (two, 225), (two, MAX_PACKET + 32),
+        ):  # fmt: skip
             _, decoder = decode(patch(head, 12, total)[:40])
             self.assertEqual(dict(decoder.rejects), {"packet length": 1}, total)
         # With more records the last record header settles the total.
         self.assertEqual(numbers(patch(two, 12, MAX_PACKET) + later), [8, 9])
+
+    def test_a_following_packet_never_lends_its_bytes_as_points(self) -> None:
+        # The next packet is itself refused, but it still shows where the first one ends.
+        a, good, last = (packet(n, [(0.0, 2.0, 0.0)]) for n in (1, 2, 3))
+        presence = patch(packet(2, [])[:40], 12, 64) + tlv(1021, bytes(4)) + bytes(12)
+        refused = [presence, patch(good, 8, 0x03060000), patch(good, 16, 0xA1843)]
+        refused += [patch(good, 12, total) for total in (0, 64, MAX_PACKET, 2**32 - 1)]
+        refused += [patch(good, 28, 301), patch(good, 32, 0), patch(good, 36, 1)]
+        for case, b in enumerate(refused):
+            for cut in range(len(a)):
+                self.assertEqual(numbers(a[:cut] + b + last), [3], (case, cut))
+            data = a[:68] + b + last
+            intact = decode(data)[1]
+            for cut in range(len(data) + 1):
+                decoder = Decoder()
+                got = decoder.feed(data[:cut]) + decoder.feed(data[cut:])
+                self.assertEqual([p.number for p in got], [3], (case, cut))
+                self.assertEqual(decoder.rejects, intact.rejects, (case, cut))
+            source, rx, seen = ods_fixture.Source(), Receiver(), []
+            for at, part in ((0, a[:68]), (250, b), (500, last)):
+                for frame in source.send(part, at):
+                    rx.receive(frame, at)
+                seen.append((rx.view(at).status, rx.frame and rx.frame.seq))
+            self.assertEqual(seen, [("missing", None), ("missing", None), ("points", 3)])
+
+    def test_a_boundary_with_both_marks_damaged_goes_unnoticed(self) -> None:
+        # The known limit: nothing is left to tell this header from payload.
+        a, b = packet(1, [(0.0, 2.0, 0.0)])[:68], packet(2, [])
+        self.assertEqual(numbers(a + patch(patch(b, 8, 0), 16, 0)), [1])
+
+    def test_impossible_record_is_refused_at_its_header(self) -> None:
+        later = b"".join(frames(2, 3, 4))
+
+        def start(points: int, records: int, *sizes: tuple[int, int]) -> bytes:
+            head = struct.pack("<8s8I", MAGIC, 0x03050004, MAX_PACKET, 0xA6843, 1, 0,
+                               points, records, 0)  # fmt: skip
+            return head + b"".join(
+                struct.pack("<II", kind, size) + bytes(size if i < len(sizes) - 1 else 0)
+                for i, (kind, size) in enumerate(sizes)
+            )
+
+        for bad in (
+            # At least 3277 payload bytes would remain for one optional record.
+            # Only targets could be that long, and 29 leave 60 bytes of padding.
+            start(0, 3, (1012, 4800)),
+            start(300, 2, (1010, 8064)),  # No room for the points
+            start(300, 2, (1010, 112)),  # Too much room: only the points are left
+            start(0, 3, (1010, 8064), (1012, 0)),  # The points would end 32 bytes early
+            start(5, 5, (1010, 8064)),  # No room for four more record headers
+            start(0, 4, (1010, 112), (1012, 12)),  # Presence, index and points are small
+        ):
+            _, decoder = decode(bad)
+            self.assertEqual(dict(decoder.rejects), {"packet length": 1}, bad[24:56])
+            self.assertEqual(numbers(bad + later), [2, 3, 4])
 
     def test_lost_padding_is_noticed_wherever_the_bytes_are_split(self) -> None:
         a, b = frames(1, 2)
@@ -223,9 +293,11 @@ class RecoveryTest(unittest.TestCase):
 
     def test_finish_refuses_a_packet_that_swallowed_a_cut_one(self) -> None:
         a, b = frames(1, 2)
-        for size, kept in ((11, [1]), (12, []), (39, [])):
-            # Under 12 bytes of the next packet, no version is left to recognise it.
-            got, decoder = decode(a[: len(a) - size] + b[:size])
+        other = patch(b, 8, 0x03060000)  # Only its platform is left to recognise
+        for end, size, kept in (
+            (b, 11, [1]), (b, 12, []), (b, 39, []), (other, 19, [1]), (other, 20, []),
+        ):  # fmt: skip
+            got, decoder = decode(a[: len(a) - size] + end[:size])
             self.assertEqual(got, [])
             self.assertEqual([p.number for p in decoder.finish()], kept, size)
 
@@ -271,18 +343,19 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual((got.points[0].y, decoder.rejects.total()), (3 + 1 / 256, 0))
 
     def test_lookahead_stays_within_the_buffer_limit(self) -> None:
-        # Last eight index IDs match the marker. One byte will settle the header.
+        # The last eight index IDs match the marker. With a damaged version behind it,
+        # only the platform can settle it, which takes the longest.
         full = packet(1, [(0.0, 2.0, 0.0)] * MAX_POINTS, [
             tlv(1010, bytes(112 * 50)), tlv(1011, bytes(100) + MAGIC),
         ])
         self.assertEqual(len(full), MAX_PACKET)
+        damaged = patch(KNOWN, 8, 0x03060000)
         decoder = Decoder()
-        self.assertEqual(decoder.feed(full + KNOWN[8:39]), [])
-        self.assertEqual(decoder.buffered, MAX_PACKET + 31)
-        batch = KNOWN[39:] + bytes(CHUNK - len(KNOWN[39:]))
-        got = decoder.feed(batch)
-        self.assertEqual([(p.number, p.offset) for p in got], [(7, MAX_PACKET - 8)])
-        self.assertLessEqual(decoder.peak, MAX_PACKET + CHUNK)
+        self.assertEqual(decoder.feed(full + damaged[8:19]), [])
+        self.assertEqual(decoder.buffered, MAX_PACKET + 11)
+        got = decoder.feed((damaged[19:] + KNOWN).ljust(CHUNK, b"\0"))
+        self.assertEqual([(p.number, p.offset) for p in got], [(7, MAX_PACKET - 8 + 96)])
+        self.assertEqual(decoder.peak, MAX_PACKET + CHUNK)
 
     def test_buffer_stays_bounded(self) -> None:
         self.assertEqual((MAX_POINTS, MAX_PACKET, CHUNK), (300, 8192, 4096))
