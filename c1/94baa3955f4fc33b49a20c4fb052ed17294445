@@ -1,0 +1,67 @@
+JARVIS.md
+  s_a9f985d290af2b::t_1b13913b738f92 40-41
+apps/voice/NATIVE_ASSIST.md
+  s_a9f985d290af2b::t_1ac9c674015839 40-84
+apps/voice/PAIRED.md
+  s_a9f985d290af2b::t_8f86b0422e36d8 33
+apps/voice/console/app.js
+  s_6cf5b9998f878d::t_b0cbc6e28325f5 132-136
+apps/voice/home_assistant/custom_components/jarvis_input/home_runtime.py
+  s_6cf5b9998f878d::t_8a474eb5280bec 29,112,432,439-457
+apps/voice/home_assistant/custom_components/jarvis_input/link.py
+  s_6cf5b9998f878d::t_be8418fbb22153 179-180,193-195
+apps/voice/home_assistant/custom_components/jarvis_input/room_program.py
+  s_6cf5b9998f878d::t_636ea0184d4403 1-323
+apps/voice/home_assistant/custom_components/jarvis_input/stt.py
+  s_6cf5b9998f878d::t_003be1a06edde9 162
+apps/voice/home_assistant/custom_components/jarvis_input/television.py
+  s_6cf5b9998f878d::t_19f43737d55c4c 77-78,91,246-267,287-292
+apps/voice/home_assistant/custom_components/jarvis_input/viewing.py
+  s_6cf5b9998f878d::t_55f2a3f74cc59a 4,224-244,312-316,340-341,343-344,415-418,439-440,442-443
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_9d8a1c49a53d51 49,244-249,593-594,597-598
+apps/voice/live.py
+  s_6cf5b9998f878d::t_7e5894f40e6724 209-213,643-650
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_4147669ad02a63 427-448,467,474-502,679-681,693-703,839-845
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_8a0972e7527f06 13,16,300-302,343-362,499-501,580-608,819-821,874-875
+apps/voice/review_turns.py
+  s_6cf5b9998f878d::t_afe6c77ce16270 32-36,130-131,279-280
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_19ce014d731965 1-534
+apps/voice/test_combined.py
+  s_6cf5b9998f878d::t_447a04e4528760 129-144
+apps/voice/test_paired_tools.py
+  s_6cf5b9998f878d::t_1a4fe2082ec9c3 404,417,490-573
+apps/voice/test_room_program.py
+  s_6cf5b9998f878d::t_7aca3cedbe1a6b 1-392
+apps/voice/test_television.py
+  s_6cf5b9998f878d::t_ede18f6980d613 141-171
+apps/voice/turn_assessment.py
+  s_6cf5b9998f878d::t_873afee4c55909 64-68,118,121-177,478,489-493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c194baa3955f4fc33b49a20c4fb052ed17294445",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_a9f985d290af2b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2876b-f073-79d2-a571-17216ee47165",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
