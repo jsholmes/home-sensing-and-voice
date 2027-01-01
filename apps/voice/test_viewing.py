@@ -4,7 +4,7 @@ import unittest
 
 import home_tools
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import json
 from pathlib import Path
 import tempfile
@@ -180,9 +180,9 @@ class Session(unittest.IsolatedAsyncioTestCase):
             f"<list><name>{v[1]}</name><rename>{v[2]}</rename></list>"
             for v in (INPUTS["ps5"], INPUTS["xbox"])
         )
-        return state(94, source=self.source).replace(
-            b"</functionrename>", extra.encode() + b"</functionrename>"
-        )
+        return state(
+            94, source=self.source, power=getattr(self, "power", "ON")
+        ).replace(b"</functionrename>", extra.encode() + b"</functionrename>")
 
     async def control(self, house, command, check):
         check()
@@ -221,6 +221,7 @@ class Session(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(viewing.load(folder, self.policy), PROFILE)
             for bad in (
                 {"receiver": "wrong"},
+                {"startup": 1},
                 {"room": "Other"},
                 {"device": "substitute"},
                 {"inputs": {"apple_tv": ["a", "b", "c"], "xbox": ["a", "d", "e"]}},
@@ -232,6 +233,170 @@ class Session(unittest.IsolatedAsyncioTestCase):
                     viewing.load(folder, self.policy)
         self.assertTrue(viewing.enabled(self.policy, ORIGIN))
         self.assertFalse(viewing.enabled(self.policy, ("other", SPEAKER, ROOM)))
+
+    def use_start(self):
+        self.policy["viewing"] = replace(PROFILE, startup=True)
+        self.status = OFF.copy()
+        self.power = "OFF"
+
+    async def test_start_needs_explicit_opt_in_source_and_receiver(self):
+        self.assertEqual((await self.request("apple_tv", "start"))["status"], "invalid")
+        self.use_start()
+        self.assertEqual(viewing.version(self.policy, ORIGIN), 3)
+        for value in ("current", "game", "other", None):
+            self.assertEqual((await self.request(value, "start"))["status"], "invalid")
+        self.assertFalse(self.log)
+        self.power = "ON"
+        self.assertNotEqual((await self.request("ps5", "start"))["status"], "sent")
+        self.power = "OFF"
+        self.identity = b"<wrong/>"
+        self.assertNotEqual((await self.request("ps5", "start"))["status"], "sent")
+        self.assertEqual(self.log, ["view-status"] * 2)
+        self.hass.services.async_call.assert_not_awaited()
+        self.use_panel()
+        self.assertEqual((await self.request("apple_tv", "start"))["status"], "invalid")
+
+    async def test_start_checks_actual_route_and_never_retries(self):
+        self.use_start()
+        self.status, self.power = ACTIVE.copy(), "ON"
+        out = await self.request("apple_tv", "start")
+        self.assertTrue(out["already"] and out["selected"])
+        self.assertEqual(self.log, ["view-status"])
+        self.log.clear()
+        self.result = dict(ACTIVE, source="ps5", status="sent")
+        out = await self.request("ps5", "start")
+        self.assertEqual(out["status"], "sent")
+        self.assertFalse(out["selected"])
+        self.assertEqual(self.log, ["view-status", "view-start ps5 apple_tv"])
+        self.log.clear()
+        self.result["status"] = "started"
+        # Controller advanced, receiver did not. Never claim a match or retry.
+        self.assertEqual((await self.request("ps5", "start"))["status"], "unconfirmed")
+        self.assertEqual(self.log, ["view-status", "view-start ps5 apple_tv"])
+        self.log.clear()
+        self.sent_error = TimeoutError()
+        self.assertEqual((await self.request("xbox", "start"))["status"], "unconfirmed")
+        self.assertEqual(self.log, ["view-status", "view-start xbox apple_tv"])
+        self.hass.services.async_call.assert_not_awaited()
+
+    async def test_only_wake_a_sleeping_player_on_a_verified_matching_route(self):
+        self.use_start()
+        self.status, self.power = ACTIVE.copy(), "ON"
+        self.player.state = "off"
+        self.hass.services.async_call = AsyncMock()
+        result = await self.request("apple_tv", "start")
+        self.assertEqual(result["status"], "sent")
+        self.assertTrue(result["player_wake"])
+        self.assertEqual(self.log, ["view-status"])
+        self.hass.services.async_call.assert_awaited_once_with(
+            "remote",
+            "send_command",
+            {"entity_id": REMOTE, "command": ["wakeup"]},
+            blocking=True,
+            context=None,
+        )
+        self.hass.services.async_call.reset_mock()
+        self.remote.state = "unavailable"
+        self.assertEqual(
+            (await self.request("apple_tv", "start"))["status"], "unavailable"
+        )
+        self.hass.services.async_call.assert_not_awaited()
+
+    async def test_completed_switch_needs_new_receiver_feedback(self):
+        self.use_start()
+        self.result = dict(ACTIVE, source="xbox", status="started")
+
+        async def select(house, command, check):
+            result = await self.control(house, command, check)
+            if command == "view-start xbox off":
+                self.power = "ON"
+                self.source = INPUTS["xbox"][0]
+            return result
+
+        with patch.object(savant, "exchange", select):
+            result = await self.request("xbox", "start")
+        self.assertTrue(result["selected"])
+        self.assertEqual(home_tools.startup_ack(result, "xbox"), "Xbox is selected.")
+        self.assertIsNone(home_tools.startup_ack(result, "apple_tv"))
+        self.assertEqual(self.log, ["view-status", "view-start xbox off"])
+        self.hass.services.async_call.assert_not_awaited()
+
+    async def test_paired_source_selection_and_legacy_wake_are_identical(self):
+        self.use_start()
+        for phrase, source, legacy in (
+            ("Hey Jarvis, turn on the Apple TV.", "apple_tv", False),
+            ("I asked you to switch the Apple TV on, please.", "apple_tv", True),
+            ("Please turn the Xbox on.", "xbox", False),
+            ("Switch to the PlayStation five.", "ps5", False),
+            ("I want to play PS5.", "ps5", False),
+        ):
+            self.log.clear()
+            self.result = dict(OFF, status="sent", source=source)
+            tools = self.tools(phrase, False)
+            tools.enable_viewing(startup=True)
+            ch = link.Channel()
+            ch.reader, ch.writer = self.outgoing.reader, self.incoming
+            server = asyncio.create_task(ch.serve("synthetic", self.turn().call))
+            try:
+                result = await tools.invoke(
+                    "television" if legacy else "viewing_session",
+                    {"action": "wake", "room": "here"}
+                    if legacy
+                    else {"action": "start", "source": source},
+                )
+                self.assertEqual(result["status"], "sent", phrase)
+                self.assertEqual(self.log, ["view-status", f"view-start {source} off"])
+                self.assertTrue(tools.used)
+                self.assertIn(tools.startup_ack, home_tools.START_ACKS)
+                self.assertEqual(
+                    (
+                        await tools.invoke(
+                            "viewing_session", {"action": "start", "source": source}
+                        )
+                    )["status"],
+                    "blocked",
+                )
+            finally:
+                self.outgoing.close()
+                await asyncio.wait_for(server, 1)
+        self.hass.services.async_call.assert_not_awaited()
+
+    async def test_no_start_from_ambiguous_speech_history_or_wrong_target(self):
+        self.use_start()
+        for phrase in (
+            "Don't turn on Apple TV",
+            "What if I turn on Apple TV?",
+            "Turn on the TV",
+            "Turn on Apple TV in another room",
+            "Turn on Apple TV and Xbox",
+            "Switch to Xbox",
+            "Turn off Apple TV",
+            "Turn it on",
+            "Wake Apple TV only",
+            "When I get back turn on Apple TV",
+            "Turn on the lights and Apple TV",
+        ):
+            t = self.tools(phrase, False)
+            t.enable_viewing(startup=True)
+            t._exchange = AsyncMock()
+            out = await t.invoke(
+                "viewing_session", {"action": "start", "source": "apple_tv"}
+            )
+            self.assertEqual(out["status"], "need_explicit_request", phrase)
+            t._exchange.assert_not_awaited()
+        for delta in ({"state": "partial"}, {"source": "history"}):
+            t = self.tools("Turn on Apple TV", False)
+            t.enable_viewing(startup=True)
+            t.turn.trace.data["user"].update(delta)
+            t._exchange = AsyncMock()
+            out = await t.invoke("television", {"action": "wake"})
+            self.assertEqual(out["status"], "need_explicit_request")
+            t._exchange.assert_not_awaited()
+        self.assertEqual(
+            (await self.turn().call("television", {"action": "wake"}))["status"],
+            "blocked",
+        )
+        self.hass.services.async_call.assert_not_awaited()
 
     async def test_apple_tv_paused_before_one_service_command(self):
         t = self.turn()

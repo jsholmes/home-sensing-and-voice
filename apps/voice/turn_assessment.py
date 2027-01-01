@@ -37,12 +37,14 @@ locations, credentials or private details. Use brief, abstract language suitable
 Decide independently, even when the speaker never complained and the reply sounded confident.
 Infer a useful specific capability from an actual unmet request. Do not invent wishes.
 
-For viewing_session, distinguish pause from ending an active viewing service.
+For viewing_session, distinguish pause, end and start. Start can select a new input.
+A sent start may still be warming up. selected means a verified route, not console
+power or a visible picture. A player wake alone does not prepare a projection room.
 A terse acknowledgment is ideal for verified success. A fixed TV uses tv_off and receiver_off.
 It has no lift. Do not demand a power sequence explanation or commentary on idle playback.
 A sent request may start a delayed shutdown. A projector reporting off and stow
 signals cannot prove the physical positions of a screen or lift. Do not assume
-ending a game display turns off the console. A different source must be refused.
+ending a game display turns off the console. End must refuse a different source.
 Judge the current turn. Use the previous pair only for continuity or to interpret a correction.
 Only one previous pair is visible. earlier_weather_lookup means a successful weather read
 occurred earlier in this same conversation. It does not prove a source or a location.
@@ -169,12 +171,14 @@ def evidence(d):
             and isinstance(result, dict)
             and isinstance(c.get("arguments"), dict)
         ):
-            if c["arguments"].get("action") in ("status", "end"):
+            if c["arguments"].get("action") in ("status", "end", "start"):
                 item["action"] = c["arguments"]["action"]
             for key in (
                 "service_off",
                 "projector_off",
                 "stow_signals",
+                "selected",
+                "player_wake",
                 "tv_off",
                 "receiver_off",
                 "already",

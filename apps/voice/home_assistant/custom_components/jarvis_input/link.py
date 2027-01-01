@@ -90,7 +90,7 @@ def load_policy(folder: Path, pair: dict):
             import logging
 
             logging.getLogger(__name__).warning(
-                "Viewing profile invalid, AV shutdown disabled"
+                "Viewing profile invalid, AV services disabled"
             )
     policy.pop("panel", None)
     if (folder / "panel.json").exists():
