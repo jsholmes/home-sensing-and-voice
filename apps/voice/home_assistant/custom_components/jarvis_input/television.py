@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import json
+import math
+from datetime import datetime, timezone
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -162,6 +164,84 @@ class Transport:
         return result
 
 
+@dataclass(frozen=True)
+class AppLaunch:
+    room: str
+    player: str
+    remote: str
+    device: str
+    state: str
+    app: str | None
+    content: str | None
+    requested: str
+    installed: str
+
+    @property
+    def keys(self):
+        return self.player, self.remote
+
+    async def run(self, house, context, check):
+        args = {"room": self.room, "action": "open_app", "app": self.requested}
+        if prepare_app(house, args) != self:
+            raise Refusal("changed")
+        result = await _reserved(
+            house, args, context, check, self.room, self.player, self.remote
+        )
+        if result.get("status") == "ok":
+            try:
+                now = prepare_app(house, args)
+            except Refusal:
+                return {"status": "unconfirmed"}
+            if (now.device, now.keys, now.room, now.app, now.installed) != (
+                self.device,
+                self.keys,
+                self.room,
+                self.installed,
+                self.installed,
+            ):
+                return {"status": "unconfirmed"}
+            result["verified_app"] = True
+        return result
+
+
+def prepare_app(house, args):
+    """Authorize one exact installed source. Never open the store as a fallback."""
+    if set(args) != {"action", "room", "app"} or args["action"] != "open_app":
+        raise Refusal("invalid")
+    room, player, remote = resolve(house, args)
+    current = house.hass.states.get(player)
+    control = house.hass.states.get(remote)
+    if (
+        not current
+        or current.state
+        not in ("idle", "playing", "paused", "buffering", "on", "standby")
+        or current.attributes.get("restored")
+        or not control
+        or control.state != "on"
+        or control.attributes.get("restored")
+    ):
+        raise Refusal("unavailable")
+    attrs = current.attributes
+    installed = resolve_app(args["app"], attrs.get("source_list"))
+    if app_key(installed) == "appstore":
+        raise Refusal("separate_request")
+    if attrs.get("app_name") != installed and not house.hass.services.has_service(
+        "media_player", "select_source"
+    ):
+        raise Refusal("not_configured")
+    return AppLaunch(
+        room,
+        player,
+        remote,
+        house.policy["apple_tvs"][room],
+        current.state,
+        attrs.get("app_name"),
+        attrs.get("media_content_id") or attrs.get("media_title"),
+        args["app"],
+        installed,
+    )
+
+
 def prepare_transport(house, args):
     """Only explicit pause/resume on an already active or paused Apple TV."""
     if (
@@ -211,6 +291,36 @@ def transport_command(action):
     return ("media_pause", "paused") if action == "pause" else ("media_play", "playing")
 
 
+def progress(player, now):
+    """Numeric timeline only. Never share a private title or guess from an old position."""
+    attrs = player.attributes
+    if player.state not in ("playing", "paused"):
+        return {}
+    duration = attrs.get("media_duration")
+    position = attrs.get("media_position")
+    if not all(
+        type(v) in (float, int) and 0 <= v <= 86400 and math.isfinite(v)
+        for v in (duration, position)
+    ):
+        return {}
+    if not duration or position > duration:
+        return {}
+    if player.state == "playing":
+        stamp = attrs.get("media_position_updated_at")
+        if not isinstance(stamp, datetime) or stamp.tzinfo is None:
+            return {}
+        age = (now - stamp).total_seconds()
+        if age < 0 or age > 120 or position + age > duration:
+            return {}
+        position += age
+    return {
+        "elapsed_seconds": round(position),
+        "remaining_seconds": round(duration - position),
+        "duration_seconds": round(duration),
+        "estimated": player.state == "playing",
+    }
+
+
 async def television(house, args, context, check):
     target, player_id, remote_id = resolve(house, args)
     with house.reserve((player_id, remote_id)):
@@ -233,6 +343,7 @@ async def _reserved(house, args, context, check, target, player_id, remote_id):
         raise Refusal("unavailable")
     if action == "status":
         result = {"status": "ok", "room": target, "state": player.state}
+        result.update(progress(player, datetime.now(timezone.utc)))
         if string(app := player.attributes.get("app_name")):
             result["app"] = app
         return result

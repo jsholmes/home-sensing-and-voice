@@ -478,7 +478,8 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
             len(parsed) > 1
             and not parallel_transport_pair(tools, parsed)
             and all(
-                n in ("home_control", "television", "viewing_session") for n in names
+                n in ("home_control", "television", "viewing_session", "tv_volume")
+                for n in names
             )
             and any(home_tools.writes(n, a) for (n, (_, a)) in zip(names, parsed))
         )
@@ -701,6 +702,12 @@ async def generate(
                 .replace("start ALONE", "start")
                 + program_rules
             )
+            if getattr(tools, "media_programs", False) is True:
+                if __package__:
+                    from .room_program import MEDIA_RULES
+                else:
+                    from room_program import MEDIA_RULES
+                request["instructions"] += MEDIA_RULES
         if getattr(tools, "tv_volume", False) is True:
             request["instructions"] += home_tools.TV_VOLUME_RULES
         if native and getattr(tools, "lookup", None) is not None:

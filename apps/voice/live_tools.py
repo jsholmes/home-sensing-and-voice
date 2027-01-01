@@ -298,6 +298,7 @@ class Tools:
         self.completed_locally = False
         self.combined = False
         self.programs = False
+        self.media_programs = False
         self.program_ack = None
         self.stopwatch = None
         self.tv_volume = False
@@ -340,7 +341,7 @@ class Tools:
         self.broken = True
         return False
 
-    def enable_programs(self, stopwatch=None):
+    def enable_programs(self, stopwatch=None, *, media=False):
         if self.native and self.area and self.playback and not self.programs:
             self.programs = True
             self.stopwatch = stopwatch
@@ -355,7 +356,13 @@ class Tools:
                         " open_store opens only the App Store by explicit request. For app search use find_tv_app."
                     )
             self.specs.append(room_program.FIND_APP)
-            self.specs.append(room_program.SPEC)
+            self.media_programs = media is True
+            self.specs.append(
+                room_program.specification(self.media_programs, self.tv_volume)
+            )
+
+    def volume_direction(self, action):
+        return directed_volume(action, self.turn.trace)
 
     async def program(self, proposals):
         return await room_program.execute(self, proposals)
@@ -486,6 +493,8 @@ class Tools:
             or not home_tools.validate(schema, args)
         ):
             return {"status": "blocked"}
+        if not await room_program.compatible(self, [(name, args)]):
+            return {"status": "blocked"}
         self.used = True
         return await self._exchange(name, {**args, "_expect": skill.stamp}, name)
 
@@ -537,6 +546,8 @@ class Tools:
             )
         ):
             return refused("one_command_at_a_time")
+        if not await room_program.compatible(self, list(pair.items())):
+            return refused("need_explicit_request")
         args = {"home_control": {"steps": control["steps"]}, "television": tv}
         if expected is not None:
             if not isinstance(expected, str) or not re.fullmatch(
@@ -577,6 +588,23 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if not await room_program.compatible(self, [(name, args)]):
+            self.used = True
+            return {"status": "need_explicit_request", "dispatched": False}
+        if (
+            self.media_programs
+            and name == "timer"
+            and args["action"]
+            in ("add", "subtract", "cancel", "pause", "resume", "status")
+        ):
+            # Never let a dropped label turn a specific request into a generic one.
+            spoken = await room_program.speech(self)
+            label = room_program.named_countdown(spoken)
+            if label:
+                if "name" in args and args["name"].casefold() != label:
+                    self.used = True
+                    return {"status": "need_explicit_request", "dispatched": False}
+                args.setdefault("name", label)
         if name == "find_tv_app":
             if not (
                 self.programs
@@ -656,40 +684,23 @@ class Tools:
                     return {"status": "blocked"}
                 # This request can move equipment. Require affirmative, final speech
                 # from this turn as well as a model call. Never use prior context.
-                trace = self.turn.trace
-                ready = getattr(trace, "user_ready", None)
-                if ready and not ready.is_set():
-                    try:
-                        await asyncio.wait_for(ready.wait(), 1.4)
-                    except TimeoutError:
-                        pass
-                user = trace.data.get("user", {}) if trace else {}
-                intent = None
-                if user.get("state") == "complete" and user.get("source") == "realtime":
-                    intent = home_tools.viewing_request(
-                        user.get("text"), self.area, panel=self.panel, start=start
-                    )
-                proposed = args.get("source", "current")
-                # A narrower source must match on the controller too.
-                if intent == "current" or (
-                    intent == "game" and proposed in ("ps5", "xbox", "switch")
-                ):
-                    intent = proposed
+                effect = home_tools.viewing_effect(
+                    await room_program.speech(self),
+                    self.area,
+                    args.get("source", "current"),
+                    panel=self.panel,
+                    start=start,
+                    transitions=self.media_programs,
+                )
                 if (
-                    not intent
-                    or (start and (not self.startup or proposed != intent))
-                    or (
-                        proposed not in ("current", intent)
-                        and not (
-                            intent in ("xbox", "ps5", "switch") and proposed == "game"
-                        )
-                    )
+                    not effect
+                    or (start and not self.startup)
                     or self.turn.finished.is_set()
                     or not self.turn.paired.is_set()
                 ):
                     self.used = True
                     return {"status": "need_explicit_request", "dispatched": False}
-                args["source"] = intent
+                args.update(effect)
         if name == "tv_volume":
             if (
                 not self.tv_volume
@@ -701,7 +712,7 @@ class Tools:
             ):
                 return {"status": "blocked"}
             args.setdefault("room", "here")
-            action = directed_volume(args["action"], self.turn.trace)
+            action = self.volume_direction(args["action"])
             if action is None:
                 self.used = True
                 return {"status": "direction_conflict", "dispatched": False}

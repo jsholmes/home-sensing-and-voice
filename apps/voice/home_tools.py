@@ -225,7 +225,9 @@ def viewing_request(text, area, *, panel=False, start=False):
         t = re.sub(rf"\b{room} (?=apple tv\b|xbox\b|ps5\b)", "", t)
         device = r"(?:apple tv|xbox|ps5)"
         if not re.fullmatch(
-            rf"(?:(?:turn|switch|power) (?:on {device}|{device} on)|"
+            rf"(?:(?:turn|switch|power|put) (?:on {device}|{device} on)|"
+            rf"(?:fire up|boot up|switch back to|go back to) {device}|"
+            rf"get {device} (?:going|started|ready)|"
             rf"(?:start(?: up)?|power up|switch (?:over )?to|change (?:input )?to|select|put on) {device}|"
             r"(?:(?:i want to|i d like to|id like to|lets) )?(?:watch apple tv|play (?:on )?(?:xbox|ps5)))",
             t,
@@ -252,6 +254,12 @@ def viewing_request(text, area, *, panel=False, start=False):
     unit = r"(?:apple tv|tv|television|projector|home theater|home cinema|theater|theatre|xbox|ps5|nintendo|game system|console)"
     off = rf"(?:(?:turn|switch|shut|power) (?:off {unit}|{unit} off)|(?:shut|power) down {unit})"
     end = rf"(?:{done} (?:watching(?: (?:a )?(?:movie|show|film|tv|television|apple tv))?|(?:playing|gaming)(?: (?:on )?(?:video games|games|a game|game|game system|console|xbox|ps5|nintendo))?|with (?:{unit}|game|movie|show|film))|stop watching(?: (?:tv|apple tv))?|end (?:viewing|gaming) session)"
+    # Require the actual shutdown clause for a conversational preamble.
+    if re.fullmatch(
+        rf"(?:were|we are|im|i am) through with (?:film|movie|show) (?:can you |could you |please )?(?:{stow}|{off})",
+        t,
+    ) and not re.search(r"\b(?:ps5|xbox|nintendo|game system|console)\b", t):
+        return "apple_tv"
     if not re.fullmatch(
         rf"(?:{end}(?: (?:so |and )?(?:please )?(?:{off}|{stow}))?|{off}|{stow})(?: and (?:{stow}|put it away))?",
         t,
@@ -264,7 +272,54 @@ def viewing_request(text, area, *, panel=False, start=False):
         return "switch" if named[0] == "nintendo" else named[0].replace(" ", "_")
     if re.search(r"\b(?:playing|gaming|console|game)\b", t):
         return "game"
+    if re.search(r"\b(?:movie|film|show)\b", t):
+        return "apple_tv"
     return "current"
+
+
+def viewing_effect(
+    text, area, proposed, *, panel=False, start=False, transitions=False
+):
+    """Match one explicit AV clause. A named origin only restricts a destination.
+
+    _from is carried on the paired link, never accepted as a model argument.
+    Never discard the origin when the adapter cannot validate that condition.
+    """
+    previous = None
+    intent = viewing_request(text, area, panel=panel, start=start)
+    if (
+        intent is None
+        and start
+        and not panel
+        and transitions
+        and isinstance(text, str)
+        and len(text) <= 240
+    ):
+        device = r"(?:the )?(?:apple ?t ?v|apple television|x ?box(?: (?:one|series [xs]))?|play ?station(?: 5| five)?|ps ?(?:5|five))"
+        match = re.fullmatch(
+            rf"(?:(?:hey )?jarvis[, ]+)?(?:(?:please|can you|could you|would you) )?(?:switch|change)(?: the input)? from ({device}) to ({device})(?: please)?[.!?]*",
+            " ".join(text.casefold().split()),
+        )
+        if match:
+            previous, intent = (
+                viewing_request("switch to " + d, area, start=True)
+                for d in match.groups()
+            )
+            if not previous or previous == intent:
+                return None
+    if not intent:
+        return None
+    if intent == "current" or (
+        intent == "game" and proposed in ("ps5", "xbox", "switch")
+    ):
+        intent = proposed
+    if start and proposed != intent:
+        return None
+    if proposed not in ("current", intent) and not (
+        proposed == "game" and intent in ("xbox", "ps5", "switch")
+    ):
+        return None
+    return {"source": intent, **({"_from": previous} if previous else {})}
 
 
 TV_VOLUME_RULES = """

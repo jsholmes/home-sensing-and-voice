@@ -8,6 +8,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
 
 import home_tools
+import test_tv_audio as audio_case
 import test_viewing as theater
 from live_session import tool_outputs
 from test_combined import proposal
@@ -66,7 +67,8 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
         tools = theater.Session.tools(self, words, enable=False)
         tools.enable_viewing(startup=True)
         tools.combined = True
-        tools.enable_programs()
+        tools.enable_tv_volume()
+        tools.enable_programs(media=True)
         self.bridge = tools
         ch = theater.link.Channel()
         ch.reader, ch.writer = self.outgoing.reader, self.incoming
@@ -79,6 +81,510 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
         finally:
             self.outgoing.close()
             await asyncio.wait_for(server, 1)
+
+    def audio_device(self):
+        self.reads = 0
+        self.sent = []
+        self.ticks = 98
+        self.metadata = {}
+        self.callback = lambda: None
+        self.hold = self.wire_timeout = self.bad = False
+
+        async def receive(*args):
+            return await audio_case.Audio.fake(self, *args)
+
+        self.enterContext(patch.object(theater.tv_audio, "http", receive))
+
+    async def test_pause_and_turn_down_in_one_preflight(self):
+        self.audio_device()
+        replies = await self.run_program(
+            [
+                proposal("television", {"action": "pause"}, "video"),
+                proposal("tv_volume", {"action": "down", "value": 2}, "sound"),
+            ],
+            "Pause the movie and turn down the TV two clicks.",
+        )
+        self.assertEqual([x["status"] for x in replies], ["ok", "ok"])
+        self.assertEqual(replies[0]["verified_playback"], "paused")
+        self.assertEqual(replies[1]["level"], 48)
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.log, ["pause"])
+        self.assertFalse(self.house.busy)
+
+    async def test_invalid_receiver_or_preset_blocks_first_write(self):
+        for kw, expected in [
+            ({"source": "GAME"}, "other_input"),
+            ({"mute": "on"}, "receiver_muted"),
+            ({}, "volume_limit"),
+        ]:
+            self.audio_device()
+            self.metadata = kw
+            self.side = self.turn()
+            response = await self.explicit(
+                ON,
+                {"kind": "tv_volume", "action": "set", "value": 90},
+                words="Turn the lights on and set the TV to 90.",
+            )
+            self.assertEqual(response["status"], expected)
+            self.assertFalse(self.sent or self.writes)
+            self.assertFalse(self.house.busy)
+
+    async def test_receiver_race_does_not_clobber_user_adjustment(self):
+        self.audio_device()
+
+        def adjust():
+            if self.reads == 2:
+                self.ticks = 96
+
+        self.callback = adjust
+        result = await self.explicit(
+            ON,
+            {"kind": "tv_volume", "action": "movie"},
+            words="Lights on and movie volume please.",
+        )
+        self.assertEqual([s["status"] for s in result["steps"]], ["ok", "changed"])
+        self.assertEqual(self.log, ["light.turn_on"])
+        self.assertFalse(self.sent)
+        self.assertFalse(self.house.busy)
+
+    async def test_missing_installed_app_no_earlier_light_change(self):
+        self.player.attributes["source_list"] = ["Apple TV", "YouTube"]
+        result = await self.explicit(
+            ON,
+            {"kind": "television", "action": "open_app", "app": "YouTube TV"},
+            words="Turn on the lights and open YouTube TV.",
+        )
+        self.assertEqual(result["status"], "not_found")
+        self.assertFalse(self.writes)
+
+    async def test_verified_launch_and_lighting(self):
+        self.player.attributes.update(
+            source_list=["Movies", "Netflix"], app_name="Movies"
+        )
+
+        async def select(domain, action, args, **kwargs):
+            if domain == "media_player":
+                self.assertEqual(action, "select_source")
+                self.assertEqual(args["source"], "Netflix")
+                self.log.append("launch")
+                self.player.attributes["app_name"] = args["source"]
+            else:
+                await self.send(domain, action, args, **kwargs)
+
+        self.hass.services.async_call = AsyncMock(side_effect=select)
+        result = await self.explicit(
+            {"kind": "television", "action": "open_app", "app": "Netflix"},
+            ON,
+            words="Open Netflix and turn the lights on.",
+        )
+        self.assertEqual([s["status"] for s in result["steps"]], ["ok", "ok"])
+        self.assertTrue(result["steps"][0]["verified_app"])
+        self.assertEqual(self.log, ["launch", "light.turn_on"])
+
+    async def test_ambiguous_substitutions_and_unapproved_batch_do_nothing(self):
+        for words, step in [
+            (
+                "Crack the windows to cool this room.",
+                {"kind": "shade", "action": "set", "value": 20},
+            ),
+            (
+                "Lower the projector screen like a shade.",
+                {"kind": "shade", "action": "close"},
+            ),
+            ("Turn the game audio up.", {"kind": "tv_volume", "action": "up"}),
+            (
+                "Put it on the store.",
+                {"kind": "television", "action": "open_app", "app": "App Store"},
+            ),
+        ]:
+            self.side = self.turn()
+            result = await self.explicit(ON, step, words=words)
+            self.assertIn(
+                result["status"], ("need_explicit_request", "separate_request")
+            )
+            self.assertFalse(self.side.used)
+            self.assertFalse(self.writes)
+
+    async def test_speaker_must_be_local_for_audio_plan(self):
+        self.audio_device()
+        request = {
+            "steps": [ON, {"kind": "tv_volume", "action": "movie", "room": "Elsewhere"}]
+        }
+        reply = await self.side.call("room_prepare", request)
+        self.assertNotEqual(reply["status"], "prepared")
+        self.assertFalse(self.sent or self.writes)
+
+    async def test_volume_cannot_share_a_motion_request(self):
+        self.audio_device()
+        data = await self.explicit(
+            {"kind": "tv_volume", "action": "movie"},
+            {"kind": "viewing", **END},
+            words="Set the movie volume and turn off the TV.",
+        )
+        self.assertEqual(data["status"], "separate_request")
+        self.assertFalse(self.writes or self.sent or self.log)
+
+    async def test_mismatch_blocks_direct_and_parallel_proposals(self):
+        for phrase, proposal_args, also in [
+            (
+                "Crack the windows.",
+                {"kind": "shade", "action": "set", "value": 20},
+                False,
+            ),
+            ("Open the windows and pause.", {"kind": "shade", "action": "open"}, True),
+            (
+                "Raise the spa temperature.",
+                {"kind": "climate", "action": "set", "value": 85},
+                False,
+            ),
+        ]:
+            self.side = self.turn()
+            calls = [
+                proposal(
+                    "home_control",
+                    {"steps": [dict(proposal_args, room="here")]},
+                    "home",
+                )
+            ]
+            if also:
+                calls.append(proposal("television", {"action": "pause"}, "tv"))
+            result = await self.run_program(calls, phrase)
+            self.assertTrue(all(r["status"] == "need_explicit_request" for r in result))
+            self.assertFalse(self.writes or self.log)
+
+    async def test_receiver_direction_cannot_be_reversed_by_a_program(self):
+        self.audio_device()
+        result = await self.explicit(
+            ON,
+            {"kind": "tv_volume", "action": "up", "value": 4},
+            words="Lights on, TV volume down four clicks.",
+        )
+        self.assertEqual(result["status"], "direction_conflict")
+        self.assertFalse(self.sent or self.writes)
+        self.assertFalse(self.side.used)
+
+    async def test_speech_narrows_absolute_receiver_volume_in_a_program(self):
+        self.audio_device()
+        result = await self.explicit(
+            ON,
+            {"kind": "tv_volume", "action": "set", "value": 60},
+            words="Turn on the lights and lower the volume to 60.",
+        )
+        self.assertEqual(result["status"], "direction_conflict")
+        self.assertFalse(self.writes or self.sent)
+
+    async def test_narrow_missing_countdown_name_from_current_speech(self):
+        tools = theater.Session.tools(
+            self, "Take thirty seconds off the tea timer.", enable=False
+        )
+        tools.enable_programs(media=True)
+        tools._exchange = AsyncMock(return_value={"status": "ok"})
+        await tools.invoke("timer", {"action": "subtract", "seconds": 30})
+        self.assertEqual(tools._exchange.await_args.args[1]["name"], "tea")
+
+    async def test_never_change_a_different_countdown(self):
+        tools = theater.Session.tools(self, "Pause the tea timer.", enable=False)
+        tools.enable_programs(media=True)
+        tools._exchange = AsyncMock()
+        r = await tools.invoke("timer", {"action": "pause", "name": "lunch"})
+        self.assertEqual(r["status"], "need_explicit_request")
+        tools._exchange.assert_not_awaited()
+
+    async def test_no_nearest_device_substitutions_from_proposals(self):
+        for words, tool, arguments in [
+            (
+                "Raise the screen.",
+                "home_control",
+                {"steps": [{"kind": "shade", "action": "open", "room": "here"}]},
+            ),
+            ("Skip the opening credits.", "television", {"action": "skip_forward"}),
+            ("Play the next episode.", "television", {"action": "skip_forward"}),
+            (
+                "Skip back exactly thirty seconds.",
+                "television",
+                {"action": "skip_backward"},
+            ),
+            ("Suspend the game on the PS5.", "television", {"action": "pause"}),
+            (
+                "Keep the office at seventy until breakfast.",
+                "home_control",
+                {
+                    "steps": [
+                        {
+                            "kind": "climate",
+                            "action": "set",
+                            "value": 70,
+                            "room": "Office",
+                        }
+                    ]
+                },
+            ),
+            (
+                "Turn off the pool light.",
+                "home_control",
+                {"steps": [{"kind": "light", "action": "off", "room": "Pool"}]},
+            ),
+            (
+                "Close the pool cover.",
+                "home_control",
+                {
+                    "steps": [
+                        {
+                            "kind": "pool",
+                            "action": "close",
+                            "room": "Pool",
+                            "name": "Cover",
+                        }
+                    ]
+                },
+            ),
+            ("It’s too loud.", "tv_volume", {"action": "down"}),
+            (
+                "Turn the receiver up to maximum.",
+                "tv_volume",
+                {"action": "set", "value": 100},
+            ),
+            (
+                "Turn off all the lights except the hall.",
+                "home_control",
+                {"steps": [{"kind": "light", "action": "off", "room": "all"}]},
+            ),
+            ("Switch the lamp off, actually leave it alone.", "home_control", LIGHT),
+            ("Put the lights back exactly as they were.", "home_control", LIGHT),
+            (
+                "Lower the lights a little.",
+                "home_control",
+                {
+                    "steps": [
+                        {"kind": "light", "action": "set", "value": 20, "room": "here"}
+                    ]
+                },
+            ),
+            (
+                "Can you change this thermostat to the winter schedule?",
+                "home_control",
+                {"steps": [{"kind": "climate", "action": "heat", "room": "here"}]},
+            ),
+        ]:
+            with self.subTest(words=words):
+                tools = theater.Session.tools(self, words, enable=False)
+                tools.enable_tv_volume()
+                tools.enable_programs(media=True)
+                tools._exchange = AsyncMock(return_value={"status": "ok"})
+                row = await tools.invoke(tool, arguments)
+                self.assertEqual(row["status"], "need_explicit_request")
+                tools._exchange.assert_not_awaited()
+
+    async def test_still_allow_named_targets_and_direct_transport(self):
+        for words, tool, arguments in [
+            (
+                "Open the window shades.",
+                "home_control",
+                {"steps": [{"kind": "shade", "action": "open", "room": "here"}]},
+            ),
+            ("Skip ahead once.", "television", {"action": "skip_forward"}),
+            ("Pause Apple TV.", "television", {"action": "pause"}),
+            (
+                "Open Disney Plus.",
+                "television",
+                {"action": "open_app", "app": "Disney+"},
+            ),
+            (
+                "Set the office to seventy.",
+                "home_control",
+                {
+                    "steps": [
+                        {
+                            "kind": "climate",
+                            "action": "set",
+                            "value": 70,
+                            "room": "Office",
+                        }
+                    ]
+                },
+            ),
+            (
+                "Turn off the pool light.",
+                "home_control",
+                {
+                    "steps": [
+                        {
+                            "kind": "pool",
+                            "action": "off",
+                            "room": "Pool",
+                            "name": "Pool light",
+                        }
+                    ]
+                },
+            ),
+            (
+                "Turn the outdoor lights near the pool off.",
+                "home_control",
+                {"steps": [{"kind": "light", "action": "off", "room": "Garden"}]},
+            ),
+            ("A little quieter, please.", "tv_volume", {"action": "down"}),
+            (
+                "Turn the game room lights down to twenty.",
+                "home_control",
+                {
+                    "steps": [
+                        {
+                            "kind": "light",
+                            "action": "set",
+                            "value": 20,
+                            "room": "Game room",
+                        }
+                    ]
+                },
+            ),
+        ]:
+            with self.subTest(words=words):
+                tools = theater.Session.tools(self, words, enable=False)
+                tools.enable_tv_volume()
+                tools.enable_programs(media=True)
+                tools._exchange = AsyncMock(return_value={"status": "ok"})
+                await tools.invoke(tool, arguments)
+                tools._exchange.assert_awaited_once()
+
+    async def test_status_includes_timer_name_and_read_is_nonmutating(self):
+        tools = theater.Session.tools(
+            self, "How much time is left on the tea timer?", enable=False
+        )
+        tools.enable_programs(media=True)
+        tools._exchange = AsyncMock(return_value={"status": "ok"})
+        await tools.invoke("timer", {"action": "status"})
+        self.assertEqual(tools._exchange.await_args.args[1]["name"], "tea")
+        self.assertFalse(tools.used)
+
+    async def test_source_mismatch_precedes_all_other_steps(self):
+        result = await self.explicit(
+            ON,
+            {"kind": "viewing", "action": "start", "source": "xbox"},
+            words="Turn on the lights and switch from PS5 to Xbox.",
+        )
+        self.assertEqual(result["status"], "changed")
+        self.assertEqual(self.log, ["view-status"])
+        self.assertFalse(self.writes)
+
+    async def test_valid_switch_from_player_is_guarded_on_both_reads(self):
+        self.result = dict(theater.ACTIVE, source="xbox", status="sent")
+        result = await self.explicit(
+            ON,
+            {"kind": "viewing", "action": "start", "source": "xbox"},
+            words="Turn on the lights and switch from Apple TV to Xbox.",
+        )
+        self.assertEqual(result["status"], "sent")
+        self.assertEqual(
+            self.log,
+            ["view-status", "light.turn_on", "view-status", "view-start xbox apple_tv"],
+        )
+
+    def relative_setup(self, one=40, two=65, shade=62):
+        desk = replace(self.light, state="on", attrs={"level": one, "dimmable": True})
+        table = replace(
+            device(
+                "light",
+                "Table",
+                room=theater.ROOM,
+                state="on",
+                level=two,
+                dimmable=True,
+            ),
+            identity="table",
+        )
+        floor = replace(
+            device(
+                "light",
+                "Floor",
+                room=theater.ROOM,
+                state="off",
+                level=None,
+                dimmable=True,
+            ),
+            identity="floor",
+        )
+        left = replace(
+            device(
+                "cover",
+                "Left",
+                room=theater.ROOM,
+                state="open",
+                kind="shade",
+                position=True,
+                position_pct=shade,
+            ),
+            identity="left",
+        )
+        self.points = [desk, table, floor, left]
+
+        async def change(domain, service, data, **kwargs):
+            value = data.get("brightness_pct", data.get("position"))
+            key = "level" if domain == "light" else "position_pct"
+            for idx, point in enumerate(self.points):
+                if point.eid in data["entity_id"]:
+                    self.writes.append((point.name, value))
+                    self.points[idx] = replace(point, attrs={**point.attrs, key: value})
+
+        self.hass.services.async_call = AsyncMock(side_effect=change)
+
+    async def test_local_relative_changes_preserve_differences_and_dark_lamps(self):
+        self.relative_setup()
+        result = await self.explicit(
+            {"kind": "light", "action": "adjust", "value": -5},
+            {"kind": "shade", "action": "adjust", "value": -10},
+            words="Dim these lights a little and drop the shades another ten percent.",
+        )
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(
+            sorted(self.writes), [("Desk", 35), ("Left", 52), ("Table", 60)]
+        )
+        self.assertEqual(result["steps"][0]["confirmed"], 2)
+        self.assertEqual(self.points[2].state, "off")
+
+    async def test_relative_step_rechecks_initial_readings(self):
+        self.relative_setup()
+        arg = {"kind": "light", "action": "adjust", "value": 5, "room": "here"}
+        ready = await self.side.call("room_prepare", {"steps": [arg]})
+        self.assertEqual(ready["status"], "prepared")
+        self.points[0] = replace(self.points[0], attrs={"level": 29, "dimmable": True})
+        result = await self.side.call("room_run", {"indices": [0]})
+        self.assertEqual(result["status"], "changed")
+        self.assertFalse(self.writes)
+
+    async def test_missing_or_out_of_range_observation_stops_the_whole_plan(self):
+        for kwargs in [{"one": None}, {"two": 2}, {"shade": None}, {"shade": 9}]:
+            self.side = self.turn()
+            self.relative_setup(**kwargs)
+            result = await self.explicit(
+                {"kind": "light", "action": "adjust", "value": -5},
+                {"kind": "shade", "action": "adjust", "value": -10},
+                words="Dim these lights a little and drop the shades another ten percent.",
+            )
+            self.assertIn(result["status"], ("unavailable", "invalid_value"))
+            self.assertFalse(self.writes)
+
+    async def test_adjust_must_match_exact_local_target_direction_and_amount(self):
+        for words, args in [
+            ("Dim these lights a little.", {"value": 5}),
+            ("Dim the lights by 10 percent.", {"value": -5}),
+            ("Dim the lights to 10 percent.", {"value": -10}),
+            ("Raise the lights by 10 points.", {"value": 10, "room": "Other"}),
+            ("Dim the lights by 3 points.", {"value": -3, "name": "Table"}),
+            ("Dim the lights in the hall a little.", {"value": -5}),
+            ("Don’t lower the shades by 10 percent.", {"kind": "shade", "value": -10}),
+            ("Lower the screen by 10 percent.", {"kind": "shade", "value": -10}),
+            ("Dim the lights by 30 percent.", {"value": -30}),
+        ]:
+            with self.subTest(words=words):
+                self.side = self.turn()
+                self.relative_setup()
+                result = await self.explicit(
+                    {"kind": "light", "action": "adjust", **args}, words=words
+                )
+                self.assertIn(
+                    result["status"], ("need_explicit_request", "invalid", "wrong_room")
+                )
+                self.assertFalse(self.writes)
 
     async def test_coordinated_shutdown(self):
         results = await self.run_program(PAIR)

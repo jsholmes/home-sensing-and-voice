@@ -7,6 +7,7 @@ import hashlib
 import ipaddress
 import json
 import re
+from contextlib import nullcontext
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
@@ -239,7 +240,7 @@ def current_tv(house, route, args):
     return player, remote
 
 
-async def volume(turn, args):
+def resources(turn, args):
     house = turn.house
     policy = house.policy
     route = policy.get("tv_audio")
@@ -253,6 +254,16 @@ async def volume(turn, args):
     ):
         raise Refusal("blocked")
     tv = current_tv(house, route, args)
+    return route, tv
+
+
+async def volume(turn, args, *, held=None, probe=False, baseline=None):
+    """Read-only preflight and single guarded execution share the same checks."""
+    house = turn.house
+    route, tv = resources(turn, args)
+    keys = (*tv, "receiver:" + route.mac)
+    if held is not None and (held != (route, tv) or not set(keys) <= house.busy):
+        raise Refusal("changed")
     # The bridge may request a repeat against a previous audio route. Bind the
     # exact operation and calibration, never a previous value of the receiver.
     args = dict(args)
@@ -279,16 +290,18 @@ async def volume(turn, args):
     def check():
         turn.check()
         house.verify()
-        if current_tv(house, route, args) != tv:
+        if resources(turn, args) != (route, tv):
             raise Refusal("changed")
 
     sent = False
     try:
-        with house.reserve((*tv, "receiver:" + route.mac)):
+        with house.reserve(keys) if held is None else nullcontext():
             async with asyncio.timeout(3.5):
                 verify_identity(route, await http(route, DEVICE))
                 old = await read(route)
                 check()
+                if baseline is not None and old != baseline:
+                    raise Refusal("changed")
                 level = target(route, args, old)
                 info = dict(
                     source="apple_tv",
@@ -300,6 +313,12 @@ async def volume(turn, args):
                 if args["action"] == "status":
                     return dict(info, status="ok", movie=route.movie)
                 info["_binding"] = stamp
+                if probe:
+                    if old.muted:
+                        raise Refusal("receiver_muted")
+                    if level > route.ceiling and level > old.level:
+                        raise Refusal("volume_limit")
+                    return old
                 if level == old.level:
                     return dict(
                         info,

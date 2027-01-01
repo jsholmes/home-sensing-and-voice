@@ -79,6 +79,310 @@ physical movement as verified. Never read tool or status names aloud.
 """
 
 
+MEDIA_RULES = """
+Goal boundaries. Use the exact appliance the speaker named. If a part is
+unsupported, explain it before doing any other part and ask which subset they
+want. No substitute actions. A window is not a shade, a projector screen is
+not a blind, and a pool heater is not a room thermostat. For spa temperature
+use home_control kind pool, room Pool, the named heater and its own approval.
+For "switch from X to Y" request viewing start for Y. The named initial source must match before any change.
+Game input selection cannot launch, save, pause or power a console. The TV
+volume tool is only for Apple TV, never for a console. A movie preset needs
+an explicit request. Never invent an absolute setting for a relative request.
+
+When this is a projection room, raising the projection screen means end viewing,
+never move a window covering. A TV skip is one fixed jump. It cannot skip a
+specific time, an intro, credits or an episode. Apple TV transport cannot
+operate a game. For a pool light use a named pool circuit with its approval,
+never a group of room lights. A temporary hold needs a schedule capability.
+If the sound source is unclear from a complaint, inspect TV and music status
+or ask which one. "This thermostat" is local. Check the local heater and
+named pool equipment before asking the speaker for a device name.
+For a named countdown, include its name on reads and changes. Never start a plain
+timer to stand in for a delayed action. For TV search results on screen use
+video show_search. An app launch needs a name, never a store substitution.
+Use room_program for relative changes to local lights or shades. Use action
+adjust with signed value in percentage points, 2 to 20 in magnitude. Dim these
+lights a little means light adjust -5, preserving differences and off lamps.
+Drop the shades another ten percent means shade adjust -10. Raise is positive.
+Only these adjustments may be paired with each other. No room, name, or when.
+For an absolute level use set. Never replace a relative change with set.
+For a combined request use ONE room_program. It may include a single
+television step (pause, resume, or open_app with app) and, only where
+tv_volume is available, one tv_volume step (down/up with relative value,
+set/lower_to/raise_to with explicit value, or movie for the movie preset).
+Example: pause the TV and lower it by 2 means steps
+[{"kind":"television","action":"pause"},{"kind":"tv_volume","action":"down","value":2}].
+For opening Netflix together with lighting use kind television, action open_app,
+app Netflix. Never combine a viewing start or end with another AV operation.
+For a room that is off, first ask about starting the room if you cannot do
+the whole request. Never promise a later action or a picture from a source
+receipt. Unknown app, source or volume means stop, not a silent fallback.
+"""
+
+
+def specification(media=False, volume=False):
+    """Derive the program vocabulary from capabilities present on both peers."""
+    if not media:
+        return SPEC
+    import copy
+
+    spec = copy.deepcopy(SPEC)
+    fields = spec["parameters"]["properties"]["steps"]["items"]["properties"]
+    fields["app"] = {
+        "type": "string",
+        "description": "Installed app name, required only for television open_app.",
+    }
+    fields["action"]["enum"].extend(["open_app", "adjust"])
+    fields["value"]["description"] = (
+        "Value for set or TV audio. For adjust use signed percentage points, negative to dim or lower."
+    )
+    if volume:
+        fields["kind"]["enum"].append("tv_volume")
+        fields["action"]["enum"].extend(["up", "down", "lower_to", "raise_to", "movie"])
+    spec["description"] = (
+        "Run ordered room steps. TV playback or app launch can include receiver level if enabled. A viewing power change must be the last and only AV step."
+    )
+    return spec
+
+
+def named_countdown(words):
+    """Only narrow a countdown operation by an unambiguous spoken label."""
+    if not isinstance(words, str):
+        return None
+    text = " ".join(words.casefold().strip(" .!?").split())
+    m = re.search(
+        r"\b(?:the|my|our) ([a-z][a-z'-]*(?: [a-z][a-z'-]*){0,2}) timer(?: please)?$",
+        text,
+    )
+    if not m:
+        return None
+    label = m[1]
+    if set(label.split()) & {
+        "last",
+        "next",
+        "current",
+        "active",
+        "other",
+        "running",
+        "first",
+        "second",
+        "third",
+        "only",
+        "recent",
+        "new",
+        "old",
+        "minute",
+        "hour",
+        "countdown",
+        "remaining",
+        "paused",
+        "that",
+        "this",
+        "all",
+        "any",
+        "and",
+        "or",
+    }:
+        return None
+    return label
+
+
+def relative_clause(clause):
+    """Bind signed percentage points to an explicit, local relative request."""
+    t = " ".join(clause.casefold().strip(" ,.!?").split())
+    t = re.sub(
+        r"^(?:(?:hey jarvis,?|jarvis,?|please|can you|could you|would you) )+", "", t
+    )
+    t = re.sub(r"(?: (?:please|from where they are now|in here|here))+$", "", t)
+    hit = re.fullmatch(
+        r"(dim|brighten|drop|lower|raise|open|close|lift) (?:(?:these|the|our|my) )?(lights|shades|blinds) (.+)",
+        t,
+    )
+    if not hit:
+        return None
+    verb, device, quantity = hit.groups()
+    kind = "light" if device == "lights" else "shade"
+    if kind == "light" and verb not in ("dim", "brighten", "lower", "raise"):
+        return None
+    if kind == "shade" and verb in ("dim", "brighten"):
+        return None
+    sign = 1 if verb in ("brighten", "raise", "open", "lift") else -1
+    if kind == "light" and quantity in ("a little", "a bit", "slightly"):
+        return kind, 5 * sign
+    hit = re.fullmatch(
+        r"(?:by (?:another )?|another )([a-z]+|[0-9]{1,2})\s*(?:%|per ?cent|(?:percentage )?points)",
+        quantity,
+    )
+    if not hit:
+        return None
+    token = hit[1]
+    names = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
+    value = (
+        int(token) if token.isdecimal() else names.index(token) if token in names else 0
+    )
+    return (kind, sign * value) if 2 <= value <= 20 else None
+
+
+def conflicts(words, steps):
+    """Reject incompatible target classes, even if the proposed schema is valid.
+
+    This only subtracts authority. It never converts language into an action.
+    """
+    if not isinstance(words, str):
+        return False
+    text = " ".join(words.casefold().replace("’", "'").split())
+    kinds = {
+        step.get("kind")
+        for step in steps
+        if isinstance(step, dict) and isinstance(step.get("kind"), str)
+    }
+    # A goal can mention a familiar device while requiring evidence or a
+    # capability that is absent. Do not quietly implement a different goal.
+    actions = {
+        (s.get("kind"), s.get("action"))
+        for s in steps
+        if isinstance(s, dict)
+        and isinstance(s.get("kind"), str)
+        and isinstance(s.get("action"), str)
+    }
+    if any(action == "adjust" for kind, action in actions):
+        clauses = re.split(r"\s+and(?: then)?\s+|\s+then\s+", text)
+        expected = [relative_clause(s) for s in clauses]
+        proposed = [
+            (s.get("kind"), s.get("value"))
+            for s in steps
+            if s.get("action") == "adjust"
+        ]
+        return (
+            None in expected
+            or expected != proposed
+            or len(proposed) != len(steps)
+            or len(steps) > 2
+        )
+    if kinds and relative_clause(text):
+        return True
+    if not kinds:
+        return False
+    if re.search(
+        r"\b(?:except|excluding|leave (?:it|that) alone|cancel that|never mind|as (?:it|they) (?:was|were)|put .* back the way|undo (?:it|that|my|your|the))\b",
+        text,
+    ):
+        return True
+    if re.search(r"\b(?:pool|spa) cover\b", text) or any(
+        k == "pool" and a in {"open", "close", "stop"} for k, a in actions
+    ):
+        return True
+    if "light" in kinds and re.search(r"\b(?:pool|spa) lights?\b", text):
+        return True
+    if (
+        ("light", "set") in actions
+        and re.search(r"\b(?:a (?:bit|little)|slightly|by|another)\b", text)
+        and not re.search(r"\b(?:to|at)\s+(?:\d+|[a-z]+ (?:per ?cent|percent))", text)
+    ):
+        return True
+    if "climate" in kinds and re.search(
+        r"\b(?:schedules?|until|through (?:the )?night|temporarily|for (?:a|an|[\w-]+) (?:hours?|minutes?)|by (?:a|an|[\w-]+) degrees?)\b",
+        text,
+    ):
+        return True
+    if "television" in kinds:
+        transport = {action for k, action in actions if k == "television"}
+        if transport & {"skip_forward", "skip_backward"} and re.search(
+            r"\b(?:episode|chapter|opening|credits|intro|recap|trailer|commercials?|adverts?|seconds?|minutes?|hours?|exactly)\b|\d+\s*(?:s|m|sec|min)\b",
+            text,
+        ):
+            return True
+        if (
+            transport & {"pause", "resume", "skip_forward", "skip_backward"}
+            and re.search(
+                r"\b(?:game|gaming|x ?box|play ?station|ps ?5|nintendo)\b", text
+            )
+            and not re.search(r"\b(?:apple tv|movie|film)\b", text)
+        ):
+            return True
+    if {"tv_volume", "speaker"} & kinds:
+        if re.fullmatch(
+            r"(?:(?:hey )?jarvis[, ]+)?(?:(?:it'?s|that'?s|it is|that is) )?(?:way |much )?too (?:loud|quiet|soft)[ .!?]*",
+            text,
+        ):
+            return True
+        if "tv_volume" in kinds and re.search(
+            r"\b(?:maximum|max|full blast|all the way up)\b", text
+        ):
+            return True
+    if "shade" in kinds:
+        # A window treatment is distinct from a window actuator or display.
+        if re.search(r"\b(?:garage|skylight|pool cover|lift door)\b", text):
+            return True
+        if re.search(
+            r"\b(?:projection|projector|movie|cinema|tv) screen\b", text
+        ) or re.search(
+            r"\b(?:raise|lift|retract|stow|put away|put up|lower|drop|close|open) (?:the )?screen\b|\bscreen (?:up|down|away)\b",
+            text,
+        ):
+            return True
+        if re.search(r"\bwindows?\b", text) and not re.search(
+            r"\b(?:shades?|blinds?|curtains?|drapes?|window coverings?)\b", text
+        ):
+            return True
+        if re.search(r"\b(?:slightly|a little|further|another|a bit)\b", text) and any(
+            s.get("action") == "set" and s.get("kind") == "shade" for s in steps
+        ):
+            return True
+    if "climate" in kinds and re.search(
+        r"\b(?:spa|hot tub|pool heater|pool water|swimming pool)\b", text
+    ):
+        return True
+    if "tv_volume" in kinds and re.search(
+        r"\b(?:game|gaming|x ?box|play ?station|ps ?5|nintendo|sonos|music speaker)\b",
+        text,
+    ):
+        return True
+    if (
+        "speaker" in kinds
+        and re.search(
+            r"\b(?:tv volume|movie volume|receiver|projector|marantz|game audio)\b",
+            text,
+        )
+        and not re.search(r"\b(?:sonos|music speaker)\b", text)
+    ):
+        return True
+    if (
+        "timer" in kinds
+        and re.search(r"\b(?:then|afterwards?|when .* ends?|and then)\b", text)
+        and re.search(r"\b(?:resume|play|turn|switch|start the|bring .*back)\b", text)
+    ):
+        return True
+    return False
+
+
+def proposals_to_check(proposals):
+    """Collect writes with a real target. Share this rule with offline reviews."""
+    changes = []
+    for name, args in proposals:
+        if not isinstance(args, dict):
+            continue
+        if name in ("home_control", "room_program") and not args.get("preview"):
+            steps = args.get("steps")
+            if isinstance(steps, list):
+                changes.extend(s for s in steps if isinstance(s, dict))
+        elif name in ("tv_volume", "timer", "television") and ht.writes(name, args):
+            changes.append(dict(args, kind=name))
+    return changes
+
+
+async def compatible(tools, proposals):
+    """Check the first-party speech for a proposed write, across all entry points."""
+    if getattr(tools, "media_programs", False) is not True:
+        return True
+    changes = proposals_to_check(proposals)
+    if not changes:
+        return True
+    words = await speech(tools)
+    return bool(words) and not conflicts(words, changes)
+
+
 class Invalid(Exception):
     pass
 
@@ -99,29 +403,82 @@ def compile_calls(tools, proposals):
         elif name == "home_control" and not args.get("preview"):
             group = args["steps"]
             require(all(s["kind"] in DEVICES for s in group), "separate_request")
-        elif name in ("television", "viewing_session"):
+        elif name in ("television", "viewing_session", "tv_volume"):
             group = [dict(args, kind="viewing" if name == "viewing_session" else name)]
         else:
             raise Invalid("separate_request")
         steps.extend(dict(s) for s in group)
         owners.extend([index] * len(group))
-    require(ht.validate(SPEC["parameters"], {"steps": steps}))
+    require(
+        "room_program" in schemas
+        and ht.validate(schemas["room_program"], {"steps": steps})
+    )
     media = 0
+    audio = 0
     for s in steps:
         kind = s["kind"]
+        if s["action"] == "adjust":
+            require(
+                getattr(tools, "media_programs", False) is True
+                and "home_control" in schemas
+                and kind in ("light", "shade")
+            )
+            require(
+                set(s) <= {"action", "kind", "room", "value"}
+                and type(s.get("value")) is int
+                and 2 <= abs(s["value"]) <= 20
+            )
+            require(
+                s.get("room", "here").casefold() in ("here", tools.area.casefold()),
+                "wrong_room",
+            )
+            s["room"] = "here"
+            continue
         if kind in DEVICES:
             require(
                 "home_control" in schemas
                 and s["action"] in DEVICES[kind]
-                and "source" not in s
+                and not ({"source", "app"} & s.keys())
             )
             require((s["action"] == "set") == ("value" in s))
             s.setdefault("room", "here")
         elif kind == "television":
-            require("television" in schemas and s["action"] in ("pause", "resume"))
-            require(set(s) <= {"kind", "action", "room", "when"})
+            require(
+                "television" in schemas
+                and s["action"] in ("pause", "resume", "open_app")
+            )
+            require(set(s) <= {"kind", "action", "room", "when", "app"})
+            require((s["action"] == "open_app") == ("app" in s))
+            if "app" in s:
+                require(
+                    getattr(tools, "media_programs", False) is True
+                    and re.sub("[^a-z0-9]", "", s["app"].casefold()) != "appstore",
+                    "separate_request",
+                )
             s.setdefault("room", "here")
             media += 1
+        elif kind == "tv_volume":
+            require(
+                getattr(tools, "media_programs", False) is True
+                and "tv_volume" in schemas
+            )
+            require(
+                s["action"] in ("movie", "up", "down", "set", "lower_to", "raise_to")
+            )
+            args = {k: v for k, v in s.items() if k not in ("kind", "when")}
+            require(ht.validate(schemas["tv_volume"], args))
+            require(
+                s.get("room", "here").casefold() in ("here", tools.area.casefold()),
+                "wrong_room",
+            )
+            if s["action"] == "movie":
+                require("value" not in s)
+            elif s["action"] in ("up", "down"):
+                require(1 <= s.get("value", 2) <= 10)
+            else:
+                require("value" in s and 0 <= s["value"] <= 100)
+            s["room"] = "here"
+            audio += 1
         else:
             require(
                 tools.viewing
@@ -144,7 +501,17 @@ def compile_calls(tools, proposals):
                 and s.get("source") in ht.START_LABELS
             )
             media += 1
-    require(media <= 1, "overlap")
+    require(media <= 1 and audio <= 1, "overlap")
+    if audio:
+        require(not any(s["kind"] == "viewing" for s in steps), "separate_request")
+        require(
+            all(
+                s.get("room", "here").casefold() in ("here", tools.area.casefold())
+                for s in steps
+                if s["kind"] == "television"
+            ),
+            "wrong_room",
+        )
     return steps, owners
 
 
@@ -178,7 +545,18 @@ def local_intent(words, tools, steps):
     )
     av = next(s for s in steps if s["kind"] == "viewing")
     start = av["action"] == "start"
-    intent = ht.viewing_request(text, tools.area, panel=tools.panel, start=start)
+
+    def resolve(clause):
+        return ht.viewing_effect(
+            clause,
+            tools.area,
+            av.get("source", "current"),
+            panel=tools.panel,
+            start=start,
+            transitions=getattr(tools, "media_programs", False),
+        )
+
+    intent = resolve(text)
     require(not intent or len(steps) == 1, "need_explicit_request")
     if not intent:
         clauses = [
@@ -188,30 +566,15 @@ def local_intent(words, tools, steps):
             )
         ]
         require(len(clauses) == len(steps), "need_explicit_request")
-        intent = ht.viewing_request(
-            clauses[-1], tools.area, panel=tools.panel, start=start
-        )
+        intent = resolve(clauses[-1])
         if not intent and not re.search(r"\bthen\b", text):
-            intent = ht.viewing_request(
-                clauses[0], tools.area, panel=tools.panel, start=start
-            )
+            intent = resolve(clauses[0])
             clauses = clauses[1:] + clauses[:1]
         others = [s for s in steps if s is not av]
         for clause, step in zip(clauses[:-1], others, strict=True):
             require(device_clause(clause, step, tools.area), "need_explicit_request")
     require(intent, "need_explicit_request")
-    proposed = av.get("source", "current")
-    if intent == "current" or (
-        intent == "game" and proposed in ("ps5", "xbox", "switch")
-    ):
-        intent = proposed
-    require(
-        proposed in ("current", intent)
-        or (proposed == "game" and intent in ("ps5", "xbox", "switch")),
-        "need_explicit_request",
-    )
-    require(not start or proposed == intent, "need_explicit_request")
-    av["source"] = intent
+    av.update(intent)
     return av
 
 
@@ -324,7 +687,19 @@ def report(tools, steps, owners, output, chosen):
                     and row["confirmed"] == row["targets"],
                     "unconfirmed",
                 )
-            if kind == "television":
+            if kind == "tv_volume":
+                require(
+                    row.get("confirmed") is True
+                    and row.get("source") == "apple_tv"
+                    and type(row.get("level")) is int
+                    and 0 <= row["level"] <= 100,
+                    "unconfirmed",
+                )
+                if step["action"] in ("set", "lower_to", "raise_to"):
+                    require(row["level"] == step["value"], "unconfirmed")
+            if kind == "television" and step["action"] == "open_app":
+                require(row.get("verified_app") is True, "unconfirmed")
+            elif kind == "television":
                 require(
                     row.get("verified_playback")
                     == ("paused" if step["action"] == "pause" else "playing"),
@@ -364,6 +739,8 @@ def report(tools, steps, owners, output, chosen):
                     "targets",
                     "source",
                     "playback",
+                    "level",
+                    "verified_app",
                     "verified_playback",
                     "dispatched",
                     "already",
@@ -421,7 +798,13 @@ async def execute(tools, proposals):
             and alive(),
             "blocked",
         )
+        require(await compatible(tools, proposals), "need_explicit_request")
         steps, owners = compile_calls(tools, proposals)
+        for s in steps:
+            if s["kind"] == "tv_volume":
+                narrowed = tools.volume_direction(s["action"])
+                require(narrowed, "direction_conflict")
+                s["action"] = narrowed
         if any(s["kind"] == "viewing" for s in steps):
             words = await speech(tools)
             av = local_intent(words, tools, steps)
