@@ -644,6 +644,20 @@ kbd {
 .person + .person {
   margin-top: 30px;
 }
+.web-sources {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 6px 0 10px 48px;
+  font-size: 13px;
+}
+.web-sources .link {
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .retention {
   color: var(--muted);
   font-size: 12px;

@@ -437,6 +437,54 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(worker.cancel)
         return receipt.text, fake, worker
 
+    async def test_paired_web_evidence_has_no_adapter_or_follow_on_capability(self):
+        from diagnostics import Dialog
+        from test_public_lookup import ARGS, result
+        from public_lookup import PublicLookup
+        from unittest.mock import patch
+
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            recover_context=True,
+            follow_device_area=True,
+            assigned_voice_pe=True,
+            native_assist=True,
+        )
+        self.bridge.dialog = Dialog(90, None, True)
+        self.bridge.provider.transcribe = True
+        self.bridge.public_lookup = PublicLookup("fake", "model", [])
+        ref, fx, worker = await self.overlap_input(
+            cfg, tls, test_live.CTX, "Fixture West", viewing=3, combined=True
+        )
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        prompt = peer.sent[-1]["response"]
+        self.assertIn("web_lookup", [s["name"] for s in prompt["tools"]])
+        self.assertIn("public work lookup", prompt["instructions"])
+        peer.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "lookup"}
+        )
+        peer.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "lookup",
+                "transcript": "What is that lighthouse film with a star from a space opera?",
+            }
+        )
+        with patch("public_lookup.fetch", return_value=result()) as fetch:
+            peer.done([call("web_lookup", "findit", ARGS)])
+            peer.delta()
+            peer.done()
+            self.assertEqual(await self.read(token), test_live.PCM)
+            await asyncio.wait_for(worker, 2)
+            fetch.assert_called_once()
+        fx.assert_not_awaited()
+        self.assertEqual(peer.sent[-1]["response"]["tools"], [])
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
+        self.assertIn("Night Harbour", str(peer.sent[-2]))
+        self.assertNotIn("https://", str(peer.sent[-2]))
+
     async def test_volume_uses_one_scoped_request_without_sonos(self):
         from diagnostics import Dialog
 
