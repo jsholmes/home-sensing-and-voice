@@ -328,6 +328,57 @@ class Instructions(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result.get("status"), "not_found", result)
                 t._exchange.assert_not_awaited()
 
+    def test_title_words_are_not_automation_modifiers(self):
+        from room_program import music_modifiers
+
+        for title in (
+            "In Rainbows",
+            "Songs in the Key of Life",
+            "When We All Fall Asleep, Where Do We Go?",
+            "The Sound of Silence",
+            "Lights",
+            "If",
+        ):
+            start = dict(action="play", query=title, kind="album", volume=18)
+            phrase = f"Play the album {title} at volume eighteen."
+            self.assertTrue(music_modifiers(phrase, start), title)
+            self.assertTrue(
+                music_modifiers(
+                    f"Play the album {title} in the kitchen at volume 18.",
+                    dict(start, room="Kitchen"),
+                ),
+                title,
+            )
+            self.assertFalse(
+                music_modifiers(
+                    f"Play the album {title} in the kitchen at volume 18.", start
+                ),
+                title,
+            )
+            self.assertFalse(
+                music_modifiers(
+                    f"Play the album {title} at volume 18 only if I'm alone.", start
+                ),
+                title,
+            )
+            self.assertFalse(
+                music_modifiers(
+                    f"Play the album {title} at volume 18 and dim the lights.", start
+                ),
+                title,
+            )
+            self.assertFalse(music_modifiers(phrase, dict(start, volume=19)), title)
+        self.assertFalse(
+            music_modifiers(
+                "Play the album In Rainbows at volume 18 only if I'm alone.",
+                dict(
+                    action="play",
+                    query="In Rainbows at volume 18 only if I'm alone",
+                    kind="album",
+                ),
+            )
+        )
+
     async def test_no_lossy_or_unrequested_modifier(self):
         for words, extra in (
             ("Dim the lights and play music.", {}),

@@ -298,6 +298,27 @@ MUSIC_OPTIONS = {
 }
 
 
+def mask_music_title(text, args):
+    """Match only catalog text actually spoken as the object of play.
+
+    Keep all surrounding conditions, locations, levels and other clauses.
+    Catalog strings can only mask the title slot, never provide instructions.
+    """
+    query = args.get("query")
+    if not isinstance(query, str) or not 0 < len(query) <= 100:
+        return text
+    title = " ".join(query.casefold().replace("’", "'").replace("-", " ").split())
+    if not title or re.search(
+        r"\b(?:only if|unless|except|without interrupting|provided that|if (?:i|it|we|the|this)|when (?:the|i)|at volume|volume \d+|in here|in this room|and (?:then|dim|start|play|turn|set|raise|lower|change)|everywhere|after dinner)\b|\d+ ?%|[;:/@]",
+        title,
+    ):
+        return text
+    # A short explicit album/track name may start with an ordinary preposition.
+    # Preserve a trailing place or second instruction when it is outside that name.
+    pattern = rf"\b((?:play|start|put on) (?:(?:the )?(?:album|record|track|song|playlist) )?){re.escape(title)}(?=$|[, ]|[.?!]$)"
+    return re.sub(pattern, r"\1selection", text, count=1)
+
+
 def music_modifiers(words, args):
     """A missing condition must never collapse a compound request to plain play."""
     present = MUSIC_OPTIONS.keys() & args.keys()
@@ -314,6 +335,7 @@ def music_modifiers(words, args):
         "",
         text,
     )
+    text = mask_music_title(text, args)
     text = re.sub(r"[, .?!]+$", "", text)
     if re.search(
         r"^(?:if|when|after|once|before|later|tomorrow|do not|don't|never)\b|\b(?:when (?:i|we|it|the|this|that)|after (?:dinner|the|this|that)|in \w+ (?:minutes?|hours?)|as soon as|once the)\b",
