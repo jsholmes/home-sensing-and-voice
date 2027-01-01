@@ -1,0 +1,31 @@
+apps/sensing/radar/__main__.py
+  s_b2eb0abbe00b14::t_6fe69c9a8c95cf 6,9-10,13,16,18,32,34-37,39
+apps/sensing/radar/ods.py
+  s_b2eb0abbe00b14::t_cbfd74d1f1e2a7 1-227
+apps/sensing/radar/ods_fixture.py
+  s_b2eb0abbe00b14::t_a57de1c7a61804 1-96
+apps/sensing/radar/scenes.py
+  s_b2eb0abbe00b14::t_532ab46a7545c9 215,217
+apps/sensing/test_ods.py
+  s_b2eb0abbe00b14::t_ce31f29170dfb1 1-260
+docs/ods-decoder.md
+  s_b2eb0abbe00b14::t_72c6df116b67a0 1-111
+docs/radar-explorer.md
+  s_b2eb0abbe00b14::t_0afdf9ec64a747 65,73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cfb42193bc993a1f3a80318fcbe4e2563714b55b",
+  "prompts": {},
+  "sessions": {
+    "s_b2eb0abbe00b14": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b908-afbf-7340-b183-5e22c08d6b5a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
