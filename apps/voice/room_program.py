@@ -57,7 +57,7 @@ Use timer for a countdown with an alarm. For a named timer use status and its na
 For an app search or installation question, use only find_tv_app with the
 exact app name. Never launch an app to check whether it is installed.
 If absent and store_available, offer to open the App Store. The viewer
-handles installation. Only after an explicit request to open the store, use
+handles installation. Only after an explicit request to open the software App Store, use
 television open_store. Never install or pay. Never substitute a similar app.
 For independent lights/shades together with TV pause or resume, send home_control
 and television together in one response. For ordered actions, other combinations
@@ -547,59 +547,6 @@ def relative_climate_intent(text):
     )
 
 
-def app_inventory_question(words):
-    """Installation or availability can be checked without typing into the TV."""
-    if not isinstance(words, str):
-        return False
-    # Remove only a recognized provider that scopes a title query. Preserve
-    # every other app and install word, even in a second clause.
-    text = " ".join(words.casefold().split())
-    provider = r"(?:the )?(?:netflix|apple tv|disney\+|disney plus|hulu|prime video|hbo max|peacock|paramount\+|paramount plus|youtube) app"
-    text = re.sub(
-        rf"\b(?:in|on|using|with) {provider}(?=(?:,? please)?[?.!]*$)",
-        "",
-        text,
-    )
-    text = re.sub(
-        rf"\bsearch (?:in |on )?{provider} for (?=\w)",
-        "search for ",
-        text,
-    )
-    return bool(
-        re.search(r"\b(?:install(?:ed|ation)?|download(?:ed)?)\b", text)
-        or re.search(r"\bapps?\b", text)
-        and re.search(
-            r"\b(?:check|list|which|what|is|search|find|look for|look up|have|available|get|missing)\b",
-            text,
-        )
-    )
-
-
-def app_lookup_conflict(text, step):
-    """A search or installation question cannot authorize a launch."""
-    if step.get("kind") != "television" or step.get("action") not in (
-        "open_app",
-        "open_store",
-    ):
-        return False
-    app = "app store" if step["action"] == "open_store" else step.get("app")
-    for clause in command_clauses(text):
-        if not re.search(
-            r"\b(?:search|find|look for|look up|install(?:ed|ation)?|download(?:ed)?|available|(?:do (?:we|i|you)|does .{1,30}) have|check (?:for|whether|if)|which apps|list (?:the |my )?apps)\b",
-            clause,
-        ):
-            continue
-        # Keep explicit launches such as "open Search Party" or
-        # "open the App Store so I can install it" scoped to that target.
-        if not isinstance(app, str) or not re.match(
-            r"^(?:(?:please|can you|could you|would you) )*"
-            rf"(?:open|launch|switch to) (?:the )?{re.escape(app.casefold())}(?=[ .]|$)",
-            clause,
-        ):
-            return True
-    return False
-
-
 def conflicts(words, steps):
     """Reject incompatible target classes, even if the proposed schema is valid.
 
@@ -689,8 +636,6 @@ def conflicts(words, steps):
         return True
     if "television" in kinds:
         transport = {action for k, action in actions if k == "television"}
-        if any(app_lookup_conflict(text, s) for s in steps if isinstance(s, dict)):
-            return True
         if transport & {"skip_forward", "skip_backward"} and re.search(
             r"\b(?:episode|chapter|opening|credits|intro|recap|trailer|commercials?|ads?|adverts?|seconds?|minutes?|hours?|exactly|beginning|restart|rewind by)\b|\d+[:.]\d+|\d+\s*(?:s|m|h|secs?|mins?|hrs?)\b",
             text,
@@ -825,11 +770,6 @@ async def compatible(tools, proposals):
     """Check the first-party speech for a proposed write, across all entry points."""
     if getattr(tools, "media_programs", False) is not True:
         return True
-    if any(
-        n == "video" and a.get("action") in ("play_title", "show_search")
-        for n, a in proposals
-    ) and app_inventory_question(await speech(tools)):
-        return False
     changes = proposals_to_check(proposals)
     if not changes:
         return True

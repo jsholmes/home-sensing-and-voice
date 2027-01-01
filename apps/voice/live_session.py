@@ -14,12 +14,13 @@ from websockets.exceptions import WebSocketException
 from websockets.protocol import State
 
 if __package__:
-    from . import fast_control, home_tools
+    from . import effect_review, fast_control, home_tools
     from .facts import _unique_keys, function_outputs, lookup_fact, spoken_clock
     from .live_tools import RULES, Tools
     from .realtime import session
     from .turn import Wire, receive, send
 else:
+    import effect_review
     import fast_control
     import home_tools
     from facts import _unique_keys, function_outputs, lookup_fact, spoken_clock
@@ -472,6 +473,21 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
                 pass
         parsed.append((call, args))
     names = [c.get("name") for c, _ in parsed]
+    # One decision on the original calls, before any possible lower-level route.
+    refusal = await effect_review.check(
+        tools, [(call.get("name"), args) for call, args in parsed]
+    )
+    if refusal is not None:
+        for call, args in parsed:
+            if trace:
+                row = trace.begin(call.get("name"), args, "model", call["call_id"])
+                trace.end(row, refusal)
+            yield {
+                "type": "function_call_output",
+                "call_id": call["call_id"],
+                "output": json.dumps(refusal),
+            }
+        return
     if getattr(tools, "programs", False) is True and (
         "room_program" in names
         or (
@@ -573,6 +589,8 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
             data = {"status": "one_command_at_a_time"}
         elif tools:
             data = await tools.invoke(name, args)
+            if getattr(tools, "read_only_retry", False) is True:
+                tools.used = True
         else:
             data = {"status": "unsupported"}
         if trace:
@@ -738,6 +756,8 @@ async def generate(
             )
         elif native:
             request["instructions"] += home_tools.NAMED_TV
+        if getattr(tools, "effect_review", None) is not None:
+            request["instructions"] += effect_review.RETRY_RULES
         if can_flag(tools, trace):
             request["tools"].append(REVIEW)
             request["instructions"] += REVIEW_RULES
@@ -830,6 +850,10 @@ async def generate(
             mark("lookup_end")
             looked_up += 1
             calling, audible = False, False
+            if getattr(tools, "read_only_retry", False) is True and not tools.used:
+                request = dict(
+                    request, tools=effect_review.read_tools(request["tools"])
+                )
             if looked_up >= rounds or (tools and tools.used):
                 request = {**request, "tool_choice": "none"}
                 rounds = looked_up

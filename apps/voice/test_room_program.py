@@ -148,60 +148,6 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sent)
         self.assertFalse(self.house.busy)
 
-    async def test_app_inventory_cannot_type_a_query_or_start_playback(self):
-        import room_program
-
-        for words in (
-            "Search for the Orbit app.",
-            "Do we have the Orbit app on our TV?",
-            "Is Orbit installed?",
-        ):
-            tools = theater.Session.tools(self, words, enable=False)
-            tools.enable_programs(media=True)
-            for action in ("show_search", "play_title"):
-                self.assertFalse(
-                    await room_program.compatible(
-                        tools, [("video", dict(action=action, query="Orbit"))]
-                    )
-                )
-        tools = theater.Session.tools(
-            self, "Show me the search results for Blue Planet on TV.", enable=False
-        )
-        tools.enable_programs(media=True)
-        self.assertTrue(
-            await room_program.compatible(
-                tools, [("video", dict(action="show_search", query="Blue Planet"))]
-            )
-        )
-
-    async def test_movie_search_may_name_a_provider_app(self):
-        import room_program
-
-        for words in (
-            "Search for Blue Planet in the Apple TV app.",
-            "Search the Netflix app for Blue Planet.",
-            "Find Blue Planet in the Netflix app please.",
-            "Can you search in the Disney+ app for Blue Planet?",
-        ):
-            tools = theater.Session.tools(self, words, enable=False)
-            tools.enable_programs(media=True)
-            for action in ("show_search", "play_title"):
-                self.assertTrue(
-                    await room_program.compatible(
-                        tools, [("video", dict(action=action, query="Blue Planet"))]
-                    ),
-                    words,
-                )
-        for words in (
-            "Search for the Apple TV app.",
-            "Find the Netflix app please.",
-            "Is the Orbit app installed?",
-            "Search for the Netflix app for my TV.",
-            "Search the Netflix app for the Orbit app.",
-            "Find the Orbit app in the Netflix app please.",
-        ):
-            self.assertTrue(room_program.app_inventory_question(words), words)
-
     async def test_app_search_reads_inventory_without_opening_a_source(self):
         self.player.attributes["source_list"] = ["Orbit", "App Store"]
         replies = await self.run_program(
@@ -459,33 +405,6 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
 
     async def test_no_nearest_device_substitutions_from_proposals(self):
         for words, tool, arguments in [
-            (
-                "Please search for the Orbit TV app.",
-                "television",
-                {"action": "open_app", "app": "Orbit TV"},
-            ),
-            (
-                "Is Orbit installed?",
-                "television",
-                {"action": "open_app", "app": "Orbit"},
-            ),
-            ("Do we have Orbit?", "television", {"action": "open_app", "app": "Orbit"}),
-            (
-                "Check if Orbit is available.",
-                "television",
-                {"action": "open_app", "app": "Orbit"},
-            ),
-            ("Could I install it?", "television", {"action": "open_store"}),
-            (
-                "Open the shades and find the Orbit app.",
-                "room_program",
-                {
-                    "steps": [
-                        {"kind": "shade", "action": "open"},
-                        {"kind": "television", "action": "open_app", "app": "Orbit"},
-                    ]
-                },
-            ),
             (
                 "Raise the screen.",
                 "home_control",

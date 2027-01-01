@@ -28,6 +28,14 @@ Choose a recent high-confidence group or a repeat failure. Inspect the complete 
 .venv/bin/python -B apps/voice/review_turns.py --config "$PILOT" --backlog
 ```
 
+## Choose the layer to repair
+
+Start with the proposed call, the actual device receipt and the person's intended outcome. Reproduce a failure on fictional data. Use new wording, an adjacent request with the opposite effect, an ambiguous request and an interrupted attempt. Keep example phrases in tests.
+
+For a misunderstanding, give the voice model a clear, typed choice and a faithful description of the effects. If necessary, compare the entire proposal to current speech with a separate tool-free check. Avoid a new phrase list or provider-name test for each incident. A verifier can reject a proposal. It cannot invent another command. A missed capability needs a bounded tool or an honest limitation. Permission, source binding, receipt validity, freshness and limits stay in code. Never treat a model's judgment as a device observation.
+
+Compare first proposals, rejection reasons and verified results separately. Track extra model time and any inappropriate acceptance, even if the aggregate score rises. Protect the quick path for simple reads and already verified local operations. Do not add agent calls to offline CI.
+
 ## Close the loop
 
 Use `verified` with the same release only after new, first-hand confirmation of the actual voice interaction. Use `reopened` with that release for a regression or rollback. A fresh occurrence stays open independently. Report repeat failures, missing evidence and any untested physical outcome. A private note expires with its source trace. Only sanitized tests and release history belong in the long-lived engineering record.
