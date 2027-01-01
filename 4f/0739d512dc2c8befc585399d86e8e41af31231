@@ -1,0 +1,27 @@
+apps/sensing/cameras/health.html
+  s_b8455609f46d52::t_1382ea08a504e8 43-61,63,65-66,79,94-95,97-106,108,120-138
+  s_b8455609f46d52::t_8bffd41d7afed0 35-41
+docs/camera-health.md
+  s_b8455609f46d52::t_546bb617b92e6d 3,6-7,10,13-14,18-24
+  s_b8455609f46d52::t_da7f97186f9715 40-44,54-68
+apps/sensing/cameras/health.py
+  s_b8455609f46d52::t_238bbc5b8ccfe7 17-21,33-41,58,74-89,92,98-99,103,105-109,118,122,125-137,141-144,158-159,178,201,206-208,234-235
+apps/sensing/test_camera_health.py
+  s_b8455609f46d52::t_8bc5a8c30ae04a 5,71,73-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f0739d512dc2c8befc585399d86e8e41af31231",
+  "prompts": {},
+  "sessions": {
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
