@@ -319,6 +319,21 @@ def matches(turn, plan):
     require(candidate.fingerprint() == plan.fingerprint(), "changed")
 
 
+# Keep the controller's entire session window (5.65s with scheduling margin).
+# The six-step maximum keeps even the longest budget below link.py's 9s limit.
+VIEW_WINDOW = 5.85
+STEP_FLOOR = 0.4
+
+
+def run_budget(count, display):
+    return max(7.5, VIEW_WINDOW + count * STEP_FLOOR) if display else 7.5
+
+
+def reserve_for_tail(remaining):
+    """A viewing step is always last. Budget every intervening step as well."""
+    return VIEW_WINDOW + (remaining - 1) * STEP_FLOOR if remaining else 0.0
+
+
 async def run(turn, plan, args):
     require(plan is not None and time.monotonic() <= plan.deadline, "expired")
     indices = args.get("indices")
@@ -344,7 +359,7 @@ async def run(turn, plan, args):
         matches(turn, plan)
         expected = None
         av = None
-        cutoff = time.monotonic() + 7.5
+        cutoff = time.monotonic() + run_budget(len(indices), plan.display)
         baseline = None
         if plan.sound:
             idx = next(i for i, s in enumerate(plan.steps) if s["kind"] == "tv_volume")
@@ -366,21 +381,27 @@ async def run(turn, plan, args):
             require("_observed" in probe, "unavailable")
             expected = probe["_observed"]
             matches(turn, plan)
-        require(time.monotonic() <= plan.deadline, "expired")
-        for i in indices:
+        now = time.monotonic()
+        require(now <= plan.deadline, "expired")
+        if plan.display:
+            # A slow read can consume the final step's window before any writes.
+            require(cutoff - now >= reserve_for_tail(len(indices)), "expired")
+        for offset, i in enumerate(indices):
             step = plan.steps[i]
             try:
                 verify_caller(turn)
                 require(turn.origin == plan.origin, "changed")
                 left = cutoff - time.monotonic()
-                require(left > 0.4, "expired")
+                if plan.display:
+                    left -= reserve_for_tail(len(indices) - offset - 1)
+                require(left > STEP_FLOOR, "expired")
                 if step["kind"] == "viewing":
                     require(viewing.resources(turn) == plan.display, "changed")
                     require(left >= 5.7, "expired")
                 async with asyncio.timeout(
                     min(
                         left,
-                        5.85
+                        VIEW_WINDOW
                         if step["kind"] == "viewing"
                         else 3.6
                         if step["kind"] == "tv_volume"

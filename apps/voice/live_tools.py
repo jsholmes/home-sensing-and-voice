@@ -147,7 +147,9 @@ def directed_volume(action, trace):
         or user.get("source") != "realtime"
     ):
         return action
-    text = str(user.get("text") or "").casefold()
+    text = room_program.control_words(
+        str(user.get("text") or "").casefold(), audio=True
+    )
     lower = bool(re.search(r"\b(?:lower|down|decrease|reduce|quieter|softer)\b", text))
     higher = bool(re.search(r"\b(?:raise|up|increase|louder)\b", text))
     if not (lower or higher):
@@ -163,7 +165,7 @@ def directed_volume(action, trace):
     ):
         return None
     if action in ("set", "lower_to", "raise_to"):
-        if re.search(r"\b(?:by|notches|points)\b", text):
+        if re.search(r"\b(?:by|notches?|points?|clicks?)\b", text):
             return None
         if action == "set":
             return "lower_to" if lower else "raise_to"
