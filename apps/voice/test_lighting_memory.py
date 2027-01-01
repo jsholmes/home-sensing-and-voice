@@ -250,6 +250,25 @@ class Lighting(unittest.IsolatedAsyncioTestCase):
             (await self.ask(UNDO_WORDS, UNDO))["status"], "nothing_to_undo"
         )
 
+    async def test_music_command_but_not_status_invalidates_the_last_light_change(self):
+        from unittest.mock import AsyncMock
+
+        turn = self.turn()
+        turn.assist.api = None
+        req = dict(steps=[dict(kind="light", action="set", room="here", value=32)])
+        self.assertEqual((await turn.call("home_control", req))["status"], "ok")
+        for action, valid in (("status", True), ("stations", True), ("pause", False)):
+            music = self.turn()
+            music.legacy = NS(call=AsyncMock(return_value={"status": "ok"}))
+            self.assertEqual(
+                (await music.call("music", {"action": action}))["status"], "ok"
+            )
+            self.assertEqual(turn.origin in self.house.lighting.receipts, valid, action)
+        self.assertEqual(
+            (await self.ask(UNDO_WORDS, UNDO))["status"], "nothing_to_undo"
+        )
+        self.assertEqual(self.point_level(), 32)
+
     async def test_stored_names_do_not_have_to_be_hard_coded(self):
         out = await self.ask(
             "Save these lights as Board Games.", dict(action="save", name="Board games")

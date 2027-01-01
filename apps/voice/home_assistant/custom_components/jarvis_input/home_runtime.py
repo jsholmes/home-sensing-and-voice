@@ -480,12 +480,6 @@ class HouseholdTurn:
                     and "room" not in args
                 ):
                     args = dict(args, room="here")
-            if name in ("light_status", "music"):
-                if name == "music" and isinstance(args.get("room"), str):
-                    from .home_graph import canonical
-
-                    args = {**args, "room": canonical(args["room"], house.aliases)}
-                return await self.legacy.call(name, args)
             if (
                 write
                 and self.origin
@@ -495,6 +489,12 @@ class HouseholdTurn:
                 )
             ):
                 house.lighting.receipts.pop(self.origin, None)
+            if name in ("light_status", "music"):
+                if name == "music" and isinstance(args.get("room"), str):
+                    from .home_graph import canonical
+
+                    args = {**args, "room": canonical(args["room"], house.aliases)}
+                return await self.legacy.call(name, args)
             if name == "room_lighting":
                 return await light_memory.handle(self, args)
             if name == "tv_position":
