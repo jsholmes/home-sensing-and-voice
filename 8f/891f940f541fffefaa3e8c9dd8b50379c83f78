@@ -1,0 +1,27 @@
+apps/sensing/c5/README.md
+  s_30d738ad4453fc::t_dcdebd622bea33 7,9,46
+apps/sensing/c5/firmware/main/radio.c
+  s_30d738ad4453fc::t_ce7579d4c79e42 27,52,54,60-70,112-115,117,120-122,212,244-246,255
+apps/sensing/c5/receiver.py
+  s_30d738ad4453fc::t_405d6fb4bf6304 179-180
+apps/sensing/c5/score.py
+  s_30d738ad4453fc::t_5041c4d398e9f3 42-46
+apps/sensing/c5/test_receiver.py
+  s_30d738ad4453fc::t_f9210ac69b4696 20-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8f891f940f541fffefaa3e8c9dd8b50379c83f78",
+  "prompts": {},
+  "sessions": {
+    "s_30d738ad4453fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d286-686f-7940-8770-adb2978b613e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
