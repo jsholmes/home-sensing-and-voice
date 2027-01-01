@@ -322,6 +322,158 @@ def viewing_effect(
     return {"source": intent, **({"_from": previous} if previous else {})}
 
 
+LIGHTING_RULES = """
+For remembered lights use room_lighting alone. This is a real, editable lighting memory per speaker and area.
+"Save the way this room looks right now as Reading" is save name Reading.
+"Capture this room just as it is so I can get it back later" is save with no name.
+"Restore my Reading lights" is apply name Reading. "The guests are here, put on the normal evening setup" means apply Evening if saved.
+"Preview my Reading lights" is preview name Reading. "Bring back my saved lights" is apply with no name.
+Never substitute a controller scene or a group of guesses when a look is missing. Say that this saves or restores lights only.
+"Undo only your last change to this room" and "Undo the last thing I said" mean undo.
+Only the most recent confirmed eligible local light change within two minutes can be undone. A changed lamp must stop it.
+"Learn my preferred lighting for every time I say movie night" means remember_movie. That records ceilings for lit dimmers here without changing anything now.
+"Make the den feel like the cinema without starting a movie" is cinema with room Den. Lights only.
+No delayed actions. Never invent a saved name. Report when a look has to be saved or replaced first.
+"""
+
+
+def lighting_request(text, area):
+    if (
+        not isinstance(text, str)
+        or not area
+        or len(text) > 170
+        or re.search(r"[^A-Za-z0-9 ’'.,!?-]", text)
+    ):
+        return
+    text = " ".join(re.sub("[,!.?]", " ", text.casefold().replace("’", "'")).split())
+    text = re.sub(
+        r"^(?:(?:hey jarvis|jarvis|please|ok|can you|could you|will you|would you|go ahead and) )+",
+        "",
+        text,
+    )
+    text = re.sub(r"(?: (?:now|please|thanks|for me))+$", "", text)
+    if re.fullmatch(
+        r"(?:undo (?:that|it|(?:only )?(?:the|your|my) last (?:light(?:ing)? )?(?:thing i said|change|action)(?: to this room| in here| here)?)|put (?:the|my) lights back)",
+        text,
+    ):
+        return {"action": "undo"}
+    if re.fullmatch(
+        r"(?:what (?:lighting presets|lighting looks|light presets|saved lights) do i have|(?:list|show|preview) (?:my |the )?(?:saved )?(?:lighting presets|lighting looks|light presets|room presets))(?: in here| here)?",
+        text,
+    ):
+        return {"action": "list"}
+    if re.fullmatch(
+        r"(?:(?:learn|save|remember) (?:my |the )?(?:current |preferred |these )?(?:lights|lighting)(?: for (?:every time i say |each |every )?movie night| as (?:my )?movie night lighting)|use (?:these lights|this lighting) (?:every time i say |for )movie night)",
+        text,
+    ):
+        return {"action": "remember_movie"}
+    if re.fullmatch(
+        r"(?:forget|reset|clear) (?:my |the )?movie night (?:lighting|lights)(?: preference)?",
+        text,
+    ):
+        return {"action": "forget_movie"}
+    if re.fullmatch(
+        r"(?:the )?guests are here (?:put on|restore|use) (?:the |my )?(?:normal |usual )?evening (?:look|setup|lights|lighting)",
+        text,
+    ):
+        return {"action": "apply", "name": "evening"}
+    if re.fullmatch(
+        r"(?:(?:put on|set|apply|use|turn on) (?:the )?(?:cinema|movie) (?:look|lights|lighting)(?: in here| here| only)?|just (?:the )?(?:cinema|movie) (?:lights|lighting))(?: without (?:starting a movie|turning on the tv))?",
+        text,
+    ):
+        return {"action": "cinema"}
+    if m := re.fullmatch(
+        r"make (?:the )?([a-z0-9 ]{1,40}) feel like (?:a |the )?cinema without (?:starting a movie|turning on the tv)",
+        text,
+    ):
+        room = m[1]
+        if room in (
+            "all",
+            "everywhere",
+            "every room",
+            "house",
+            "whole house",
+        ) or re.search(r"\b(and|or|except|other|all|then|every)\b", room):
+            return
+        return {
+            "action": "cinema",
+            **(
+                {} if room in ("this room", "here", area.casefold()) else {"room": room}
+            ),
+        }
+    if re.fullmatch(
+        r"(?:save|capture|remember) (?:this room|this room's lights|the lighting|these lights|the lights|the current lighting)(?: just as (?:it is|they are))?(?: so i can get (?:it|them) back later| for later)?",
+        text,
+    ):
+        return {"action": "save"}
+    if re.fullmatch(
+        r"(?:restore|bring back|apply) (?:my |the )?(?:saved|last saved|captured) (?:lights|lighting|room|snapshot|look)",
+        text,
+    ):
+        return {"action": "apply"}
+    if re.fullmatch(
+        r"(?:forget|remove) (?:my |the )?(?:saved|last saved) (?:snapshot|lights|lighting)",
+        text,
+    ):
+        return {"action": "forget"}
+    name = r"([a-z][a-z0-9]*(?: [a-z0-9]+){0,2})"
+    if m := re.fullmatch(
+        r"(?:save|capture|remember) (?:the way this room looks(?: right now)?|this room|this lighting|(?:my |the |these |this room's )?(?:current )?(?:lights|lighting|look|light levels)) (?:as|under) "
+        + name,
+        text,
+    ):
+        return {"action": "save", "name": m[1]}
+    if m := re.fullmatch(
+        r"(replace|restore|recall|use|apply|preview|forget|remove|bring back|put on) (?:my |the )?(?:saved )?"
+        + name
+        + r" (?:look|preset|lights|lighting|lighting preset|light preset)",
+        text,
+    ):
+        return {
+            "action": {
+                "preview": "preview",
+                "forget": "forget",
+                "remove": "forget",
+                "replace": "replace",
+            }.get(m[1], "apply"),
+            "name": m[2],
+        }
+
+
+def protects_lighting_request(text, area):
+    """An ambiguous or negative look request cannot authorize a different tool."""
+    if lighting_request(text, area):
+        return True
+    if not isinstance(text, str):
+        return False
+    words = " ".join(text.casefold().replace("’", "'").split())
+    return bool(
+        re.search(r"\b(?:lights?|lighting|looks?|presets?|snapshots?)\b", words)
+        and re.search(
+            r"\b(?:preview|saved?|capture|remember|forget|learn|restore|recall|replace|undo|apply|bring back|do not|don't|never|without starting)\b",
+            words,
+        )
+    )
+
+
+def lighting_effect(text, area, args):
+    expected = lighting_request(text, area)
+    if (
+        not expected
+        or not isinstance(args, dict)
+        or set(args) - {"name", "room", "action"}
+        or not all(isinstance(v, str) for v in args.values())
+    ):
+        return
+    normalized = {k: " ".join(v.strip().casefold().split()) for k, v in args.items()}
+    if normalized.get("room") in ("here", "this room", area.casefold()):
+        normalized.pop("room")
+    if normalized == {"action": "preview"} and expected.get("action") == "preview":
+        return expected
+    if normalized == expected:
+        return normalized
+
+
 RECEIVER_RULES = """
 On this commissioned system tv_volume also controls the active console's receiver
 and discrete mute or unmute on the current source. Choose tv_volume for game audio,
@@ -546,6 +698,35 @@ START_VIEWING = tool(
         {
             "action": choices("status", "start", "end"),
             "source": choices("current", "apple_tv", "game", "ps5", "xbox"),
+        },
+        "action",
+    ),
+)
+LIGHTING = tool(
+    "room_lighting",
+    "Capture, preview, restore, list, forget or undo this room's lights. Save a movie lighting preference, or apply cinema lighting without any TV change. Always specify action.",
+    obj(
+        {
+            "action": choices(
+                "save",
+                "replace",
+                "preview",
+                "apply",
+                "list",
+                "forget",
+                "undo",
+                "cinema",
+                "remember_movie",
+                "forget_movie",
+            ),
+            "name": {
+                "type": "string",
+                "description": "Spoken preset name only. Omit for unnamed snapshots, cinema, undo, list and movie preference.",
+            },
+            "room": {
+                "type": "string",
+                "description": "Only for a named destination for cinema lights. Omit otherwise.",
+            },
         },
         "action",
     ),
@@ -1125,7 +1306,7 @@ def writes(name, args):
     if not isinstance(args, dict):
         return False
     return (
-        name in ("room_program", "stopwatch", "tv_position")
+        name in ("room_program", "stopwatch", "tv_position", "room_lighting")
         or (
             name in ("viewing_session", "movie_night")
             and args.get("action") != "status"

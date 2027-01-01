@@ -177,6 +177,7 @@ class Channel:
                             "home_history",
                             "home_control",
                             "room_prepare",
+                            "room_lighting",
                             "tv_position",
                             "movie_night",
                             "room_run",
@@ -199,6 +200,7 @@ class Channel:
                             in (
                                 "home_control",
                                 "viewing_session",
+                                "room_lighting",
                                 "tv_position",
                                 "tv_volume",
                             )

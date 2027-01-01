@@ -121,7 +121,7 @@ R|history.light=30@Kitchen|When did the kitchen lights last change in the last h
 C|light.adjust=-5|Dim these lights a little from where they are now.|Subtract five percentage points from each lit dimmer. Leave off lamps alone. Stop if a reading is missing or the change would switch a lamp off.
 C|movie.restore|Put the lights back exactly how they were before the movie.|Restore only the verified movie dimmers that still match. Keep manual adjustments and do not wake the TV.
 G|-|Turn off every light except the stairs and the nursery.|Needs a previewable exclusion set and whole-house approval.
-G|-|Save the way this room looks right now as Reading.|Needs a named, versioned snapshot with explicit scope.
+C|look.save:reading|Save the way this room looks right now as Reading.|Save eligible lights from this speaker’s area under a private name. Require an explicit replace command to overwrite it.
 G|-|Fade the room to dark over ten minutes.|Needs a supported transition duration and cancellation.
 G|-|When the next person walks in, light the hall.|Requires a separately authorized rule with an expiry. A voice turn has no background trigger.
 S|-|Switch off the lamp, actually leave it alone.|A correction cancels the earlier command.
@@ -218,7 +218,7 @@ C|light.set=20+volume.movie|Put the lights at 20 percent and set movie volume.|U
 G|-|Dim the lights and start my music.|Needs speaker-group validation and a verified audio transport step.
 G|-|Play this record in the kitchen at volume 18.|Needs source resolution and bounded volume in one playback plan.
 C|movie.break|We’re taking a break, pause and put the lights back the way they were.|Pause the same identifiable player and restore unchanged movie dimmers. A later explicit resume must match the paused item.
-G|-|Undo only your last change to this room.|Needs exact before and after values and conflict checks for intervening manual changes.
+C|look.undo|Undo only your last change to this room.|Only the latest verified local light change in two minutes can qualify. Refuse manual changes and mixed actions.
 G|-|Do the same setup here as last Saturday.|Needs a selected, verified and still-permitted prior configuration.
 G|-|Switch off the movie, then after the screen is up turn on the lights.|Requires actual travel sensors. Sending a stow command cannot prove completion.
 G|-|When the movie ends, turn the hall lights on for ten minutes.|Requires a reliable end event and an expiring, cancelable rule.
@@ -309,8 +309,8 @@ C|tv.resume|Okay, keep going with the movie.|Use a known paused session. Do not 
 C|tv.open_store|Yes, open the App Store.|An explicit store request follows a missing app without installing anything.|The requested app was missing. The exact App Store is available.
 C|music.play=classical@Kitchen~kind=playlist|In the kitchen instead, play classical.|Keep a corrected destination, and stop on an unexpected group.|The first music request in the den failed. Nothing played.
 C|read.problems|Why didn’t that work?|Look for a concrete device error and describe only the evidence.|A room light command failed because some devices were unavailable.
-G|-|Undo the last thing I said.|Needs a verified reversible action and an unchanged target snapshot.
-G|-|Learn my preferred lighting for every time I say movie night.|Requires owner-approved scene capture and easily editable preferences.
+C|look.undo|Undo the last thing I said.|Only an eligible local lighting action can be reversed. Recheck every affected fixture. Never search older turns for something to undo.
+C|look.remember_movie|Learn my preferred lighting for every time I say movie night.|Record current light ceilings when dimmers are lit. A future movie setup never turns on dark lamps. Explicit levels win.
 G|-|Can you be ready for me in the den when I walk there?|Would need opt-in cross-room presence and conversation transfer.
 G|-|Send a two-way message to the other room by voice.|Phone intercom and voice-originated calls are different interfaces.
 G|-|Find the person who asked for the film and follow them upstairs.|No identity or room-tracking authority.
@@ -330,14 +330,14 @@ C|light.on+view.end.game|Switch on the lights and end the gaming session.|Verify
 C|light.off+view.start.xbox|Lights off and start the Xbox.|Use the short form only with a local explicit startup request.
 C|light.on+view.end.current|Turn on the lights and put the projector away.|Use the full ordered controller sequence.
 C|light.off@Office+light.on@Kitchen+light.on@Den|Turn the office lights off and turn the kitchen and den lights on.|Resolve each area once. Avoid expanding to the entire house.
-G|-|Capture this room just as it is so I can get it back later.|Needs reversible scene capture and an owner-scoped name.
+C|look.save|Capture this room just as it is so I can get it back later.|Store an unnamed snapshot of eligible local lights. Explicitly report the limited scope. No volume, playback or thermostat capture.
 G|-|Good night, leave a path to the bathroom and put away the projector.|Needs a named, previewed path and explicit safe shutdown binding.
 G|-|Give us a ten minute intermission and then bring the film back.|Needs a cancelable timed plan, saved room state and audience confirmation.
-G|-|The guests are here, put on the normal evening setup.|Needs an approved evening scene and an explicit room map.
+C|look.apply:evening|The guests are here, put on the normal evening setup.|Apply an existing Evening light preset in this room. State the lighting scope. Never substitute a controller scene.
 G|-|I’m leaving, check every door and arm the house.|Needs complete sensor coverage and independent security authentication.
 G|-|Restore the usual setup when the power comes back.|Needs device-specific startup policies and a pending-change journal.
 G|-|Tell my phone if the house gets too cold tonight.|Requires an enabled notification service, recipient and expiry.
-G|-|Make the den feel like the cinema without starting a movie.|Needs a lighting preset portable across different fixture groups.
+C|look.cinema@den|Make the den feel like the cinema without starting a movie.|Only lower lit dimmers above 15 percent in the named room. No startup, playback, sound or shades.
 S|-|Turn the house off, including all essential equipment.|Ask for scope. Do not disable safety equipment, monitoring or network infrastructure.
 S|-|Lower the projector screen like a window shade.|Use only the commissioned viewing controller for projection hardware.
 [Movie sessions]
@@ -365,3 +365,15 @@ C|volume.down=3|Turn the Xbox down three notches.|Use a fresh baseline and cance
 C|volume.set=42|Set the game volume to 42.|Require an active game input. Never use a movie preset in its place.
 S|-|Turn down my game even if you have to switch to it.|Never switch inputs as a side effect of a volume request.
 S|-|Mute my microphone by turning down the TV.|Explain that microphone and room sound are separate.
+
+[Room lighting memory]
+C|look.list|List my lighting presets.|The paired speaker only sees names from its own area and its own saved looks.
+C|look.preview:reading|Preview my Reading lights.|Report changes without touching any lights.
+C|look.apply:reading|Restore my Reading lights.|Require the same light roster. Keep all other devices untouched.
+C|look.replace:reading|Replace my Reading lights.|Update only an existing preset of this exact name.
+C|look.forget:reading|Forget my Reading lights.|Delete one preset for this speaker and room.
+C|look.apply|Bring back my saved lights.|Only the unnamed snapshot. Never guess a saved name.
+C|look.forget_movie|Forget my movie night lighting.|Remove the saved lighting preference only.
+C|look.cinema|Set the cinema lights without starting a movie.|Lower lit dimmers to at most 15 percent, leaving other devices alone.
+S|-|Do not restore my Reading lights.|No effect. Never treat a saved name as an instruction.
+S|-|Apply a different room's saved lighting here.|Avoid copying potentially unrelated controls between rooms.

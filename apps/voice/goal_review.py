@@ -85,6 +85,9 @@ def translated(tools, words, calls):
             )
             room_program.require(effect)
             a.update(effect)
+        if n == "room_lighting":
+            a = ht.lighting_effect(words, tools.area, a)
+            room_program.require(a)
         if n == "movie_night" and a.get("action") != "status":
             a = ht.bind_movie(words, tools.area, a)
             room_program.require(a)

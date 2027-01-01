@@ -652,9 +652,66 @@ async def verify_combined(hass, house, assist):
     )
 
 
+async def verify_lighting_store(hass, folder):
+    from homeassistant.helpers.storage import Store
+    from jarvis_input import light_memory
+    from jarvis_input.home_model import Point
+
+    sid = "jarvis_input.lights.synthetic"
+
+    def make_book():
+        return light_memory.Book(Store(hass, 1, sid, private=True, atomic_writes=True))
+
+    cfg = dict(
+        room="Study",
+        device_id="synthetic",
+        satellite_id="test-voice",
+        lights=True,
+        follow_device_area=True,
+        native_assist=True,
+    )
+    house = home_runtime.House(hass, cfg, lambda: None)
+    house.lighting = make_book()
+    p = Point(
+        "light.synthetic",
+        "light",
+        "Study",
+        "Fixture",
+        "on",
+        {"level": 30, "dimmable": True},
+        "lutron",
+        False,
+        identity="synthetic-identity",
+    )
+    house.points = lambda only=None: [p]
+    turn = SimpleNamespace(
+        house=house, origin=("synthetic", "test-voice", "Study"), check=lambda: None
+    )
+    result = await light_memory.handle(turn, dict(action="save", name="reading"))
+    assert result["saved"]
+    f = Path(folder) / ".storage" / sid
+    assert (
+        f.resolve() == Path(folder).resolve() / ".storage" / sid
+        and f.is_file()
+        and not f.stat().st_mode & 0o077
+    )
+    assert p.eid not in f.read_text() and p.identity not in f.read_text()
+    house.lighting = make_book()
+    assert (await light_memory.handle(turn, dict(action="list")))["names"] == [
+        "reading"
+    ]
+    assert (await light_memory.handle(turn, dict(action="preview", name="reading")))[
+        "changes"
+    ] == 0
+    await light_memory.handle(turn, dict(action="forget", name="reading"))
+    assert not (await make_book().read(turn))
+    print("Private lighting store, reload, level preview and forget passed")
+
+
 async def run(folder):
     assert stt.PairedInput.supported_languages == ["en"]
     hass = await empty_home(folder)
+    await verify_lighting_store(hass, folder)
     await verify_continuation(hass)
     await verify_overlap(hass)
     house = home_runtime.House(

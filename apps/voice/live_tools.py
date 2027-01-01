@@ -306,6 +306,7 @@ class Tools:
         self.tv_volume = False
         self.viewing = False
         self.startup = False
+        self.lighting = False
         self.receiver = False
         self.position = False
         self.movie = False
@@ -399,6 +400,33 @@ class Tools:
                         )
             else:
                 self.specs.append(home_tools.PANEL if panel else home_tools.VIEWING)
+
+    def enable_lighting(self):
+        if self.lighting or not (
+            self.native and self.area and self.media_programs and self.combined
+        ):
+            return
+        self.lighting = True
+        self.specs.append(home_tools.LIGHTING)
+
+    async def lighting_operation(self, args):
+        if (
+            not self.lighting
+            or self.used
+            or self.broken
+            or self.looked_on_web
+            or self.searched
+            or self.video_lookups
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return {"status": "blocked", "dispatched": False}
+        words = await room_program.speech(self)
+        bound = home_tools.lighting_effect(words, self.area, args)
+        self.used = True
+        if not bound or not self.turn.paired.is_set() or self.turn.finished.is_set():
+            return {"status": "need_explicit_request", "dispatched": False}
+        return await self._exchange("room_lighting", bound, "room_lighting")
 
     def enable_receiver(self):
         if self.receiver or not (
@@ -736,6 +764,8 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "room_lighting":
+            return await self.lighting_operation(args)
         if name == "tv_volume" and self.receiver:
             words = await room_program.speech(self)
             request = home_tools.receiver_request(words, self.area)
@@ -993,6 +1023,7 @@ class Tools:
                     "combined_control",
                     "viewing_session",
                     "tv_volume",
+                    "room_lighting",
                     "tv_position",
                 )
                 else 4.6

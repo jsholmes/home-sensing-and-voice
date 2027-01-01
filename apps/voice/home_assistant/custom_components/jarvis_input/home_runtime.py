@@ -27,7 +27,7 @@ from .home_model import (
 )
 from .television import position as seek_position
 from .television import prepare_transport, resolve as resolve_tv, television, tv_binding
-from . import cinema, room_program, savant, tv_audio, viewing
+from . import cinema, light_memory, room_program, savant, tv_audio, viewing
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY = {
@@ -107,7 +107,7 @@ async def recent(hass, points, args, here, aliases):
 def is_write(name, args):
     if name in ("tv_volume", "viewing_session", "movie_night"):
         return args.get("action") != "status"
-    if name in ("combined_control", "tv_position"):
+    if name in ("combined_control", "tv_position", "room_lighting"):
         return True
     if name == "television":
         return args.get("action") not in ("status", "video_apps", "find_app")
@@ -130,6 +130,7 @@ class House:
         self.here = policy["room"]
         self.aliases = policy.get("room_aliases", {})
         self.review = Review()
+        self.lighting = light_memory.Book()
         self.movies = {}
         self.busy = set()
         self.active = True
@@ -439,6 +440,8 @@ class HouseholdTurn:
 
     async def call(self, name, args):
         prepared, self.room_plan = self.room_plan, None
+        if name == "room_prepare" and self.origin:
+            self.house.lighting.receipts.pop(self.origin, None)
         if name in ("room_prepare", "room_run"):
             try:
                 if name == "room_prepare":
@@ -483,6 +486,17 @@ class HouseholdTurn:
 
                     args = {**args, "room": canonical(args["room"], house.aliases)}
                 return await self.legacy.call(name, args)
+            if (
+                write
+                and self.origin
+                and not (
+                    name == "room_lighting"
+                    and args.get("action") in ("undo", "list", "preview")
+                )
+            ):
+                house.lighting.receipts.pop(self.origin, None)
+            if name == "room_lighting":
+                return await light_memory.handle(self, args)
             if name == "tv_position":
                 result = await seek_position(self, args)
                 if result.get("advanced") is True:
@@ -556,7 +570,12 @@ class HouseholdTurn:
                     house.hass, house.points(), args, house.here, house.aliases
                 )
             if name == "home_control":
-                return await house.control(args, self.assist, self.check)
+                before = (
+                    house.lighting.before_lights(self, args) if self.origin else None
+                )
+                result = await house.control(args, self.assist, self.check)
+                house.lighting.after_lights(self, before, result)
+                return result
             if name == "timer":
                 return await self.assist.timer(args, self.check)
             if name == "shopping":
