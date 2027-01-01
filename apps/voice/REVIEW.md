@@ -18,6 +18,8 @@ A single marker can indicate an earlier successful weather lookup across at most
 
 With [private diagnostics](DIAGNOSTICS.md) and native household tools enabled, say “Flag that for review” as a follow-up. The model can also use this tool when someone asks it to learn from a mistake. A successful acknowledgement means the bridge saved a marker in that turn's existing private file. It sets no reminder, sends no report and promises no repair. The original expiry still applies. No new Home Assistant permission, speech recording or copy of the journal is needed.
 
+For a correction alone, Jarvis should acknowledge the correction and address the earlier answer without marking the exchange or repeating an action. The model must distinguish an explicit request for review from a request to learn. The bridge rejects a missing or unknown choice. On a paired link with semantic review, a second model checks the latest speech and requested marker before the private journal accepts it. Other links retain the single-model interpretation. Scheduled review still considers unmarked exchanges.
+
 ## Inspect the findings
 
 A shutdown has distinct evidence for controller acceptance, observed service and equipment power, stow signals and player pause. A terse acknowledgement can be correct while shutdown is pending. No combination of those signals proves physical lift or screen travel. The offline summary keeps bounded booleans and playback labels for completed end requests. A path may be lit even if shutdown was blocked. The assessor may use aggregate shade states from an exact readback. A partial position or moving motor does not establish the final position. Never repeat a command to improve the evidence.

@@ -311,7 +311,10 @@ async def remember(book, trace, previous):
                     await asyncio.to_thread(book.flag, last.plan.id, "correction")
                     trace.event("skill_correction")
         sid = await asyncio.to_thread(
-            book.observe, data, lesson=getattr(trace, "checked_lesson", None)
+            book.observe,
+            data,
+            lesson=getattr(trace, "checked_lesson", None),
+            semantic=getattr(trace, "reviewed_for_learning", False) is True,
         )
         if sid:
             if "learning" not in data:

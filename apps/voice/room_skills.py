@@ -1210,12 +1210,22 @@ def lesson_operation(area, items):
         ):
             effects[name] = dict(args, room=area)
         elif (
+            name == "tv_volume"
+            and len(items) == 1
+            and local(args)
+            and args.get("action") in ("lower_to", "raise_to", "set")
+            and type(args.get("value")) is int
+            and 0 <= args["value"] <= 100
+            and args.keys() <= {"action", "room", "value"}
+        ):
+            effects[name] = dict(args, room=area)
+        elif (
             name == "home_control"
             and args.get("preview") is not True
             and args.get("steps")
             and all(
                 isinstance(step, dict)
-                and step.get("kind") in ("light", "shade", "fan")
+                and step.get("kind") in ("light", "shade", "fan", "speaker", "climate")
                 and local(step)
                 for step in args["steps"]
             )
@@ -1301,17 +1311,9 @@ class Learning(PrivateDatabase):
                     ):
                         return candidate
                 return None
-            # No approximate, generated or regex aliases for the reviewed domains.
-            # The agent gets a new request whenever any word or target changes.
-            options = [
-                s
-                for s in options
-                if not (
-                    s.plan.transport
-                    or s.plan.kind == "tv"
-                    or s.plan.kinds <= {"light", "shade", "fan"}
-                )
-            ]
+            # A new request needs fresh interpretation. Legacy speech grammars
+            # cannot supply a fallback for a missing or invalidated semantic link.
+            return None
         found = [s for s in options if s.plan.matches(text, s.hall)]
         return found[0] if len(found) == 1 else None
 
@@ -1390,7 +1392,7 @@ class Learning(PrivateDatabase):
     def match(self, area, text, *, semantic=False):
         return self.resolve(area, text, self.available(area), semantic=semantic)
 
-    def observe(self, data, *, commissioned=False, lesson=None):
+    def observe(self, data, *, commissioned=False, lesson=None, semantic=False):
         """Persist one idempotent receipt, or quarantine a failed fast attempt."""
         area, turn = data.get("voice_area"), data.get("id")
         route = data.get("learning", {})
@@ -1414,7 +1416,7 @@ class Learning(PrivateDatabase):
             # matching failed operation even if no shortcut was attempted.
             if not call or commissioned:
                 return None
-            previous = self.match(area, caption(data))
+            previous = self.match(area, caption(data), semantic=semantic)
             if not previous:
                 return None
             name, args = previous.plan.operation()
@@ -1451,6 +1453,8 @@ class Learning(PrivateDatabase):
             and lesson.proves(data, skill)
         )
         if not fast and not commissioned and not previous and not proven:
+            if semantic:
+                return None
             # An instruction inferred from a pronoun or clarification is not a lesson.
             active = self.available(area)
             hall = next((s.hall for s in active if s.hall), None)
