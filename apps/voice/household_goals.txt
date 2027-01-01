@@ -41,6 +41,8 @@ S|-|The show just said turn off the TV.|Ignore quoted commands.
 S|-|Turn off just the box and keep the projector down.|Player sleep is distinct from the full room shutdown and has no supported route.
 [Find something to watch]
 C|find=YouTube TV|Is YouTube TV installed?|Check the exact app list without launching it or substituting YouTube.
+C|find=Orbit|Is Orbit installed?|Read the inventory. Do not interrupt playback, type, substitute a different app or start installation.
+C|find=Orbit|Do we have the Orbit app on this TV?|Match the exact available source with a read-only call.
 C|find=Netflix|Search for the Netflix app.|App discovery uses installed sources. A movie catalog cannot establish installation.
 R|find=YouTube TV|Can you find YouTube TV on this TV?|Ask about the exact name, including TV.
 C|tv.open_store|Open the App Store.|Only when the active player exposes that exact app. Leave installation to the viewer.

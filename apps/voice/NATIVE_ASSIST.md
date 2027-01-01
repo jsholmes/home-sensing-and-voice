@@ -342,6 +342,14 @@ source, ignoring punctuation and treating + as plus. A sent command might still
 be pending. This basic mode excludes title links, power, raw remote keys and purchases.
 Test with synthetic services via `python -m unittest test_television`.
 
+### App inventory and title offers
+
+An installation question uses the paired inventory. Never launch a candidate, type into a field or browse a film catalog to check if an app exists. Require an explicit request to open the App Store. Installation and any account interaction stay with the viewer.
+
+For a film, the catalog must supply a matching release, a cited provider title URL and a current streaming option. A public listing cannot establish entitlements. If an unnamed preferred service lists only rental or purchase options, resolve another configured, installed service before any launch. A named service never changes automatically. Ask about conflicting IDs or remake years. When no streaming option can be verified, leave the player, lighting and room controller alone. Do not retry a details page or send Select.
+
+Run `test_video`, `test_film_start`, `test_voice_area`, `test_television` and `test_room_program` with simulated players. Keep speaker and screen validation separate.
+
 ### Start or switch a viewing session
 
 A projection profile with `"startup": true` advertises version 3. Enable this

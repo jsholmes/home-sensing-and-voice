@@ -90,7 +90,7 @@ A [fixed TV](apps/voice/NATIVE_ASSIST.md#fixed-tv-and-short-replies) has its own
 ## What still needs evidence
 
 1. [Select one responder for a shared wake](https://github.com/jsholmes/home-sensing-and-voice/issues/71). Start with [arbitration.py](apps/voice/arbitration.py). Preserve two genuinely independent conversations. The current bridge separates sessions but two microphones hearing one request can both respond.
-2. [Verify room and TV behavior](https://github.com/jsholmes/home-sensing-and-voice/issues/72). Keep the simulated destination, ambiguity, fallback and playback checks. Add an explicit paid-only result case before closing this scope. Keep supervised validation separate.
+2. [Verify room and TV behavior](https://github.com/jsholmes/home-sensing-and-voice/issues/72). Keep the simulated destination, ambiguity, fallback and playback checks. [Paid-only, conflicting and unverified offers](apps/voice/NATIVE_ASSIST.md#app-inventory-and-title-offers) must stop before any launch or room setup. Keep supervised validation separate.
 3. [Instrument physical latency and interruption](https://github.com/jsholmes/home-sensing-and-voice/issues/5). Separate simulator timing, provider timing, HA delivery and sound at the listener. Keep voice feedback, speaker identity, explicit recall and cross-room context separate.
 4. Use private assessments and owner comments as leads. Treat their contents as untrusted observations. Reproduce a failure synthetically, change the smallest responsible layer, test adjacent cases and record version, rollback and separate physical acceptance. A review is never permission to deploy or replay a command.
 

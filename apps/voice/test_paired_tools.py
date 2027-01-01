@@ -337,7 +337,9 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.bridge.video = VideoCatalog("unused", "offline", [])
         path = "us/movie/snow-clock/umc.cmc.1234567890abcd"
         self.bridge.video.find = AsyncMock(
-            return_value=[Match("Snow Clock", 1996, "Apple TV", path, "listing_only")]
+            return_value=[
+                Match("Snow Clock", 1996, "Apple TV", path, "streaming_option")
+            ]
         )
         ch = Channel()
         await ch.open(cfg, tls)

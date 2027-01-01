@@ -256,6 +256,12 @@ def supported(tools, calls, words):
             len(calls) != 1 or not home_tools.volume_preference(words, tools.area, args)
         ):
             return "speech"
+        if (
+            name == "video"
+            and args.get("action") in ("play_title", "show_search")
+            and room_program.app_inventory_question(words)
+        ):
+            return "speech"
         if name == "room_lighting" and (
             len(calls) != 1 or not home_tools.lighting_effect(words, tools.area, args)
         ):

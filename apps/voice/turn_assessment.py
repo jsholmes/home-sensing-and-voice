@@ -61,6 +61,7 @@ never a reason to retry, wake a display or turn off the original room.
 For tv_position require a confirmed change or an already matched target. An
 unconfirmed seek or next episode must never be described as a success. A
 fixed skip is no substitute for a precise time, episode, ad or chapter.
+A video or movie_night paid_only or offer_unconfirmed stops before a title launch or room startup. Never recommend payment or blindly selecting an option. A streaming_option label describes a public offer only.
 For movie_night, sent acknowledges a single bounded setup in progress. It proves neither
 readiness nor physical movement. A ready session confirms the route, selected app when
 requested, movie volume and the eligible dimmers. Only a current title_matches and

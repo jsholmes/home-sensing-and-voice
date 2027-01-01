@@ -54,8 +54,10 @@ SPEC = ht.tool(
 RULES = """
 Use stopwatch for timing without an alarm. Start two named watches with ONE call, name and also. If two names are missing call prepare_pair, then ask what to call them. On a quick reply with two names use ONE start with name and also. Never invent labels. Name one watch to pause, lap, resume, stop or reset it. Clear the stopwatch means reset. Use list only to read all. The bridge handles ambiguous names. Watches end on bridge restart. A lap keeps counting. After starting, say just “Started.”
 Use timer for a countdown with an alarm. For a named timer use status and its name only. Use scope rooms ONLY for an explicit request across rooms. Give room and remaining time for running timers only unless asked for paused ones. Mention omitted results and unknown rooms. This is a spoken summary limited to visible timers. Never claim to have displayed a screen. No cross-room edits. A timed intermission with automatic playback is unsupported. Offer a manual break or an alarm instead, and wait for the choice.
-For an app search or installation question, call find_tv_app with the exact app name. Do not confuse a TV app with a movie. If absent and store_available
-offer to open the App Store. Only after an explicit request to open it, use
+For an app search or installation question, use only find_tv_app with the
+exact app name. Never launch an app to check whether it is installed.
+If absent and store_available, offer to open the App Store. The viewer
+handles installation. Only after an explicit request to open the store, use
 television open_store. Never install or pay. Never substitute a similar app.
 For independent lights/shades together with TV pause or resume, send home_control
 and television together in one response. For ordered actions, other combinations
@@ -106,7 +108,7 @@ If the sound source is unclear from a complaint, inspect TV and music status
 or ask which one. "This thermostat" is local. Check the local heater and
 named pool equipment before asking the speaker for a device name.
 For a named countdown, include its name on reads and changes. Never start a plain
-timer to stand in for a delayed action. For TV search results on screen use
+timer to stand in for a delayed action. For video title searches on screen use
 video show_search. An app launch needs a name, never a store substitution.
 Use room_program for relative changes to local lights or shades. Use action
 adjust with signed value in percentage points, 2 to 20 in magnitude. Dim these
@@ -545,6 +547,53 @@ def relative_climate_intent(text):
     )
 
 
+def app_inventory_question(words):
+    """Installation or availability can be checked without typing into the TV."""
+    if not isinstance(words, str):
+        return False
+    # A named provider at the end scopes a title search. It is not the
+    # subject of a question about applications installed on the player.
+    text = " ".join(words.casefold().split())
+    text = re.sub(
+        r"\b(?:in|on|using|with) (?:the )?(?:netflix|apple tv|disney\+|disney plus|hulu|prime video|hbo max|peacock|paramount\+|youtube) app[?.!]*$",
+        "",
+        text,
+    )
+    return bool(
+        re.search(r"\b(?:install(?:ed|ation)?|download(?:ed)?)\b", text)
+        or re.search(r"\bapps?\b", text)
+        and re.search(
+            r"\b(?:check|list|which|what|is|search|find|look for|look up|have|available|get|missing)\b",
+            text,
+        )
+    )
+
+
+def app_lookup_conflict(text, step):
+    """A search or installation question cannot authorize a launch."""
+    if step.get("kind") != "television" or step.get("action") not in (
+        "open_app",
+        "open_store",
+    ):
+        return False
+    app = "app store" if step["action"] == "open_store" else step.get("app")
+    for clause in command_clauses(text):
+        if not re.search(
+            r"\b(?:search|find|look for|look up|install(?:ed|ation)?|download(?:ed)?|available|(?:do (?:we|i|you)|does .{1,30}) have|check (?:for|whether|if)|which apps|list (?:the |my )?apps)\b",
+            clause,
+        ):
+            continue
+        # Keep explicit launches such as "open Search Party" or
+        # "open the App Store so I can install it" scoped to that target.
+        if not isinstance(app, str) or not re.match(
+            r"^(?:(?:please|can you|could you|would you) )*"
+            rf"(?:open|launch|switch to) (?:the )?{re.escape(app.casefold())}(?=[ .]|$)",
+            clause,
+        ):
+            return True
+    return False
+
+
 def conflicts(words, steps):
     """Reject incompatible target classes, even if the proposed schema is valid.
 
@@ -634,6 +683,8 @@ def conflicts(words, steps):
         return True
     if "television" in kinds:
         transport = {action for k, action in actions if k == "television"}
+        if any(app_lookup_conflict(text, s) for s in steps if isinstance(s, dict)):
+            return True
         if transport & {"skip_forward", "skip_backward"} and re.search(
             r"\b(?:episode|chapter|opening|credits|intro|recap|trailer|commercials?|ads?|adverts?|seconds?|minutes?|hours?|exactly|beginning|restart|rewind by)\b|\d+[:.]\d+|\d+\s*(?:s|m|h|secs?|mins?|hrs?)\b",
             text,
@@ -768,6 +819,11 @@ async def compatible(tools, proposals):
     """Check the first-party speech for a proposed write, across all entry points."""
     if getattr(tools, "media_programs", False) is not True:
         return True
+    if any(
+        n == "video" and a.get("action") in ("play_title", "show_search")
+        for n, a in proposals
+    ) and app_inventory_question(await speech(tools)):
+        return False
     changes = proposals_to_check(proposals)
     if not changes:
         return True

@@ -94,6 +94,41 @@ class NamedMovie(unittest.IsolatedAsyncioTestCase):
         proof = await self.status_read()
         self.assertFalse(proof.get("title_matches"), proof)
 
+    async def test_only_paid_or_unknown_listing_leaves_whole_room_untouched(self):
+        self.player.attributes["source_list"].append("TV")
+        for offer, status in (
+            ("rental_only", "paid_only"),
+            ("purchase_only", "paid_only"),
+            ("uncertain", "offer_unconfirmed"),
+        ):
+            self.fetch.return_value = catalog.response(
+                catalog.row(catalog.APPLE, offer=offer)
+            )
+            self.catalog.cache.clear()
+            result = await self.request(
+                "Set up movie night and play The Snow Clock.",
+                dict(action="start", title=TITLE),
+            )
+            self.assertEqual(result["status"], status, result)
+            self.assertFalse(result["dispatched"])
+            self.assertFalse(self.events)
+
+    async def test_streaming_fallback_resolves_before_room_warmup(self):
+        self.player.attributes["source_list"].append("TV")
+        self.fetch.return_value = catalog.response(
+            catalog.row(catalog.APPLE, offer="rent_or_buy_only"),
+            catalog.row(catalog.NET),
+        )
+        result = await self.request(
+            "Set up movie night and play The Snow Clock.",
+            dict(action="start", title=TITLE),
+        )
+        self.assertEqual(result["status"], "sent", result)
+        proof = await self.finish()
+        self.assertEqual(proof.get("playback"), "playing", proof)
+        self.assertTrue(proof.get("title_matches"), proof)
+        self.assertEqual(self.events.count("play_media"), 1)
+
     async def test_unresolved_never_touches_the_room(self):
         for response in (
             catalog.response(),
