@@ -1,0 +1,55 @@
+JARVIS.md
+  s_a9f985d290af2b::t_7560699587f532 20-21
+apps/voice/NATIVE_ASSIST.md
+  s_a9f985d290af2b::t_481e9afdad98a1 494-528
+apps/voice/home_assistant/custom_components/jarvis_input/cinema.py
+  s_6cf5b9998f878d::t_ce289a0d07972a 12-13,31,40-51,102,205-267,271-275,277,397-399,427-428,441-442,539-542,567,589-590,670-680,725,741-742,750-757
+apps/voice/home_assistant/custom_components/jarvis_input/home_runtime.py
+  s_6cf5b9998f878d::t_3e45c10b1b9feb 531-536
+apps/voice/home_assistant/custom_components/jarvis_input/link.py
+  s_6cf5b9998f878d::t_077152e11eb597 200-204
+apps/voice/home_assistant/custom_components/jarvis_input/television.py
+  s_6cf5b9998f878d::t_e2163afd17ff27 637,677-693
+apps/voice/home_assistant/custom_components/jarvis_input/video.py
+  s_6cf5b9998f878d::t_2ab5a183901708 160-163,175,196-203,205-211,222,225-232
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_9aa99c9a59aa16 1058,1069-1201,1204-1207
+apps/voice/household_goals.py
+  s_6cf5b9998f878d::t_dc38fea480e503 133
+apps/voice/household_goals.txt
+  s_6cf5b9998f878d::t_4c8eb2b1b2567a 104-106
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_6d9bc0eb81a7ac 723-724
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_344bbc0d77bbf4 314,532-588,675-678,919-934,1219
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_f56472dd78ef32 791-792
+apps/voice/test_film_start.py
+  s_6cf5b9998f878d::t_8054c1d4baeb7e 1-374
+apps/voice/turn_assessment.py
+  s_6cf5b9998f878d::t_c651bcb393e69a 62-64,392,410,420-423
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b301605e325c3e83292a14f69eec72266278c2d3",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_a9f985d290af2b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2876b-f073-79d2-a571-17216ee47165",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
