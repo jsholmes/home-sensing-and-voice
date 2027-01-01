@@ -1,0 +1,51 @@
+apps/voice/NATIVE_ASSIST.md
+  s_430d6969abaf84::t_6e12a7943101ed 360
+apps/voice/ROOM_SKILLS.md
+  s_430d6969abaf84::t_406af068927f0f 28,34-43
+apps/voice/effect_review.py
+  s_30d738ad4453fc::t_62fa0c2435df02 60
+apps/voice/fast_control.py
+  s_6cf5b9998f878d::t_ed38c13b1020a1 77,260-278
+apps/voice/home_assistant/custom_components/jarvis_input/room_program.py
+  s_6cf5b9998f878d::t_f02496c3512273 7-8,14,192,282-336,338,342-346,348,499-504
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_1657d23f2a57e7 825-826,862-871,875-890
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_2b83029370b715 1241,1307-1318,1325-1328
+apps/voice/room_skills.py
+  s_430d6969abaf84::t_16d26793703817 183-196,227-237,253-254,425-450,532,558-559,580-581,604-605,737-858,863-864,1059-1077,1079-1081,1084-1085,1193-1197,1325-1329,1366,1505,1537-1538,1540,1553,1560-1564,1570,1574,1612,1615,1623-1626,1637-1642
+apps/voice/test_program_skills.py
+  s_6cf5b9998f878d::t_16d81ee47590b0 1-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3f4d1d43504525f5068a3b8b31dc243ff778d37",
+  "prompts": {},
+  "sessions": {
+    "s_30d738ad4453fc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d286-686f-7940-8770-adb2978b613e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_430d6969abaf84": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf34-fd3e-74f1-8249-191c84db3d0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
