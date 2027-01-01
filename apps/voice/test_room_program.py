@@ -319,6 +319,17 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["steps"][0]["level"], 48)
         self.assertEqual(self.writes, [("Left", 40)])
 
+    async def test_shared_direction_applies_to_both_targets(self):
+        self.relative_setup()
+        self.audio_device()
+        result = await self.explicit(
+            {"kind": "light", "action": "set", "value": 20},
+            {"kind": "tv_volume", "action": "up", "value": 2},
+            words="Turn down the lights and TV volume.",
+        )
+        self.assertEqual(result["status"], "direction_conflict", result)
+        self.assertFalse(self.sent or self.writes or self.side.used)
+
     async def test_receiver_direction_cannot_be_reversed_by_a_program(self):
         self.audio_device()
         result = await self.explicit(

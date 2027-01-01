@@ -241,6 +241,19 @@ class Audio(unittest.IsolatedAsyncioTestCase):
             ("Lower the lights, then raise the TV by two.", "up", "up"),
             ("Turn up the TV two clicks and lower the lights.", "set", None),
             ("Turn up the movie by two and switch the lights off.", "up", "up"),
+            ("Turn down the lights and TV volume.", "up", None),
+            ("Turn down the lights and TV volume.", "set", "lower_to"),
+            ("Raise the blinds and the TV sound.", "down", None),
+            ("Turn up the lights, fan and TV volume.", "down", None),
+            ("Turn the TV volume down and the lights.", "up", None),
+            ("Turn the lights up and turn the TV volume down.", "down", "down"),
+            ("Turn the lights up and the TV volume down.", "up", None),
+            ("Lower the lights and the TV set.", "up", None),
+            (
+                "Hey Jarvis, please raise the blinds and lower TV volume.",
+                "down",
+                "down",
+            ),
             ("Turn it down.", "status", "status"),
         ]:
             with self.subTest(phrase=phrase):

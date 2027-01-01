@@ -251,17 +251,23 @@ def control_words(text, *, audio):
                 clause,
             )
         )
+        if not sound and not device:
+            kept.append(clause)
+            continue
         if sound == device or re.search(
             r"\b(?:it|them|instead|actually|no|don't|not)\b", clause
         ):
-            kept.append(clause)
-        elif sound == audio:
-            target_seen = True
-            kept.append(clause)
-        elif not re.search(
-            r"\b(?:turn|switch|set|roll|raise|raising|lower|lowering|dim|brighten|drop|lift|open|close|pull|shut|bring|put|increase|decrease|reduce)\b",
+            return text
+        # "Turn down the lights and TV volume" shares a verb. Only split
+        # when each side starts its own instruction, in either word order.
+        if not re.match(
+            r"^(?:(?:(?:hey )?jarvis|please|(?:could|can|would) you) )*"
+            r"(?:turn|switch|set|roll|raise|raising|lower|lowering|dim|brighten|drop|lift|open|close|pull|shut|bring|put|increase|decrease|reduce)\b",
             clause,
         ):
+            return text
+        if sound == audio:
+            target_seen = True
             kept.append(clause)
     return " ".join(kept) if target_seen else text
 
