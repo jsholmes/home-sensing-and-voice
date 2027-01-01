@@ -2,6 +2,7 @@
 
 import asyncio
 import re
+from typing import NamedTuple
 from collections import Counter, deque
 
 RATE = 32000
@@ -104,6 +105,15 @@ class UnsupportedMedia(Exception):
     """The renderer explicitly refused the media format."""
 
 
+class Selection(NamedTuple):
+    eid: str
+    zone: str
+    action: str
+    service: str
+    data: dict
+    station: str | None
+
+
 class Household:
     """Fresh per verified turn. No generic service, entity, volume or URL parameter."""
 
@@ -145,6 +155,10 @@ class Household:
         )
 
     async def call(self, name, args):
+        result = self.resolve(name, args)
+        return await self.send(result) if isinstance(result, Selection) else result
+
+    def resolve(self, name, args):
         if not isinstance(args, dict) or any(
             not isinstance(v, str) or not 0 < len(v) <= 120 for v in args.values()
         ):
@@ -247,6 +261,12 @@ class Household:
             ):
                 return {"status": "empty"}
             service = TRANSPORT[action]
+        return Selection(eid, zone, action, service, data, station)
+
+    async def send(self, selection):
+        if self.sent or not self.allow_playback:
+            return {"status": "blocked"}
+        eid, zone, action, service, data, station = selection
         self.sent = True
         if action not in {"pause", "stop"}:
             self._play_target = eid

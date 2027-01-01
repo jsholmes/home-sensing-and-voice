@@ -197,6 +197,13 @@ class Channel:
                         async with asyncio.timeout(
                             9
                             if obj["name"] in ("room_run", "movie_night", "exit_path")
+                            or (
+                                obj["name"] == "music"
+                                and isinstance(obj.get("args"), dict)
+                                and {"dim", "volume", "if_idle"}.intersection(
+                                    obj["args"]
+                                )
+                            )
                             else 6
                             if obj["name"]
                             in (

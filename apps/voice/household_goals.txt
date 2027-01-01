@@ -198,8 +198,16 @@ C|speaker.join=Kitchen@Office|Group the office speaker with the kitchen.|Check t
 C|speaker.separate@Office|Take the office out of the group.|Keep the remaining speakers playing.
 R|read.speaker|Which speakers are grouped?|Use the current speaker topology.
 C|history.speaker=60|Which speakers were used in the last hour?|Use recent media state, without identifying listeners.
+C|music.play=Kind of Blue@Kitchen~kind=album~volume=18|Play the album Kind of Blue in the kitchen at volume 18.|Resolve the album before changing the level. Verify the standalone speaker.
+C|music.play~volume=18|Play my music at volume 18.|Set the level only after finding a queue or configured station.
+C|music.play~if_idle=yes|If the speaker is free, play some music.|No active or paused playback and no group.
+C|music.play~dim=yes~volume=15|Dim the lights and start some music at volume 15.|Use one playback plan with an explicit level and local dimmers.
+S|-|Play music only if I’m alone.|A free player cannot establish who is present.
+S|-|Don't dim the lights and start my music.|Do not dispatch a partial action from ambiguous negation.
+S|-|When the movie ends start some music.|No event-triggered handoff.
+S|-|Set the music volume to 90 and play a record.|Need a named recording and a lower confirmed initial level.
 G|-|Move my music here and keep its position.|Needs queue transfer, position and group ownership checks.
-G|-|Play this only if it won’t interrupt anyone else.|Needs a group-aware conditional plan and a defined interruption policy.
+C|music.play=Kind of Blue~kind=album~if_idle=yes|Play this only if it won’t interrupt anyone else.|Needs an identified selection. Single idle speaker, no group, no active registered theater. No inference about people.|The album we picked is Kind of Blue.
 G|-|Make all rooms sound equally loud.|Requires per-room calibration and bounded relative volume changes.
 G|-|Play music in all rooms except the one with the movie.|Needs group topology planning with excluded rooms and playback locks.
 G|-|Start a sleep timer that fades just this speaker.|Requires timed speaker support and cancellation.
@@ -229,8 +237,8 @@ C|movie.start=15~app=Netflix|Set up Apple TV, open Netflix, dim to 15 and use mo
 C|tv.pause+volume.down=2|Pause the movie and turn the TV down two clicks.|Validate the local player and receiver first. Recheck the input and level before the audio step.
 C|tv.open_app=Netflix+light.set=20|Open Netflix and dim the lights to 20 percent.|Check the exact installed app and lights before dispatch. Stop if the app cannot be verified.
 C|light.set=20+volume.movie|Put the lights at 20 percent and set movie volume.|Use a commissioned Apple TV route. Check the preset and its limit before changing the lights.
-G|-|Dim the lights and start my music.|Needs speaker-group validation and a verified audio transport step.
-G|-|Play this record in the kitchen at volume 18.|Needs source resolution and bounded volume in one playback plan.
+C|music.play~dim=yes|Dim the lights and start my music.|Preflight local dimmers. Confirm standalone playback before dimming lit lamps by five points.
+C|music.play=Kind of Blue@Kitchen~kind=album~volume=18|Play this record in the kitchen at volume 18.|Requires a known album and ungrouped authorized player. Verify the volume before starting. Ask for missing titles.|The album we picked is Kind of Blue.
 C|movie.break|We’re taking a break, pause and put the lights back the way they were.|Pause the same identifiable player and restore unchanged movie dimmers. A later explicit resume must match the paused item.
 C|look.undo|Undo only your last change to this room.|Only the latest verified local light change in two minutes can qualify. Refuse manual changes and mixed actions.
 G|-|Do the same setup here as last Saturday.|Needs a selected, verified and still-permitted prior configuration.

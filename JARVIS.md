@@ -17,6 +17,8 @@ To iterate on overlapping requests run `cd apps/voice` then
 `../../.venv/bin/python -m unittest test_gate test_paired_tools test_voice_area`.
 The paired tests need the OpenSSL command and permission to bind loopback. Check for skips. The optional Core harnesses require a separate Home Assistant Python environment. Run `check_assist_core.py` and `check_intercom_core.py` there as separate processes with their own empty registries. No real service calls are needed.
 
+For combined music starts see [the paired music guide](apps/voice/NATIVE_ASSIST.md#music-with-an-initial-level-or-local-lights). Run the music program fixtures before touching player resolution, room locks, volume bounds or late listening.
+
 ## Experience and decisions
 
 Jarvis is a shared household assistant. Keep spoken replies short, natural and understated, with a British delivery preference. Test what listeners actually hear. Wake detection stays local. Someone should be able to say the wake phrase and immediately ask a question. Prioritize voice quality, correct actions and low latency. The [targets](VISION.md) include 500 ms from speech end to audible answer. Report cold and warm median and p95 with counts and failures. First bytes at the bridge do not measure speaker latency.

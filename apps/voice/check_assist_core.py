@@ -816,9 +816,117 @@ async def verify_movie_store(hass, folder):
     print("Private movie levels, storage reload, temporary override and forget passed")
 
 
+async def verify_music_start(hass):
+    from jarvis_input.home_model import Point
+
+    eid = "media_player.synthetic_speaker"
+    light = "light.music_test"
+    attrs = {
+        "group_members": [eid],
+        "queue_size": 1,
+        "volume_level": 0.12,
+        "is_volume_muted": False,
+    }
+
+    def check():
+        pass
+
+    def speaker():
+        return hass.states.get(eid)
+
+    def players(*a):
+        return {eid: ("Study", speaker())}
+
+    def points(only=None):
+        result = [
+            Point(
+                eid,
+                "speaker",
+                "Study",
+                "Speaker",
+                speaker().state,
+                dict(
+                    volume=round(100 * speaker().attributes["volume_level"]),
+                    grouped=False,
+                ),
+                "sonos",
+                False,
+                identity="fictional-a",
+            ),
+            Point(
+                light,
+                "light",
+                "Study",
+                "Desk",
+                "on",
+                dict(dimmable=True, level=hass.states.get(light).attributes["level"]),
+                "lutron",
+                False,
+                identity="fictional-b",
+            ),
+        ]
+        return [p for p in result if only is None or p.eid in only]
+
+    cfg = dict(
+        room="Study",
+        device_id="synthetic",
+        satellite_id="voice",
+        native_assist=True,
+        playback=True,
+        follow_device_area=True,
+        lights=True,
+        players={eid: "Study"},
+    )
+    h = home_runtime.House(hass, cfg, check)
+    h.points = points
+    hass.states.async_set(eid, "paused", attrs)
+    hass.states.async_set(light, "on", dict(level=39))
+    seen = []
+
+    async def fake(domain, service, params, *a, **kw):
+        seen.append(service)
+        if service == "volume_set":
+            assert params["entity_id"] == [eid] and eid in h.busy
+            attrs["volume_level"] = params["volume_level"]
+            hass.states.async_set(eid, "paused", attrs.copy())
+        elif service == "media_play":
+            assert params["entity_id"] == eid and eid in h.busy
+            hass.states.async_set(eid, "playing", attrs.copy())
+        else:
+            assert (
+                service == "turn_on"
+                and params["entity_id"] == [light]
+                and light in h.busy
+            )
+            hass.states.async_set(light, "on", dict(level=params["brightness_pct"]))
+
+    with (
+        patch.object(site_tools, "get_players", side_effect=players),
+        patch.object(type(hass.services), "has_service", return_value=True),
+        patch.object(type(hass.services), "async_call", AsyncMock(side_effect=fake)),
+    ):
+        turn = home_runtime.HouseholdTurn(
+            h, site_tools.tool_set(hass, cfg, check, h.reserve), Context(), check
+        )
+        turn.origin = ("synthetic", "voice", "Study")
+        result = await turn.call("music", dict(action="play", dim=True, volume=18))
+        assert result.get("status") == "ok" and seen == [
+            "volume_set",
+            "media_play",
+            "turn_on",
+        ], (result, seen)
+        assert turn.suppress_listening and not h.busy
+        assert hass.states.get(light).attributes["level"] == 34
+        assert speaker().attributes["volume_level"] == 0.18
+    hass.states.async_remove(eid)
+    hass.states.async_remove(light)
+    print("Core music volume, queue and dimming readback passed")
+
+
 async def run(folder):
     assert stt.PairedInput.supported_languages == ["en"]
     hass = await empty_home(folder)
+    await verify_music_start(hass)
     await verify_movie_store(hass, folder)
     await verify_lighting_store(hass, folder)
     await verify_continuation(hass)

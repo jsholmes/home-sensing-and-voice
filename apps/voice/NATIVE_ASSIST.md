@@ -296,6 +296,14 @@ Start with the verified [paired setup](PAIRED.md) and [mutual TLS](PAIRED_TOOLS.
 - Optional adapter settings include `"room_aliases": {"Study annex": "Studio"}` and `"readiness": true`. Aliases should map each actual room to one canonical room. Avoid merging distinct spaces. Readiness writes local counts, capability names, timing, match routes and smoke-test status to `.jarvis_paired/readiness.json` at startup. It issues no commands and sends nothing to the model. Remove this flag after commissioning if unwanted.
 - Use matching versions of the bridge runtime modules listed in [paired streaming](PAIRED.md), including `home_tools.py`. No long-lived HA credential is needed on the bridge. Verify startup, device selection, local wake and the original fallback. The public code supplies no site settings or credentials.
 
+### Music with an initial level or local lights
+
+Use one paired music play operation. A catalog selection or a usable queue or station is resolved before changing volume. With a known album, try “Play Kind of Blue in the kitchen at volume eighteen.” Use “Play music only if it won’t interrupt anyone else” to protect other playback. A named, approved, standalone Sonos must be unmuted with a safe starting level. Explicit levels from 1 to 50 are verified on the speaker before starting. The ordinary protected receiver rule still applies. An occupied or paused target cannot satisfy the idle condition. A registered viewing room needs a local verified off observation. Grouping and occupancy are different questions.
+
+“Dim the lights and start my music” preflights both sides. It lowers lit dimmers in the speaking room by five percentage points only after observing playback. It leaves off lights, on/off switches, scenes and the prior AV source alone. Manual changes or a lost receipt stop unfinished steps. A confirmed speaker level can remain if playback fails. Report that partial result and never repeat the command. Player state alone cannot prove audible output or the identity of the recording. Ordinary standalone playback keeps its existing queue, limits and station fallback.
+
+Run the synthetic music plan and paired instruction tests, then the empty Core test with its fake player. Restore the previous bridge and matching adapter together to roll back. No music account scope, profile change, new job or storage is required.
+
 ## Acceptance and rollback
 
 For Core compatibility, copy this directory's `check_assist_core.py` and the adjacent `home_assistant/custom_components/jarvis_input` tree into a fresh directory in a Python environment with the target Core and Wyoming libraries. Run the following from that directory as a separate process. It creates an empty temporary home with synthetic entities. Never import the checker into the running server.

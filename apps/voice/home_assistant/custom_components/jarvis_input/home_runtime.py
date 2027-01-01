@@ -32,6 +32,7 @@ from . import (
     cinema,
     light_memory,
     movie_levels,
+    music_program,
     room_program,
     savant,
     tv_audio,
@@ -511,6 +512,8 @@ class HouseholdTurn:
                     from .home_graph import canonical
 
                     args = {**args, "room": canonical(args["room"], house.aliases)}
+                if name == "music" and music_program.OPTIONS.intersection(args):
+                    return await music_program.handle(self, args)
                 return await self.legacy.call(name, args)
             if name == "exit_path":
                 return await exit_path.handle(self, args)
