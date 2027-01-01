@@ -107,9 +107,13 @@ Score test only, including quiet sessions, with separate day and night reports.
   groups with covered time per lighting condition** for a rate bound. Withhold
   the bound for a repeated group, any duplicate, or multiple false cards in
   any one group. Additional quiet hours cannot erase a cluster.
+  Inspect `largest_covered_share`, the fraction of observed time in the
+  longest group. A value near 1 means a single group dominates the sample
+  even when many other groups have short observations.
 - **Latency.** The nearest-rank 95th percentile of issue minus reference for
-  hits should be at most 5 s. Review it alongside misses and late cards.
-  This measures simulated timing only.
+  hits should be at most 5 s. Inspect the breakdown by kind as well as the
+  pooled value. A fast majority can hide slow exits. Read both alongside
+  misses and late cards. This measures simulated timing only.
 - **Recording.** Require zero attributable recording loss. Unknown measurements
   stay null. Field acceptance requires a separately approved comparison
   with recording alone under the same load.

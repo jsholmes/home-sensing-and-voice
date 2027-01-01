@@ -132,6 +132,7 @@ def score(
             used.add(match)
             counts[f'{kind}_hit'] += 1
             counts[f'latency_{issued - match.at}'] += 1
+            counts[f'{kind}_latency_{issued - match.at}'] += 1
         elif timely:
             counts['duplicate'] += 1
         elif candidates:
@@ -198,12 +199,23 @@ def summarize(sessions: Sequence[Session], predict: Predictor) -> dict[str, obje
         counts.update(result)
         groups.setdefault(s.group, Counter()).update(result)
 
+    def p95(hits: int, prefix: str = '') -> int | None:
+        if not hits:
+            return None
+        remaining = (95 * hits + 99) // 100
+        for latency in range(11):
+            remaining -= counts[f'{prefix}latency_{latency}']
+            if remaining <= 0:
+                return latency
+        raise AssertionError('hit without latency')
+
     events = {}
     for kind in KINDS:
         hits, total = counts[f'{kind}_hit'], counts[kind]
         units = sum(g[kind] > 0 for g in groups.values())
         events[kind] = {
             'total': total, 'hit': hits, 'groups': units,
+            'p95_latency_s': p95(hits, f'{kind}_'),
             'recall': hits / total if total else None,
             'recall_lower95': recall_lower(hits, total) if units == total else None,
             'insufficient_trials': units < 29 or units != total,
@@ -211,14 +223,15 @@ def summarize(sessions: Sequence[Session], predict: Predictor) -> dict[str, obje
 
     trials = counts['hit'] + counts['miss']
     cards = counts['hit'] + counts['false']
-    hours = (counts['seconds'] - counts['abstain']) / 3600
-    covered_groups = sum(g['seconds'] > g['abstain'] for g in groups.values())
+    exposure = [g['seconds'] - g['abstain'] for g in groups.values()]
+    seconds = sum(exposure)
+    hours = seconds / 3600
+    covered_groups = sum(t > 0 for t in exposure)
     clustered = any(g['false'] > 1 for g in groups.values())
     repeated = len(groups) < len(sessions)
     dependent_claims = repeated or clustered or bool(counts['duplicate'])
     rate_blocked = dependent_claims or covered_groups < 30
     correlated = dependent_claims or any(len(s.reference) > 1 for s in sessions)
-    latencies = [t for t in range(11) for _ in range(counts[f'latency_{t}'])]
     return {
         'sessions': len(sessions), 'groups': len(groups), 'correlated': correlated,
         'events': events,
@@ -227,11 +240,12 @@ def summarize(sessions: Sequence[Session], predict: Predictor) -> dict[str, obje
         'pooled_precision': counts['hit'] / cards if cards else None,
         'covered_groups': covered_groups, 'clustered_false': clustered,
         'covered_hours': hours,
+        'largest_covered_share': max(exposure) / seconds if seconds else None,
         'false_per_hour': counts['false'] / hours if hours else None,
         'false_upper95_per_hour': None if rate_blocked else rate_upper(counts['false'], hours),
         'insufficient_trials': any(e['insufficient_trials'] for e in events.values()),
         'insufficient_exposure': rate_blocked or hours < -math.log(.05) / .1,
-        'p95_latency_s': latencies[math.ceil(.95 * len(latencies)) - 1] if latencies else None,
+        'p95_latency_s': p95(counts['hit']),
         'recording_loss_s': (
             sum(s.recording_loss_s or 0 for s in sessions)
             if sessions and all(s.recording_loss_s is not None for s in sessions) else None

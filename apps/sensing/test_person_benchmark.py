@@ -151,6 +151,34 @@ class PersonBenchmarkTest(unittest.TestCase):
         self.assertIsNone(events['entry']['recall_lower95'])
         self.assertGreater(events['dwell']['recall_lower95'], .9)
 
+    def test_pooled_latency_can_hide_slow_exits(self):
+        entries = [Session(str(i), str(i), 'test', 'day', 'i', (Event('entry', 0),))
+                   for i in range(19)]
+        leave = Session('leave', 'extra', 'test', 'day', 'o' + '.' * 10, (Event('exit', 0),))
+
+        def predict(stream):
+            if stream == 'i':
+                return [Card('entry', 0, 0)], []
+            return [Card('exit', 0, 10)], []
+
+        day = report([*entries, leave], predict)['test']['day']
+        self.assertEqual(day['p95_latency_s'], 0)
+        self.assertEqual(day['events']['entry']['p95_latency_s'], 0)
+        self.assertEqual(day['events']['exit']['p95_latency_s'], 10)
+        self.assertIsNone(day['events']['dwell']['p95_latency_s'])
+
+    def test_group_time_share_excludes_unknown_seconds(self):
+        s = Session('a', 'same', 'test', 'day', '....', ())
+        more = replace(s, name='b', observations='..')
+        rest = replace(s, name='c', group='other', observations='?.x.')
+        result = report([s, more, rest])['test']
+        self.assertEqual(result['day']['largest_covered_share'], 6/8)
+        self.assertIsNone(result['night']['largest_covered_share'])
+        long = replace(s, observations='.' * 108000)
+        short = [replace(rest, name=str(i), group=str(i), observations='.') for i in range(29)]
+        day = report([long, *short])['test']['day']
+        self.assertGreater(day['largest_covered_share'], .999)
+
     def test_independent_exposure_and_false_cluster(self):
         quiet = Session('long', 'long', 'test', 'day', '.' * 108000, ())
         single = report([quiet])['test']['day']
