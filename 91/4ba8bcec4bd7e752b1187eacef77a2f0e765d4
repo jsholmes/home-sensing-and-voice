@@ -1,0 +1,75 @@
+JARVIS.md
+  s_430d6969abaf84::t_445f8180b1e5fa 42-43
+apps/voice/HOUSEHOLD_GOALS.md
+  s_430d6969abaf84::t_e77d8c5f829e46 66
+apps/voice/NATIVE_ASSIST.md
+  s_430d6969abaf84::t_c8329b4b210406 113-157
+apps/voice/check_assist_core.py
+  s_6cf5b9998f878d::t_7ed6101f607c4c 655-710,714
+apps/voice/goal_review.py
+  s_6cf5b9998f878d::t_1376aebd172cf8 88-90
+apps/voice/home_assistant/custom_components/jarvis_input/cinema.py
+  s_6cf5b9998f878d::t_229ec224367eca 91,108-109,117-119,341,343,524,651-657
+apps/voice/home_assistant/custom_components/jarvis_input/home_runtime.py
+  s_6cf5b9998f878d::t_a4297eec8d327b 30,110,133,443-444,489-499,573-578
+apps/voice/home_assistant/custom_components/jarvis_input/light_memory.py
+  s_6cf5b9998f878d::t_acfc67430c403d 1-440
+apps/voice/home_assistant/custom_components/jarvis_input/link.py
+  s_b2eb0abbe00b14::t_d26d4148aaa886 180,203
+apps/voice/home_assistant/custom_components/jarvis_input/stt.py
+  s_6cf5b9998f878d::t_8a118e26b30fec 41-52,174-175
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_42f4a2c216c644 325-476,705-733,1309
+apps/voice/household_goals.py
+  s_6cf5b9998f878d::t_14de9a157fbfca 41,108,224-227,271-272
+apps/voice/household_goals.txt
+  s_6cf5b9998f878d::t_4cde354eda9606 124,221,312-313,333,336,340,368-379
+apps/voice/live.py
+  s_6cf5b9998f878d::t_a90d90c2c92650 660-664
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_aa0e7870caceab 711-712
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_01680d5bc5f74f 309,404-430,767-768,1026
+apps/voice/review_turns.py
+  s_6cf5b9998f878d::t_5281dbc218cce6 38
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_d16096cdc88f8a 481-484
+apps/voice/test_lighting_memory.py
+  s_6cf5b9998f878d::t_8f5cc0e61e46e8 1-399
+apps/voice/test_paired_tools.py
+  s_6cf5b9998f878d::t_ee9e6072ff1c04 411,429,551-603,765
+apps/voice/turn_assessment.py
+  s_6cf5b9998f878d::t_328405090a862c 44-46,270-294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "914ba8bcec4bd7e752b1187eacef77a2f0e765d4",
+  "prompts": {},
+  "sessions": {
+    "s_430d6969abaf84": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf34-fd3e-74f1-8249-191c84db3d0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_b2eb0abbe00b14": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b908-afbf-7340-b183-5e22c08d6b5a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
