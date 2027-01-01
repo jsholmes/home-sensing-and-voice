@@ -224,6 +224,54 @@ def relative_clause(clause):
     return (kind, sign * value) if 2 <= value <= 20 else None
 
 
+def command_clauses(text):
+    text = " ".join(text.replace("’", "'").split())
+    pieces = re.split(r"[,;!?]\s*|\.\s+|\s+(?:and(?: then)?|then|while)\s+", text)
+    return [re.sub(r"^(?:and(?: then)?|then|while) ", "", p.strip()) for p in pieces]
+
+
+def control_words(text, *, audio):
+    """Scope modifiers only where a separate command has its own target.
+
+    Preserve shared verbs and directions ("turn the volume and lights down"),
+    pronouns, corrections and ambiguous clauses in either check.
+    """
+    kept = []
+    target_seen = False
+    for clause in command_clauses(text):
+        sound = bool(
+            re.search(
+                r"\b(?:tv|television|movie|film|volume|audio|sound|receiver|speakers?|marantz|louder|quieter|softer)\b",
+                clause,
+            )
+        )
+        device = bool(
+            re.search(
+                r"\b(?:shades?|blinds?|curtains?|drapes?|lights?|lamps?|fans?)\b",
+                clause,
+            )
+        )
+        if not sound and not device:
+            kept.append(clause)
+            continue
+        if sound == device or re.search(
+            r"\b(?:it|them|instead|actually|no|don't|not)\b", clause
+        ):
+            return text
+        # "Turn down the lights and TV volume" shares a verb. Only split
+        # when each side starts its own instruction, in either word order.
+        if not re.match(
+            r"^(?:(?:(?:hey )?jarvis|please|(?:could|can|would) you) )*"
+            r"(?:turn|switch|set|roll|raise|raising|lower|lowering|dim|brighten|drop|lift|open|close|pull|shut|bring|put|increase|decrease|reduce)\b",
+            clause,
+        ):
+            return text
+        if sound == audio:
+            target_seen = True
+            kept.append(clause)
+    return " ".join(kept) if target_seen else text
+
+
 def conflicts(words, steps):
     """Reject incompatible target classes, even if the proposed schema is valid.
 
@@ -260,7 +308,7 @@ def conflicts(words, steps):
             or len(proposed) != len(steps)
             or len(steps) > 2
         )
-    if kinds and relative_clause(text):
+    if kinds and any(relative_clause(c) for c in command_clauses(text)):
         return True
     if not kinds:
         return False
@@ -273,12 +321,17 @@ def conflicts(words, steps):
         k == "pool" and a in {"open", "close", "stop"} for k, a in actions
     ):
         return True
+    if "tv_volume" in kinds and re.search(
+        r"\b(?:don't|do not|never|not|instead of|cancel)\b", text
+    ):
+        return True
     if "light" in kinds and re.search(r"\b(?:pool|spa) lights?\b", text):
         return True
+    levels = control_words(text, audio=False) if kinds & {"light", "shade"} else text
     if (
         ("light", "set") in actions
-        and re.search(r"\b(?:a (?:bit|little)|slightly|by|another)\b", text)
-        and not re.search(r"\b(?:to|at)\s+(?:\d+|[a-z]+ (?:per ?cent|percent))", text)
+        and re.search(r"\b(?:a (?:bit|little)|slightly|by|another)\b", levels)
+        and not re.search(r"\b(?:to|at)\s+(?:\d+|[a-z]+ (?:per ?cent|percent))", levels)
     ):
         return True
     if "climate" in kinds and re.search(
@@ -326,9 +379,10 @@ def conflicts(words, steps):
             r"\b(?:shades?|blinds?|curtains?|drapes?|window coverings?)\b", text
         ):
             return True
-        if re.search(r"\b(?:slightly|a little|further|another|a bit)\b", text) and any(
-            s.get("action") == "set" and s.get("kind") == "shade" for s in steps
-        ):
+        if re.search(
+            r"\b(?:slightly|a little|further|another|a bit)\b|\bby [\w-]+\s*(?:%|per ?cent\b|(?:percentage )?points?\b)",
+            levels,
+        ) and any(k == "shade" and a in {"open", "close", "set"} for k, a in actions):
             return True
     if "climate" in kinds and re.search(
         r"\b(?:spa|hot tub|pool heater|pool water|swimming pool)\b", text

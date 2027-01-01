@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 import home_tools
 import test_tv_audio as audio_case
 import test_viewing as theater
+from fixture_house import room_program as adapter
 from live_session import tool_outputs
 from test_combined import proposal
 from test_native_house import device
@@ -252,6 +253,83 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(r["status"] == "need_explicit_request" for r in result))
             self.assertFalse(self.writes or self.log)
 
+    async def test_shades_down_and_volume_up(self):
+        self.relative_setup()
+        self.audio_device()
+
+        async def lower(domain, service, args, **kwargs):
+            self.writes.append((domain, service))
+            self.points[-1] = replace(self.points[-1], state="closed")
+
+        self.hass.services.async_call = AsyncMock(side_effect=lower)
+        result = await self.explicit(
+            {"kind": "shade", "action": "close"},
+            {"kind": "tv_volume", "action": "up", "value": 2},
+            words="Lower the shades and turn the TV volume up two points.",
+        )
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["steps"][1]["level"], 52)
+        self.assertEqual(self.writes, [("cover", "close_cover")])
+        self.assertEqual(len(self.sent), 1)
+
+    async def test_absolute_volume_independent_of_other_action(self):
+        self.relative_setup()
+        self.audio_device()
+        result = await self.explicit(
+            {"kind": "tv_volume", "action": "set", "value": 54},
+            {"kind": "shade", "action": "set", "value": 40},
+            words="Lower the blinds to 40 percent, then set the TV volume to 54.",
+        )
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["steps"][0]["action"], "set")
+        self.assertEqual(result["steps"][0]["level"], 54)
+        self.assertEqual(self.writes, [("Left", 40)])
+
+    async def test_partial_shade_motion_cannot_become_full_closure(self):
+        self.relative_setup()
+        self.audio_device()
+        result = await self.explicit(
+            {"kind": "tv_volume", "action": "set", "value": 50},
+            {"kind": "shade", "action": "close"},
+            words="Lower the shades by ten percent and set the TV volume to 50.",
+        )
+        self.assertEqual(result["status"], "need_explicit_request")
+        self.assertFalse(self.sent or self.writes or self.side.used)
+
+    async def test_relative_shade_phrase_at_end_is_not_an_absolute_action(self):
+        self.relative_setup()
+        self.audio_device()
+        result = await self.explicit(
+            {"kind": "tv_volume", "action": "set", "value": 50},
+            {"kind": "shade", "action": "close"},
+            words="Set the TV volume to 50, and lower the shades by ten percent.",
+        )
+        self.assertEqual(result["status"], "need_explicit_request")
+        self.assertFalse(self.sent or self.writes or self.side.used)
+
+    async def test_shade_setting_unaffected_by_audio_modifier(self):
+        self.relative_setup()
+        self.audio_device()
+        result = await self.explicit(
+            {"kind": "tv_volume", "action": "down", "value": 2},
+            {"kind": "shade", "action": "set", "value": 40},
+            words="Turn the TV down a little and set the shades to 40 percent.",
+        )
+        self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["steps"][0]["level"], 48)
+        self.assertEqual(self.writes, [("Left", 40)])
+
+    async def test_shared_direction_applies_to_both_targets(self):
+        self.relative_setup()
+        self.audio_device()
+        result = await self.explicit(
+            {"kind": "light", "action": "set", "value": 20},
+            {"kind": "tv_volume", "action": "up", "value": 2},
+            words="Turn down the lights and TV volume.",
+        )
+        self.assertEqual(result["status"], "direction_conflict", result)
+        self.assertFalse(self.sent or self.writes or self.side.used)
+
     async def test_receiver_direction_cannot_be_reversed_by_a_program(self):
         self.audio_device()
         result = await self.explicit(
@@ -338,6 +416,12 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
                     ]
                 },
             ),
+            (
+                "Don’t turn up the TV, just open the shades.",
+                "tv_volume",
+                {"action": "up"},
+            ),
+            ("Do not turn the TV down.", "tv_volume", {"action": "down"}),
             ("It’s too loud.", "tv_volume", {"action": "down"}),
             (
                 "Turn the receiver up to maximum.",
@@ -585,6 +669,87 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
                     result["status"], ("need_explicit_request", "invalid", "wrong_room")
                 )
                 self.assertFalse(self.writes)
+
+    def simulate_probe_delay(self, seconds):
+        clock = NS(now=20.0)
+        self.enterContext(
+            patch.object(adapter, "time", NS(monotonic=lambda: clock.now))
+        )
+        original = theater.viewing.session
+
+        async def delayed(*args, **kw):
+            result = await original(*args, **kw)
+            if kw.get("probe"):
+                clock.now += seconds
+            return result
+
+        self.enterContext(patch.object(theater.viewing, "session", delayed))
+        return clock
+
+    async def test_slow_preflight_expires_before_any_effect(self):
+        self.simulate_probe_delay(2)
+        results = await self.run_program(PAIR)
+        self.assertEqual(self.log, ["view-status"])
+        self.assertEqual([s["status"] for s in results], ["expired", "expired"])
+        self.assertTrue(all(s["dispatched"] is False for s in results))
+        self.assertFalse(self.writes or self.house.busy or self.bridge.program_ack)
+
+    async def test_near_deadline_reserves_time_for_every_step(self):
+        self.points.append(
+            replace(
+                device("fan", "Breeze", room=theater.ROOM, kind="fan"),
+                identity="fake-fan",
+            )
+        )
+        self.simulate_probe_delay(1.1)
+        result = await self.explicit(
+            ON,
+            {"kind": "fan", "action": "on"},
+            dict(kind="viewing", **END),
+            words="Lights on, fan on and turn off the film.",
+        )
+        self.assertEqual(result["status"], "expired", result)
+        self.assertEqual(self.log, ["view-status"])
+        self.assertFalse(self.writes or self.house.busy)
+
+    async def test_timely_preflight_leaves_room_for_both_actions(self):
+        self.simulate_probe_delay(1.0)
+        results = await self.run_program(PAIR)
+        self.assertEqual([s["status"] for s in results], ["ok", "sent"])
+        self.assertEqual(self.log[-1], "view-end apple_tv")
+
+    async def test_deadline_rechecked_after_each_step(self):
+        clock = self.simulate_probe_delay(0.4)
+        self.points.append(
+            replace(
+                device("fan", "Breeze", room=theater.ROOM, kind="fan"),
+                identity="fake-fan",
+            )
+        )
+
+        async def delayed(*args, **kw):
+            await self.send(*args, **kw)
+            clock.now += 1.3
+
+        self.hass.services.async_call.side_effect = delayed
+        result = await self.explicit(
+            ON,
+            {"kind": "fan", "action": "on"},
+            dict(kind="viewing", **END),
+            words="Lights on, fan on and turn off the film.",
+        )
+        self.assertEqual(
+            [s["status"] for s in result["steps"]], ["ok", "expired", "not_executed"]
+        )
+        self.assertEqual(self.log, ["view-status", "light.turn_on"])
+        self.assertFalse(self.house.busy or self.bridge.program_ack)
+
+    def test_budget_fits_transport_for_all_lengths(self):
+        for length in range(1, 7):
+            budget = adapter.run_budget(length, True)
+            self.assertLess(budget, 9)
+            self.assertGreater(budget, adapter.reserve_for_tail(length))
+            self.assertEqual(adapter.run_budget(length, False), 7.5)
 
     async def test_coordinated_shutdown(self):
         results = await self.run_program(PAIR)
