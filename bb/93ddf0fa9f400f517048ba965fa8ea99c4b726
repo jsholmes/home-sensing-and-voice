@@ -1,0 +1,31 @@
+apps/voice/NATIVE_ASSIST.md
+  s_c04c8bf8f67a72::t_f28ff68d62bcba 122-123
+apps/voice/home_assistant/custom_components/jarvis_input/exit_path.py
+  s_6cf5b9998f878d::t_8922016c0d64ff 5,12-16,50,126-137,173-180
+apps/voice/test_exit_path.py
+  s_6cf5b9998f878d::t_46bfb5d67938d4 98-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bb93ddf0fa9f400f517048ba965fa8ea99c4b726",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_c04c8bf8f67a72": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a06ea5-5345-7973-bb2f-8456dba2651c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
