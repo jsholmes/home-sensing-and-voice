@@ -327,7 +327,8 @@ function webSources(calls) {
         const url = new URL(raw);
         if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,24}$/.test(url.hostname) ||
           /\.(local|internal|localhost|lan|home|arpa|ts\.net|onion|invalid)$/.test(url.hostname) ||
-          url.username || url.password || url.port || url.protocol !== "https:") continue;
+          url.protocol !== "https:" || url.port) continue;
+        if (url.username || url.password) continue;
         urls.add(url.href);
       } catch {
         continue;
