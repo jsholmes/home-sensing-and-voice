@@ -1,0 +1,21 @@
+apps/voice/home_assistant/custom_components/jarvis_input/television.py
+  s_6cf5b9998f878d::t_215655e53c8f80 573-582,587-590
+apps/voice/test_playback_position.py
+  s_6cf5b9998f878d::t_5482a4d337da8d 411-444
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "59ec5bf1737a1ffd9d29873ab1e2c6ea5f794c31",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
