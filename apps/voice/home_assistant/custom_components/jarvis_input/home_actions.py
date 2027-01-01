@@ -106,11 +106,58 @@ def compile_step(step: Step):
     return result
 
 
+def observed_shade(original, current):
+    """Limit feedback to this exact bound shade at the time of readback."""
+    if (
+        not current
+        or (
+            original.eid,
+            original.identity,
+            original.platform,
+            original.kind,
+            original.room,
+            original.name,
+        )
+        != (
+            current.eid,
+            current.identity,
+            current.platform,
+            current.kind,
+            current.room,
+            current.name,
+        )
+        or not current.allowed
+    ):
+        return None
+    state = current.state
+    if state in ("opening", "closing", "unknown", "unavailable"):
+        return state
+    value = current.attrs.get("position_pct")
+    if state == "open":
+        if number(value) and 0 <= value <= 100:
+            return "open" if value == 100 else "partial" if value > 0 else "unknown"
+        return "open_position_unknown"
+    if state == "closed":
+        if value is None or number(value) and value == 0:
+            return "closed"
+        return "unknown"
+    return None
+
+
 def confirmed(step: Step, point: Point | None):
     if not point or point.state in OFFLINE:
         return False
     a = point.attrs
     act = step.action
+    if step.kind == "shade":
+        original = next((p for p in step.targets if p.eid == point.eid), None)
+        state = observed_shade(original, point) if original else None
+        if act in ("open", "close"):
+            return state == ("closed" if act == "close" else "open")
+        if act == "set" and step.value in (0, 100):
+            return state == ("open" if step.value == 100 else "closed")
+        if state not in ("open", "partial", "closed"):
+            return False
     if act == "set":
         key = {
             "light": "level",
@@ -164,6 +211,15 @@ def outcome(steps, latest, sent, failed=False):
             entry["room"] = step.targets[0].room
         if len(step.targets) == 1:
             entry["name"] = step.targets[0].name
+        if step.kind == "shade" and len(step.targets) <= 24:
+            readings = [
+                observed_shade(p, latest.get(p.eid)) if p.eid in sent else None
+                for p in step.targets
+            ]
+            if readings and all(readings):
+                entry["shade_states"] = {
+                    k: readings.count(k) for k in sorted(set(readings))
+                }
         if step.value is not None:
             entry["value"] = step.value
         if step.fixed:

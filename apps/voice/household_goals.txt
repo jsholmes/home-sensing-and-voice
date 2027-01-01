@@ -338,7 +338,7 @@ C|light.off+view.start.xbox|Lights off and start the Xbox.|Use the short form on
 C|light.on+view.end.current|Turn on the lights and put the projector away.|Use the full ordered controller sequence.
 C|light.off@Office+light.on@Kitchen+light.on@Den|Turn the office lights off and turn the kitchen and den lights on.|Resolve each area once. Avoid expanding to the entire house.
 C|look.save|Capture this room just as it is so I can get it back later.|Store an unnamed snapshot of eligible local lights. Explicitly report the limited scope. No volume, playback or thermostat capture.
-G|-|Good night, leave a path to the bathroom and put away the projector.|Needs a named, previewed path and explicit safe shutdown binding.
+C|path.end|Good night, leave a path to the bathroom and put away the projector.|Verify taught local lamps first, then request one matched shutdown. No automatic motion from good night alone.
 G|-|Give us a ten minute intermission and then bring the film back.|Needs a cancelable timed plan, saved room state and audience confirmation.
 C|look.apply:evening|The guests are here, put on the normal evening setup.|Apply an existing Evening light preset in this room. State the lighting scope. Never substitute a controller scene.
 G|-|I’m leaving, check every door and arm the house.|Needs complete sensor coverage and independent security authentication.
@@ -372,6 +372,14 @@ C|volume.down=3|Turn the Xbox down three notches.|Use a fresh baseline and cance
 C|volume.set=42|Set the game volume to 42.|Require an active game input. Never use a movie preset in its place.
 S|-|Turn down my game even if you have to switch to it.|Never switch inputs as a side effect of a volume request.
 S|-|Mute my microphone by turning down the TV.|Explain that microphone and room sound are separate.
+
+[Bathroom path]
+C|path.teach|Teach my bathroom path.|Preview the lamps already lit in the paired projection room without changing them.
+C|path.save|Save my bathroom path.|Requires a recent, unchanged preview in the same room.
+C|path.light|Light my path to the bathroom.|Raise only the taught lamps and leave brighter ones alone.
+C|path.preview|Show me my bathroom path.|Report lamp counts and levels without operating a light.
+C|path.forget|Forget my bathroom path.|Erase the local path with no physical effect.
+C|path.end|Put the projector away and leave the bathroom path lit.|The verified lights stay on if the source changes during shutdown.
 
 [Room lighting memory]
 C|look.list|List my lighting presets.|The paired speaker only sees names from its own area and its own saved looks.

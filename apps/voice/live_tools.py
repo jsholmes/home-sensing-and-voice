@@ -309,6 +309,7 @@ class Tools:
         self.lighting = False
         self.receiver = False
         self.position = False
+        self.exit_enabled = False
         self.movie_levels = False
         self.movie = False
         self.movie_ack = None
@@ -517,6 +518,42 @@ class Tools:
         ):
             self.movie = True
             self.specs.append(home_tools.MOVIE_NIGHT)
+
+    def enable_exit(self):
+        if self.movie and self.lighting and self.startup and not self.exit_enabled:
+            self.exit_enabled = True
+            self.specs.append(home_tools.EXIT_PATH)
+
+    async def exit_operation(self, args):
+        if (
+            not self.exit_enabled
+            or self.used
+            or self.broken
+            or self.looked_on_web
+            or self.searched
+            or self.video_lookups
+            or self.sequence >= 5
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return {"status": "blocked", "dispatched": False}
+        words = await room_program.speech(self)
+        self.used = True
+        if (
+            args != home_tools.path_request(words, self.area)
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return {"status": "need_explicit_request", "dispatched": False}
+        result = await self._exchange("exit_path", args, "exit_path")
+        if (
+            args == {"action": "end"}
+            and result.get("status") == "sent"
+            and result.get("shutdown_requested") is True
+            and result.get("path_lit") is True
+        ):
+            self.movie_ack = "Path lit. Putting it away."
+        return result
 
     def enable_movie_levels(self):
         if self.movie and self.tv_volume and not self.movie_levels:
@@ -791,6 +828,8 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "exit_path":
+            return await self.exit_operation(args)
         if name == "movie_volume":
             return await self.level_preference(args)
         if name == "room_lighting":
@@ -1044,7 +1083,7 @@ class Tools:
         try:
             timeout = (
                 9.5
-                if name in ("room_run", "movie_night")
+                if name in ("room_run", "movie_night", "exit_path")
                 else 6.6
                 if name
                 in (
@@ -1052,6 +1091,7 @@ class Tools:
                     "combined_control",
                     "viewing_session",
                     "tv_volume",
+                    "exit_path",
                     "movie_volume",
                     "room_lighting",
                     "tv_position",

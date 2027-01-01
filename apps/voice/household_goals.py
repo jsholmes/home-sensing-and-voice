@@ -38,6 +38,7 @@ TOOLS = {
     "find": "find_tv_app",
     "panel": "viewing_session",
     "position": "tv_position",
+    "path": "exit_path",
     "preset": "movie_volume",
     "look": "room_lighting",
     "movie": "movie_night",
@@ -108,6 +109,7 @@ def tools_for(profile="cinema", *, media=True):
     tools.enable_receiver()
     tools.enable_movie_levels()
     tools.enable_lighting()
+    tools.enable_exit()
     tools.enable_position()
     return tools
 
@@ -224,6 +226,10 @@ def supported(tools, calls, words):
             return "schema"
         if name == "tv_position" and (
             len(calls) != 1 or home_tools.position_request(words, tools.area) != args
+        ):
+            return "speech"
+        if name == "exit_path" and (
+            len(calls) != 1 or home_tools.path_request(words, tools.area) != args
         ):
             return "speech"
         if name == "movie_volume" and (

@@ -710,6 +710,8 @@ async def generate(
                 request["instructions"] += MEDIA_RULES
         if getattr(tools, "movie_levels", False) is True:
             request["instructions"] += home_tools.MOVIE_LEVEL_RULES
+        if getattr(tools, "exit_enabled", False) is True:
+            request["instructions"] += home_tools.EXIT_RULES
         if getattr(tools, "lighting", False) is True:
             request["instructions"] += home_tools.LIGHTING_RULES
         if getattr(tools, "receiver", False) is True:

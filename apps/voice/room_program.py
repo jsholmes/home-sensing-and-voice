@@ -480,6 +480,8 @@ async def compatible(tools, proposals):
     words = await speech(tools)
     if getattr(tools, "movie_levels", False) is True and ht.preference_intent(words):
         return False
+    if ht.path_intent(words):
+        return False
     if getattr(tools, "lighting", False) is True and ht.protects_lighting_request(
         words, tools.area
     ):
@@ -869,6 +871,34 @@ def report(tools, steps, owners, output, chosen):
                 }
             }
         )
+        if kind == "shade" and "shade_states" in row:
+            details = row["shade_states"]
+            n = row.get("targets")
+            require(
+                type(n) is int
+                and 0 < n <= 24
+                and isinstance(details, dict)
+                and 0 < len(details) <= 8
+                and all(
+                    k
+                    in (
+                        "opening",
+                        "closing",
+                        "unknown",
+                        "unavailable",
+                        "open",
+                        "closed",
+                        "partial",
+                        "open_position_unknown",
+                    )
+                    and type(v) is int
+                    and 0 < v <= n
+                    for k, v in details.items()
+                )
+                and sum(details.values()) == n,
+                "unconfirmed",
+            )
+            receipts[-1]["shade_states"] = dict(details)
     if ack and all(r["status"] == "ok" for r in receipts[:-1]):
         tools.program_ack = "Done." if ack == "Already off." else ack
     return [

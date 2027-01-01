@@ -179,6 +179,7 @@ class Channel:
                             "room_prepare",
                             "room_lighting",
                             "movie_volume",
+                            "exit_path",
                             "tv_position",
                             "movie_night",
                             "room_run",
@@ -195,7 +196,7 @@ class Channel:
                     try:
                         async with asyncio.timeout(
                             9
-                            if obj["name"] in ("room_run", "movie_night")
+                            if obj["name"] in ("room_run", "movie_night", "exit_path")
                             else 6
                             if obj["name"]
                             in (
@@ -203,6 +204,7 @@ class Channel:
                                 "viewing_session",
                                 "room_lighting",
                                 "movie_volume",
+                                "exit_path",
                                 "tv_position",
                                 "tv_volume",
                             )

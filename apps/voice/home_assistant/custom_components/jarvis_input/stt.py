@@ -61,6 +61,17 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 atomic_writes=True,
             )
         )
+        from .exit_path import Paths
+
+        house.paths = Paths(
+            Store(
+                hass,
+                1,
+                f"jarvis_input.paths.{entry.entry_id}",
+                private=True,
+                atomic_writes=True,
+            )
+        )
         paired.house = house
         hass.data.setdefault(DOMAIN, {})[entry.entry_id] = house
 
@@ -196,6 +207,7 @@ class PairedInput(stt.SpeechToTextEntity):
                             ctx["receiver_version"] = 1
                         if version == 3 and self.policy.get("lights") is True:
                             if ctx.get("tv_volume_version") == 1:
+                                ctx["exit_path_version"] = 1
                                 ctx["movie_volume_version"] = 1
                             ctx["movie_night_version"] = 1
                 ctx["temperature_area"] = voice_area.temperature_label(

@@ -575,6 +575,8 @@ class Combined(unittest.IsolatedAsyncioTestCase):
             attrs = {**p.attrs}
             if "brightness_pct" in args:
                 attrs["level"] = args["brightness_pct"]
+            if action in ("open_cover", "close_cover"):
+                attrs["position_pct"] = 100 if action == "open_cover" else 0
             if "position" in args:
                 attrs["position_pct"] = args["position"]
             return replace(p, state=state, attrs=attrs)

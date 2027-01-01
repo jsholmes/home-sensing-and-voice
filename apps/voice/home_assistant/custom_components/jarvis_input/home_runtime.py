@@ -28,6 +28,7 @@ from .home_model import (
 from .television import position as seek_position
 from .television import prepare_transport, resolve as resolve_tv, television, tv_binding
 from . import (
+    exit_path,
     cinema,
     light_memory,
     movie_levels,
@@ -115,7 +116,13 @@ async def recent(hass, points, args, here, aliases):
 def is_write(name, args):
     if name in ("tv_volume", "viewing_session", "movie_night"):
         return args.get("action") != "status"
-    if name in ("combined_control", "tv_position", "room_lighting", "movie_volume"):
+    if name in (
+        "combined_control",
+        "tv_position",
+        "room_lighting",
+        "movie_volume",
+        "exit_path",
+    ):
         return True
     if name == "television":
         return args.get("action") not in ("status", "video_apps", "find_app")
@@ -138,6 +145,7 @@ class House:
         self.here = policy["room"]
         self.aliases = policy.get("room_aliases", {})
         self.review = Review()
+        self.paths = None
         self.movie_levels = None
         self.lighting = light_memory.Book()
         self.movies = {}
@@ -504,6 +512,8 @@ class HouseholdTurn:
 
                     args = {**args, "room": canonical(args["room"], house.aliases)}
                 return await self.legacy.call(name, args)
+            if name == "exit_path":
+                return await exit_path.handle(self, args)
             if name == "movie_volume":
                 return await movie_levels.handle(self, args)
             if name == "room_lighting":

@@ -121,6 +121,7 @@ class Catalog(unittest.TestCase):
                 "start" in s["viewing_session"]["properties"]["action"]["enum"],
                 can_start,
             )
+            self.assertEqual("exit_path" in s, can_start and media)
             self.assertNotIn("call_service", s)
 
     def test_first_choice_scoring_uses_exact_targets_arguments_and_no_extras(self):

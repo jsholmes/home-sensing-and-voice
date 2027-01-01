@@ -20,6 +20,8 @@ With [private diagnostics](DIAGNOSTICS.md) and native household tools enabled, s
 
 ## Inspect the findings
 
+A shutdown has distinct evidence for controller acceptance, observed service and equipment power, stow signals and player pause. A terse acknowledgement can be correct while shutdown is pending. No combination of those signals proves physical lift or screen travel. The offline summary keeps bounded booleans and playback labels for completed end requests. A path may be lit even if shutdown was blocked. The assessor may use aggregate shade states from an exact readback. A partial position or moving motor does not establish the final position. Never repeat a command to improve the evidence.
+
 For a completed music control, `grouped` means the adapter refused the request before sending a command. A later status check can confirm continued playback. It cannot establish that a command changed the player. The review keeps the refusal code without the names of any speakers or group members.
 
 Use the local bridge account, the matching release and its Python 3.12 environment. Work in a private terminal. Keep transcripts and real configuration outside repositories and shared folders.

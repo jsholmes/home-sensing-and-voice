@@ -287,6 +287,17 @@ def observe(turn, args):
 
 
 def receipt(step, result):
+    rows = result.get("steps")
+    if step["kind"] == "shade" and isinstance(rows, list) and len(rows) == 1:
+        nested = rows[0]
+        if (
+            isinstance(nested, dict)
+            and nested.get("kind") == "shade"
+            and nested.get("action") == step["action"]
+            and nested.get("targets") == result.get("targets")
+            and isinstance(nested.get("shade_states"), dict)
+        ):
+            result = dict(result, shade_states=nested["shade_states"])
     allowed = (
         "status",
         "targets",
@@ -294,6 +305,7 @@ def receipt(step, result):
         "already",
         "reason",
         "dispatched",
+        "shade_states",
         "verified_app",
         "level",
         "verified_playback",
