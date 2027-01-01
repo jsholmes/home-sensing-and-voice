@@ -253,7 +253,7 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(r["status"] == "need_explicit_request" for r in result))
             self.assertFalse(self.writes or self.log)
 
-    async def test_shades_down_and_volume_up(self):
+    async def test_inconsistent_shade_position_stops_before_volume(self):
         self.relative_setup()
         self.audio_device()
 
@@ -267,7 +267,31 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
             {"kind": "tv_volume", "action": "up", "value": 2},
             words="Lower the shades and turn the TV volume up two points.",
         )
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["steps"][0]["shade_states"], {"unknown": 1})
+        self.assertEqual(result["steps"][1]["status"], "not_executed")
+        self.assertFalse(self.sent)
+
+    async def test_shades_down_and_volume_up(self):
+        self.relative_setup()
+        self.audio_device()
+
+        async def lower(domain, service, args, **kwargs):
+            self.writes.append((domain, service))
+            self.points[-1] = replace(
+                self.points[-1],
+                state="closed",
+                attrs=dict(self.points[-1].attrs, position_pct=0),
+            )
+
+        self.hass.services.async_call = AsyncMock(side_effect=lower)
+        result = await self.explicit(
+            {"kind": "shade", "action": "close"},
+            {"kind": "tv_volume", "action": "up", "value": 2},
+            words="Lower the shades and turn the TV volume up two points.",
+        )
         self.assertEqual(result["status"], "ok", result)
+        self.assertEqual(result["steps"][0]["shade_states"], {"closed": 1})
         self.assertEqual(result["steps"][1]["level"], 52)
         self.assertEqual(self.writes, [("cover", "close_cover")])
         self.assertEqual(len(self.sent), 1)

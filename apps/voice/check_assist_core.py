@@ -705,6 +705,31 @@ async def verify_lighting_store(hass, folder):
     ] == 0
     await light_memory.handle(turn, dict(action="forget", name="reading"))
     assert not (await make_book().read(turn))
+    from jarvis_input import exit_path
+
+    path_key = "jarvis_input.paths.synthetic"
+
+    def paths():
+        return exit_path.Paths(
+            Store(hass, 1, path_key, private=True, atomic_writes=True)
+        )
+
+    house.paths = paths()
+    held = (("fixture",), object(), object(), 3)
+    with (
+        patch.dict(house.policy, playback=True),
+        patch.object(exit_path.viewing, "resources", return_value=held),
+    ):
+        assert (await exit_path.handle(turn, dict(action="teach")))["preview"]
+        assert (await exit_path.handle(turn, dict(action="save")))["saved"]
+        house.paths = paths()
+        assert (await exit_path.handle(turn, dict(action="preview")))["levels"] == [30]
+        f = Path(folder) / ".storage" / path_key
+        assert f.is_file() and not f.stat().st_mode & 0o077
+        assert p.eid not in f.read_text() and p.identity not in f.read_text()
+        assert (await exit_path.handle(turn, dict(action="forget")))["forgotten"]
+        assert not (await paths().read(turn))
+    print("Private path preview, save, reload and forget passed")
     print("Private lighting store, reload, level preview and forget passed")
 
 

@@ -35,7 +35,10 @@ Use overview for a house check, problems for issues. Motion never identifies a p
 Use home_control for an explicit command, one plan including all requested device steps.
 One step without a name operates the entire matching group in one room. Never
 repeat it once per fixture. "Fully closed" after a shade request means close
-the last requested group. If a room is unclear inspect rooms before asking.
+the last requested group. Where shade_states is available report the observed
+counts. Opening or closing is still moving. Partial or open_position_unknown
+does not confirm fully open. Do not retry the movement.
+If a room is unclear inspect rooms before asking.
 Every step MUST specify room. For "all over the house", "everywhere" or "every room",
 write room="all". Otherwise use the named room, or "here" only for local requests.
 Trust an explicit room name. Use it directly or check home_status topic rooms silently.
@@ -285,6 +288,8 @@ def viewing_effect(
     _from is carried on the paired link, never accepted as a model argument.
     Never discard the origin when the adapter cannot validate that condition.
     """
+    if path_intent(text):
+        return
     previous = None
     intent = viewing_request(text, area, panel=panel, start=start)
     if (
@@ -320,6 +325,62 @@ def viewing_effect(
     ):
         return None
     return {"source": intent, **({"_from": previous} if previous else {})}
+
+
+EXIT_RULES = """
+For a bathroom lighting path in this projection room, use exit_path alone.
+Good night alone never authorizes anything. "Good night, leave a path to the bathroom and put away the projector" is end.
+Never split that into separate controls. End checks the current source and lights the taught path before requesting shutdown.
+For path_missing ask them to light only the desired fixtures in this room and say "Teach my bathroom path".
+Teach previews the lit lamps and levels only. Report the count and ask for "Save my bathroom path" within two minutes.
+Save only confirms that same preview. Preview shows an existing path. Forget deletes it.
+"Light my path to the bathroom" is light. This only raises levels here. Never promise safety, lighting in other rooms or physical travel.
+When shutdown_requested and path_lit are true, say "Path lit. Putting it away." Report partial problems without retrying.
+"""
+
+
+def path_intent(text):
+    return isinstance(text, str) and bool(
+        re.search(r"\b(?:path|pathway|way)\b", text, re.I)
+        and re.search(r"\b(?:bathroom|bath room)\b", text, re.I)
+    )
+
+
+def path_request(text, area):
+    if (
+        not area
+        or not isinstance(text, str)
+        or len(text) > 200
+        or re.search(r"[^a-zA-Z ,.?!]", text)
+    ):
+        return
+    plain = " ".join(
+        re.sub("[,.!?]", " ", text.casefold()).replace("bath room", "bathroom").split()
+    )
+    plain = re.sub(
+        r"^(?:(?:hey jarvis|jarvis|please|okay|ok|can you|could you|would you) )+",
+        "",
+        plain,
+    )
+    plain = re.sub(r"(?: (?:please|now|thanks))+$", "", plain)
+    path = r"(?:(?:a |the |my |our )?(?:bathroom path(?:way)?|(?:path|pathway|way) to (?:the |my )?bathroom))"
+    for action, verb in (
+        ("teach", r"(?:teach|learn|prepare)(?: me)?"),
+        ("save", r"(?:save|confirm|approve)"),
+        ("forget", r"(?:forget|delete|clear)"),
+        ("preview", r"(?:preview|show|check)(?: me)?"),
+    ):
+        if re.fullmatch(verb + " " + path, plain):
+            return {"action": action}
+    light = rf"(?:(?:light|illuminate|light up|leave|turn on) {path})(?: lit| on)?"
+    if re.fullmatch(light, plain):
+        return {"action": "light"}
+    shut = r"(?:put (?:the |my )?projector away|put away (?:the |my )?projector|(?:turn off|shut down) (?:the |my )?(?:projector|theater|cinema))"
+    # This is an explicit coordinated request, never an after-travel condition.
+    if re.fullmatch(
+        rf"(?:good ?night )?(?:{light} and {shut}|{shut} and {light})", plain
+    ):
+        return {"action": "end"}
 
 
 MOVIE_LEVEL_RULES = """
@@ -939,6 +1000,14 @@ def position_request(text, area):
                 return {"action": action, "seconds": n}
 
 
+EXIT_PATH = tool(
+    "exit_path",
+    "Teach, preview or raise a local bathroom light path. Use end only for an explicit path and projection shutdown together.",
+    obj(
+        {"action": choices("teach", "save", "preview", "forget", "light", "end")},
+        "action",
+    ),
+)
 MOVIE_LEVEL = tool(
     "movie_volume",
     "Remember, query or forget one installed app's default movie volume here, or list current defaults. Does not start the room or change current sound.",
@@ -1441,7 +1510,14 @@ def writes(name, args):
         return False
     return (
         name
-        in ("room_program", "stopwatch", "tv_position", "room_lighting", "movie_volume")
+        in (
+            "room_program",
+            "stopwatch",
+            "tv_position",
+            "room_lighting",
+            "movie_volume",
+            "exit_path",
+        )
         or (
             name in ("viewing_session", "movie_night")
             and args.get("action") != "status"

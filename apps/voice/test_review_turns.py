@@ -19,6 +19,113 @@ from review_turns import review
 from test_paired_tools import call
 
 
+from review_turns import call_summary
+
+
+class ShutdownEvidence(unittest.TestCase):
+    def trace(self, action="end", **opts):
+        return dict(
+            name="viewing_session",
+            layer="adapter",
+            state="returned",
+            arguments={"action": action},
+            result=dict(status="sent", **opts),
+        )
+
+    def test_feedback_stays_distinct_from_pending(self):
+        sent = self.trace(
+            service_off=True,
+            projector_off=False,
+            stow_signals=False,
+            playback="paused",
+            unrelated="not forwarded",
+        )
+        pending = call_summary(sent)
+        self.assertEqual(
+            pending,
+            dict(
+                name="viewing_session",
+                layer="adapter",
+                status="sent",
+                action="end",
+                service_off=True,
+                projector_off=False,
+                stow_signals=False,
+                playback="paused",
+            ),
+        )
+        sent["result"].update(projector_off=True, stow_signals=True)
+        self.assertNotEqual(pending, call_summary(sent))
+
+    def test_already_off_panel_does_not_need_motion_fields(self):
+        result = self.trace(
+            tv_off=True, receiver_off=True, service_off=True, already=True
+        )
+        result["result"]["status"] = "ok"
+        actual = call_summary(dict(result, layer="model"))
+        self.assertTrue(all(actual[k] for k in ("already", "tv_off", "receiver_off")))
+        self.assertNotIn("stow_signals", actual)
+
+    def test_reject_malformed_and_untrusted_feedback(self):
+        r = self.trace(
+            service_off=1,
+            projector_off="yes",
+            stow_signals=[],
+            playback=["unexpected"],
+            receiver_off=0,
+            tv_off={},
+            raw="discard",
+        )
+        self.assertEqual(set(call_summary(r)), {"layer", "name", "action", "status"})
+        r["result"]["service_off"] = True
+        for wrong in (
+            dict(r, state="failed"),
+            dict(r, layer="catalog"),
+            dict(r, name="music"),
+            dict(r, arguments={"action": "start"}),
+            dict(r, arguments=None),
+        ):
+            self.assertNotIn("service_off", call_summary(wrong))
+
+    def test_unknown_is_not_confirmed(self):
+        r = self.trace(playback="unconfirmed")
+        r["result"]["status"] = "unconfirmed"
+        a = call_summary(r)
+        self.assertEqual(a["playback"], "unconfirmed")
+        self.assertNotIn("service_off", a)
+        r["result"]["status"] = "blocked"
+        self.assertNotIn("playback", call_summary(r))
+
+    def test_path_is_separate_from_shutdown_and_private(self):
+        r = dict(
+            self.trace(
+                path_lit=True,
+                shutdown_requested=False,
+                stage="lights",
+                lamps=2,
+                levels=[35, 66],
+                path="private",
+                service_off=True,
+            ),
+            name="exit_path",
+        )
+        r["result"]["status"] = "partial"
+        a = call_summary(r)
+        self.assertEqual(
+            a,
+            dict(
+                layer="adapter",
+                name="exit_path",
+                action="end",
+                status="partial",
+                stage="lights",
+                path_lit=True,
+                shutdown_requested=False,
+            ),
+        )
+        self.assertNotIn("path_lit", call_summary(dict(r, state="interrupted")))
+
+
 class ReviewTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

@@ -63,6 +63,7 @@ Only outcome labels reach the generated report. A proposal is never executed. Ch
 ## Priorities after this release
 
 * **Movie sessions.** The [commissioned room transaction](NATIVE_ASSIST.md#movie-night) checks readiness, launches an installed app and records changed lamp levels. Exercise both a slow cold start and an already active room. Test manual changes, canceled setup and missing playback identity. Keep title launch, app menus and physical travel confirmation separate.
+* **End of a movie.** [Teach a local path](NATIVE_ASSIST.md#bathroom-path), check the preview, change a light before saving, and check a source change between lighting and shutdown. Confirm that “Good night” alone moves nothing.
 * **Lighting memory.** Exercise [named looks, movie preferences and one-step undo](NATIVE_ASSIST.md#lighting-memory) across a reload and with controls changed at the wall. Capture and undo cover lighting only. A full audiovisual or historical restore needs additional evidence.
 * **App levels.** Verify [per-app movie volume](NATIVE_ASSIST.md#movie-volume-by-app) with a temporary level, an unrelated app, an ambiguous install and a manual override during setup.
 * **Sound for the active source.** Verify [receiver routing](NATIVE_ASSIST.md#sound-for-a-movie-or-console) with a sleeping player, two different console inputs, changed gain, a muted receiver and an unrelated music group. Refuse a mismatch.

@@ -15,6 +15,7 @@ if __package__:
         NOTES,
         OUTCOMES,
         call_summary,
+        shutdown_feedback,
         label,
         validate_assessment,
     )
@@ -25,6 +26,7 @@ else:
         NOTES,
         OUTCOMES,
         call_summary,
+        shutdown_feedback,
         label,
         validate_assessment,
     )
@@ -41,6 +43,11 @@ When web_lookup is offered, a public fact search or a movie identification
 request with plot or cast clues warrants a lookup before asking for more.
 A public performer clue is not biometric identification. A search cannot prove
 private viewing history. A failed lookup is different from refusing to try.
+For exit_path, teaching only previews lights. A saved or forgotten path sends no command.
+A verified path can be lit while shutdown is still pending or blocked. Only
+shutdown_requested confirms a request was sent. Never infer mechanical travel.
+For shades distinguish opening, closed, partial and unknown position. A motor
+still moving does not establish arrival. Never suggest repeating that movement.
 For movie_volume, saved or forgotten refers to an app preference. Never treat
 it as an immediate change to speaker or TV volume.
 For room_lighting distinguish saved, forgotten and previewed lights from an actual
@@ -124,6 +131,37 @@ def clip(text):
     return PRIVATE.sub("[omitted]", scrub(" ".join(text.split())))[:900]
 
 
+def shade_counts(row):
+    counts = row.get("shade_states")
+    n = row.get("targets")
+    if (
+        row.get("kind") == "shade"
+        and type(n) is int
+        and 1 <= n <= 24
+        and isinstance(counts, dict)
+        and counts
+        and all(
+            k
+            in (
+                "opening",
+                "closing",
+                "unknown",
+                "unavailable",
+                "partial",
+                "open",
+                "closed",
+                "open_position_unknown",
+            )
+            and type(v) is int
+            and 0 < v <= n
+            for k, v in counts.items()
+        )
+        and sum(counts.values()) == n
+    ):
+        return {"shade_states": dict(counts)}
+    return {}
+
+
 def evidence(d):
     """Never serialize the record, arguments, raw service results or earlier findings."""
     reply = clip(" ".join(p["text"] for p in d["assistant"]))
@@ -199,6 +237,10 @@ def evidence(d):
                     safe["verified_app"] = True
                 if safe.get("kind") == "tv_volume" and row.get("confirmed") is True:
                     safe["confirmed"] = True
+                if c.get("state") == "returned":
+                    if safe.get("kind") == "viewing" and safe.get("action") == "end":
+                        safe.update(shutdown_feedback(row))
+                    safe.update(shade_counts(row))
                 item["steps"].append(safe)
         if item["name"] == "television" and isinstance(result, dict):
             args = c.get("arguments")
@@ -260,7 +302,13 @@ def evidence(d):
                 steps = result.get("steps")
                 if isinstance(steps, list):
                     item["groups"] = [
-                        {k: s[k] for k in ("kind", "action", "targets", "confirmed")}
+                        dict(
+                            {
+                                k: s[k]
+                                for k in ("kind", "action", "targets", "confirmed")
+                            },
+                            **shade_counts(s),
+                        )
                         for s in steps[:6]
                         if isinstance(s, dict)
                         and s.get("kind") in ("light", "shade", "fan")
@@ -366,11 +414,13 @@ def evidence(d):
                     item[key] = result[key]
         if (
             item["name"] == "viewing_session"
+            and item["layer"] in ("model", "adapter")
+            and c.get("state") == "returned"
             and isinstance(result, dict)
             and isinstance(c.get("arguments"), dict)
+            and c["arguments"].get("action") in ("start", "status")
         ):
-            if c["arguments"].get("action") in ("status", "end", "start"):
-                item["action"] = c["arguments"]["action"]
+            item["action"] = c["arguments"]["action"]
             for key in (
                 "service_off",
                 "projector_off",

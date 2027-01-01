@@ -36,6 +36,7 @@ TOOLS = {
     "stopwatch",
     "tv_position",
     "movie_volume",
+    "exit_path",
     "room_lighting",
     "movie_night",
     "viewing_session",
@@ -96,6 +97,9 @@ CHOICES = {
 NOTES = ("evidence", "expected", "test")
 ISSUES = {
     "cancelled",
+    "path_missing",
+    "need_path_lights",
+    "preview_first",
     "no_session",
     "unknown_content",
     "restore_first",
@@ -270,6 +274,30 @@ def assessment(d):
     return {"state": "unavailable"}
 
 
+def shutdown_feedback(result):
+    """Exact controller evidence for a completed end request. No free-form values."""
+    if result.get("status") not in ("sent", "ok", "unconfirmed"):
+        return {}
+    fields = (
+        "service_off",
+        "projector_off",
+        "stow_signals",
+        "receiver_off",
+        "tv_off",
+        "already",
+    )
+    facts = {k: result[k] for k in fields if type(result.get(k)) is bool}
+    if result.get("playback") in (
+        "paused",
+        "idle",
+        "off",
+        "unconfirmed",
+        "unavailable",
+    ):
+        facts["playback"] = result["playback"]
+    return facts
+
+
 def call_summary(call):
     result = call.get("result")
     status = result.get("status") if isinstance(result, dict) else None
@@ -305,6 +333,38 @@ def call_summary(call):
     ):
         info["reason"] = result["reason"]
     args = call.get("arguments")
+    if (
+        info["layer"] in ("model", "adapter")
+        and call["state"] in ("returned", "complete")
+        and isinstance(args, dict)
+        and isinstance(result, dict)
+    ):
+        action = args.get("action")
+        if name == "viewing_session" and action == "end":
+            info.update(action="end", **shutdown_feedback(result))
+        if name == "exit_path" and action in (
+            "teach",
+            "save",
+            "preview",
+            "forget",
+            "light",
+            "end",
+        ):
+            info["action"] = action
+            if status in ("ok", "sent", "partial", "unconfirmed"):
+                for k in (
+                    "preview",
+                    "saved",
+                    "forgotten",
+                    "already",
+                    "path_lit",
+                    "shutdown_requested",
+                    "lighting_checked",
+                ):
+                    if type(result.get(k)) is bool:
+                        info[k] = result[k]
+                if result.get("stage") in ("lights", "shutdown"):
+                    info["stage"] = result["stage"]
     # This exact adapter refusal is meaningful to the reviewer. Keep status
     # reads, other tools and untrusted group details out of the exception.
     if (

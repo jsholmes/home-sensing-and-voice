@@ -87,6 +87,10 @@ def translated(tools, words, calls):
             a.update(effect)
         if n == "movie_volume":
             room_program.require(ht.volume_preference(words, tools.area, a))
+        if n == "exit_path":
+            room_program.require(
+                tools.exit_enabled and ht.path_request(words, tools.area) == a
+            )
         if n == "room_lighting":
             a = ht.lighting_effect(words, tools.area, a)
             room_program.require(a)

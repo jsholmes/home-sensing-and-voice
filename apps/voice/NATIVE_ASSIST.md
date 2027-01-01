@@ -110,6 +110,21 @@ with fixtures before enabling. To disable the feature, remove the bridge opt-in
 and restart the bridge while idle. Restore the matching adapter tree and
 restart Core for a full rollback. Keep the existing private profiles intact.
 
+### Bathroom path
+
+This is optional and local to a paired projection room. An untaught path cannot trigger a shutdown. To teach one, turn on only the eligible lights you want on the way to the bathroom, at the brightness you prefer. Lamps in a different HA area cannot be part of this path.
+
+1. Say “Teach my bathroom path.” Check the count and levels. This preview changes nothing.
+2. Say “Save my bathroom path” within two minutes. An intervening lighting change, a different pairing or a controller change requires a fresh preview. Saving replaces the previous path for this pair.
+3. “Show me my bathroom path” checks the saved set. “Light my path to the bathroom” raises those lights and leaves brighter or unrelated lamps untouched. “Forget my bathroom path” deletes the saved set.
+4. “Good night, leave a path to the bathroom and put away the projector” checks the current room service and lamps, verifies the lighting, then asks the controller once to end that service. Active player content gets the normal pause attempt. The controller owns all motor movements. A changed source, busy room or failed readback can leave lights on without a shutdown. Check status before trying again.
+
+A slow controller check can use the time available for lighting. In that case the operation stops before a lamp changes. A missed lighting deadline can leave the lamps changed but prevents a shutdown. No movement is retried.
+
+Good night alone has no effect. This tool neither senses where someone is walking nor certifies a safe route. The private atomic HA store keeps hashed lamp associations and levels, never a scene or a stored power command. Preserve the store through rollback. An earlier release ignores it.
+
+For ordinary shade controls, require consistent direction and position before claiming full opening or closure. An opening, closing, partial or conflicting report is inconclusive. Leave a moving motor alone.
+
 ### Movie volume by app
 
 Use the paired movie room with a commissioned receiver and the movie
