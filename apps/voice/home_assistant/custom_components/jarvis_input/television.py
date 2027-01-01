@@ -570,16 +570,24 @@ async def position(turn, args):
                                     break
                                 now = datetime.now(timezone.utc)
                                 pos, _, stamp = observed_position(after, now)
-                                elapsed = (
-                                    (now - issued).total_seconds()
-                                    if after.state == "playing"
-                                    else 0
+                                # A seek may take effect anywhere between dispatch
+                                # and the new player sample. Test the raw sample at
+                                # its own timestamp, independent of polling delay.
+                                sample = after.attributes["media_position"]
+                                running = after.state == "playing"
+                                window = (
+                                    (stamp - issued).total_seconds() if running else 0
+                                )
+                                natural = before + (
+                                    (stamp - tick).total_seconds() if running else 0
                                 )
                                 if (
                                     stamp > tick
                                     and stamp >= issued
-                                    and abs(pos - desired - elapsed) <= 1.25
-                                    and abs(pos - origin - elapsed) > 0.5
+                                    and desired - 0.55
+                                    <= sample
+                                    <= desired + window + 0.55
+                                    and abs(sample - natural) > 0.55
                                 ):
                                     return dict(
                                         status="ok",

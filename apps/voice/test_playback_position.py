@@ -408,3 +408,37 @@ class Position(unittest.IsolatedAsyncioTestCase):
         ]:
             with self.subTest(words=words):
                 self.assertEqual(home_tools.position_request(words, av.ROOM), args)
+
+    async def test_timeline_may_jump_at_end_of_slow_service_call(self):
+        from fixture_house import television
+
+        async def slow(*a, **kw):
+            await asyncio.sleep(1.55)
+            await self.write(*a, **kw)
+
+        self.hass.services.async_call.side_effect = slow
+        with patch.object(television, "READBACK", 0.04):
+            result = await self.ask()
+        self.assertTrue(result.get("confirmed"), result)
+        self.assertEqual(len(self.calls), 1)
+
+    async def test_normal_progress_cannot_prove_short_jump(self):
+        from fixture_house import television
+
+        anchor = self.attrs["media_position_updated_at"]
+
+        async def ignored(*a, **kw):
+            self.calls.append(a)
+            stamp = now()
+            self.attrs.update(
+                media_position=500 + (stamp - anchor).total_seconds(),
+                media_position_updated_at=stamp,
+            )
+
+        self.hass.services.async_call.side_effect = ignored
+        with patch.object(television, "READBACK", 0.03):
+            result = await self.ask(
+                "Skip ahead 1 second", {"action": "forward", "seconds": 1}
+            )
+        self.assertEqual(result["status"], "unconfirmed")
+        self.assertEqual(len(self.calls), 1)
