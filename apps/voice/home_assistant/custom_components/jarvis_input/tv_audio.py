@@ -145,6 +145,11 @@ def parse_state(raw):
         or sum(n == "Blu-ray" for n, _ in names) != 1
     ):
         raise Refusal("other_input")
+    return level_state(volume, mute)
+
+
+def level_state(volume, mute):
+    """Only called after validating the commissioned source and power."""
     if (
         field(volume, "zone1/state") != "variable"
         or field(volume, "zone1/disptype") != "ABSOLUTE"
@@ -360,6 +365,151 @@ async def volume(turn, args, *, held=None, probe=False, baseline=None):
                     if now.ticks != old.ticks:
                         break
                 return {"status": "unconfirmed"}
+    except Refusal:
+        if not sent:
+            raise
+    except Exception:
+        if not sent:
+            raise Refusal("unavailable") from None
+    return {"status": "unconfirmed"}
+
+
+async def receiver(turn, args):
+    """A scoped active-source command. Never switch inputs or touch transport."""
+    from . import savant, viewing
+
+    house = turn.house
+    action = args.get("action")
+    source = args.get("source")
+    if (
+        set(args) - {"room", "source", "action", "value"}
+        or args.get("room") != "here"
+        or source not in ("current", "apple_tv", "game", "xbox", "ps5")
+        or action
+        not in ("status", "mute", "unmute", "down", "up", "set", "lower_to", "raise_to")
+        or (action in ("status", "mute", "unmute")) != ("value" not in args)
+        or action not in ("status", "mute", "unmute")
+        and source not in ("game", "xbox", "ps5")
+    ):
+        raise Refusal("invalid")
+    snapshot = viewing.resources(turn)
+    keys, profile, route, ver = snapshot
+    if (
+        ver != 3
+        or not isinstance(route, Route)
+        or house.here != route.room
+        or turn.origin
+        != (house.policy.get("device_id"), house.policy.get("satellite_id"), route.room)
+        or not all(
+            house.policy.get(k) is True
+            for k in ("playback", "native_assist", "follow_device_area")
+        )
+    ):
+        raise Refusal("blocked")
+
+    def check():
+        turn.check()
+        house.verify()
+        if viewing.resources(turn) != snapshot or house.here != route.room:
+            raise Refusal("changed")
+
+    async def service():
+        check()
+        raw = await savant.exchange(house, "view-status", check)
+        check()
+        signals = viewing.signals(raw)
+        if any(signals.values()):
+            raise Refusal("other_input")
+        if raw.get("status") == "ready" and "observed_source" not in raw:
+            current = raw.get("source")
+        elif raw.get("status") == "busy" and "source" not in raw:
+            current = raw.get("observed_source")
+        else:
+            raise Refusal("other_input")
+        if (
+            current not in ("apple_tv", "ps5", "xbox")
+            or current not in profile.inputs
+            or not (
+                source in ("current", current)
+                or source == "game"
+                and current in ("ps5", "xbox")
+            )
+        ):
+            raise Refusal("other_input")
+        return current
+
+    async def observe(expected):
+        check()
+        raw = await http(route, STATUS, REQUEST)
+        viewing.verify_input(raw, profile.inputs, expected)
+        reply = parse_xml(raw)
+        check()
+        return level_state(reply[2], reply[3])
+
+    sent = False
+    try:
+        with house.reserve(keys):
+            async with asyncio.timeout(5.4):
+                current = await service()
+                verify_identity(route, await http(route, DEVICE))
+                old = await observe(current)
+                info = dict(
+                    source=current,
+                    room=route.room,
+                    unit="controller",
+                    level=old.level,
+                    muted=old.muted,
+                )
+                if action == "status":
+                    return dict(info, status="ok")
+                if action in ("mute", "unmute"):
+                    if action == "unmute" and old.ticks > ticks(route.ceiling):
+                        raise Refusal("volume_limit", maximum=route.ceiling)
+                    desired = State(old.ticks, action == "mute")
+                    path = "/goform/formiPhoneAppMute.xml?1+" + (
+                        "MuteOn" if desired.muted else "MuteOff"
+                    )
+                else:
+                    if old.muted:
+                        raise Refusal("receiver_muted")
+                    level = target(
+                        route, {"action": action, "value": args["value"]}, old
+                    )
+                    if level > route.ceiling and level > old.level:
+                        raise Refusal("volume_limit", maximum=route.ceiling)
+                    desired = old if level == old.level else State(ticks(level), False)
+                    path = f"/goform/formiPhoneAppVolume.xml?1+{desired.ticks / 2 - 80:.1f}"
+                if await service() != current or await observe(current) != old:
+                    raise Refusal("changed")
+                if old == desired:
+                    return dict(
+                        info,
+                        status="ok",
+                        already=True,
+                        confirmed=True,
+                        before=old.level,
+                    )
+                check()
+                sent = True
+                await http(route, path)
+                for attempt in range(5):
+                    if attempt:
+                        await asyncio.sleep(0.11)
+                    now = await observe(current)
+                    if now == desired:
+                        if await service() != current:
+                            break
+                        check()
+                        return dict(
+                            info,
+                            status="ok",
+                            before=old.level,
+                            level=now.level,
+                            muted=now.muted,
+                            confirmed=True,
+                        )
+                    if now != old:
+                        break
     except Refusal:
         if not sent:
             raise

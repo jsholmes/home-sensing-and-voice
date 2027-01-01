@@ -103,6 +103,7 @@ def tools_for(profile="cinema", *, media=True):
     tools.combined = True
     tools.enable_programs(room_program.Stopwatch(), media=media)
     tools.enable_movie()
+    tools.enable_receiver()
     tools.enable_position()
     return tools
 
@@ -247,6 +248,20 @@ def supported(tools, calls, words):
     ):
         return "speech"
     changes = room_program.proposals_to_check(calls)
+    if tools.receiver:
+        receiver = home_tools.receiver_request(words, tools.area)
+        if (
+            len(calls) == 1
+            and calls[0][0] == "tv_volume"
+            and (receiver or calls[0][1]["action"] in {"mute", "unmute"})
+        ):
+            return (
+                "accepted"
+                if home_tools.receiver_action(receiver, calls[0][1], tools.area)
+                else "speech"
+            )
+        if receiver and changes:
+            return "speech"
     if tools.position and changes and home_tools.position_request(words, tools.area):
         return "speech"
     if room_program.conflicts(words, changes):

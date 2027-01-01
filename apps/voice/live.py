@@ -658,6 +658,11 @@ class LiveBridge(Bridge):
                     ):
                         turn.tools.enable_movie()
                     if (
+                        type(ctx.get("receiver_version")) is int
+                        and ctx["receiver_version"] == 1
+                    ):
+                        turn.tools.enable_receiver()
+                    if (
                         type(ctx.get("tv_position_version")) is int
                         and ctx["tv_position_version"] == 1
                     ):

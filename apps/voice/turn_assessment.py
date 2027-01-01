@@ -78,6 +78,8 @@ each requested part. not_executed means that part did not run. A paused TV statu
 supports a subsequent resume attempt, never evidence of later playback.
 verified_playback is the adapter's readback after a playback request. A verified
 pause does not satisfy an explicit request for power-off or a dedicated Stop.
+A verified receiver game source permits that game's sound only. For mute and
+unmute require the corresponding muted flag. Pausing is a different effect.
 TV volume and Sonos are different outputs. During a show, changing an idle
 Sonos is a wrong target even if a command succeeded. tv_volume uses the receiver
 slider. Require confirmed=true for a change. A lower_to must never increase it.
@@ -358,12 +360,18 @@ def evidence(d):
                 "status",
                 "down",
                 "up",
+                "mute",
+                "unmute",
                 "movie",
                 "lower_to",
                 "raise_to",
                 "set",
             ):
                 item["action"] = action
+            if result.get("source") in ("xbox", "ps5", "apple_tv"):
+                item["source"] = result["source"]
+            if type(result.get("muted")) is bool:
+                item["muted"] = result["muted"]
             for key in ("before", "level", "requested", "maximum"):
                 n = result.get(key)
                 if type(n) is int and 0 <= n <= 100:

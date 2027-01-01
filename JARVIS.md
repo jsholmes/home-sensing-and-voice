@@ -39,6 +39,8 @@ The paired path checks the originating device and active Assist run before strea
 
 Use the [household field guide](apps/voice/HOUSEHOLD_GOALS.md) to audit a request, inspect the two synthetic capability profiles and simulate program branches without any access to the house. Keep first tool proposals, completed device actions and physical verification separate.
 
+For [receiver audio](apps/voice/NATIVE_ASSIST.md#sound-for-a-movie-or-console) test the real binding on synthetic console and player routes with `test_receiver`. A read of the active source cannot establish that a game launched. A mute command never implies permission to switch inputs, unmute above a limit or pause playback.
+
 Use [precise TV playback](apps/voice/NATIVE_ASSIST.md#playback-position) for time offsets, restart and a numbered next episode. Check the current source and fresh player evidence with `test_playback_position`. A fixed skip cannot identify an intro, an ad or a chapter.
 
 [Movie night](apps/voice/NATIVE_ASSIST.md#movie-night) is one bounded local session. Simulate startup, a delayed verified route, a person touching a dimmer, break and resume with `test_movie_night`. A busy controller may confirm the existing route for later checks but it still blocks motion. Distinguish pending setup, app selection, actual playback and physical observation.

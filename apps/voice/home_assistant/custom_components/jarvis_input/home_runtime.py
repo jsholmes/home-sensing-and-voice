@@ -499,6 +499,8 @@ class HouseholdTurn:
             if name == "viewing_session":
                 return await viewing.session(self, args)
             if name == "tv_volume":
+                if "source" in args:
+                    return await tv_audio.receiver(self, args)
                 return await tv_audio.volume(self, args)
             if name == "combined_control":
                 if (

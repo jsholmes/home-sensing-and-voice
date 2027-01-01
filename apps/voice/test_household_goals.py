@@ -180,6 +180,14 @@ class Catalog(unittest.TestCase):
                 [("tv_volume", {"action": "up"})],
                 self.tools,
             ),
+            "blocked",
+        )
+        self.assertEqual(
+            review.grade(
+                self.index["What’s the weather outside?"],
+                [("tv_volume", {"action": "up"})],
+                self.tools,
+            ),
             "unexpected",
         )
 

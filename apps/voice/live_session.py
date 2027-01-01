@@ -708,6 +708,8 @@ async def generate(
                 else:
                     from room_program import MEDIA_RULES
                 request["instructions"] += MEDIA_RULES
+        if getattr(tools, "receiver", False) is True:
+            request["instructions"] += home_tools.RECEIVER_RULES
         if getattr(tools, "position", False) is True:
             request["instructions"] += home_tools.POSITION_RULES
         if getattr(tools, "movie", False) is True:

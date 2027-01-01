@@ -306,6 +306,7 @@ class Tools:
         self.tv_volume = False
         self.viewing = False
         self.startup = False
+        self.receiver = False
         self.position = False
         self.movie = False
         self.movie_ack = None
@@ -398,6 +399,45 @@ class Tools:
                         )
             else:
                 self.specs.append(home_tools.PANEL if panel else home_tools.VIEWING)
+
+    def enable_receiver(self):
+        if self.receiver or not (
+            self.native
+            and self.area
+            and self.combined
+            and self.media_programs
+            and self.tv_volume
+            and self.startup
+            and self.playback
+        ):
+            return
+        self.receiver = True
+        spec = copy.deepcopy(home_tools.TV_VOLUME)
+        spec["description"] += (
+            " This room also accepts source-checked game audio changes and discrete mute or unmute. Omit value for mute or unmute."
+        )
+        spec["parameters"]["properties"]["action"]["enum"].extend(["mute", "unmute"])
+        self.specs = [spec if s["name"] == "tv_volume" else s for s in self.specs]
+
+    async def receiver_operation(self, request, args):
+        if (
+            not self.receiver
+            or self.used
+            or self.broken
+            or self.looked_on_web
+            or self.searched
+            or self.video_lookups
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return {"status": "blocked", "dispatched": False}
+        bound = home_tools.receiver_action(request, args, self.area)
+        if not bound:
+            self.used = True
+            return {"status": "need_explicit_request", "dispatched": False}
+        if bound["action"] != "status":
+            self.used = True
+        return await self._exchange("tv_volume", bound, "tv_volume")
 
     def enable_position(self):
         if (
@@ -696,6 +736,11 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "tv_volume" and self.receiver:
+            words = await room_program.speech(self)
+            request = home_tools.receiver_request(words, self.area)
+            if request or args["action"] in ("mute", "unmute"):
+                return await self.receiver_operation(request, args)
         if name == "tv_position":
             return await self.seek(args)
         if name == "movie_night":
@@ -947,6 +992,7 @@ class Tools:
                     "home_control",
                     "combined_control",
                     "viewing_session",
+                    "tv_volume",
                     "tv_position",
                 )
                 else 4.6

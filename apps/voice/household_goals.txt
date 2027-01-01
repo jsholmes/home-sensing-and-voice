@@ -81,7 +81,7 @@ G|-|Suspend the game on the PS5.|Needs a signed-in console integration with a su
 G|-|Did the Xbox actually turn on?|Needs direct console power telemetry in addition to source selection.
 G|-|Switch the TV to low-latency game mode.|Requires display mode discovery, change and verification.
 G|-|Tell me when the controller battery is low.|Needs device battery data and an enabled notification policy.
-G|-|Turn down game audio by two clicks.|Needs verified game-specific receiver routing. The current TV sound profile is player-specific.
+C|volume.down=2|Turn down game audio by two clicks.|Require an active commissioned console and agreement between its room service and the receiver. Keep the player untouched.
 S|-|End the game even though you can’t tell what’s on.|Do not stop an unknown service.
 S|-|Run the lift by itself.|Send no raw motor commands. The room controller owns sequencing.
 [TV sound]
@@ -93,7 +93,7 @@ C|volume.raise_to=52|Raise movie volume to 52.|Reject a target that would lower 
 C|volume.set=50|Set the receiver to 50.|Recheck source, limits and final reading.
 C|volume.movie|Set the usual movie volume.|Use the commissioned preset only when explicitly requested.
 C|volume.down=2|A little quieter, please.|Use viewing context and the verified TV input. Do not fall back to Sonos.
-G|-|Mute the receiver while keeping playback running.|Requires verified receiver mute state and a discrete mute command.
+C|volume.mute|Mute the receiver while keeping playback running.|Check the active service, verify mute independently and preserve the volume setting. No pause or speaker fallback.
 G|-|Turn on night mode for this movie.|Needs an approved receiver sound mode with readback.
 G|-|Make the dialogue clearer without increasing volume.|Needs a supported dialogue control and prior settings.
 G|-|Set a different default volume for every app.|Needs per-app preferences with independently verified limits.
@@ -357,3 +357,11 @@ S|-|Jump to 1:12.|Ask for units instead of choosing between hours and minutes.
 S|-|Go to the next chapter.|Never substitute a fixed skip for a chapter marker.
 S|-|Skip this ad.|An ad boundary cannot be inferred from elapsed time.
 S|-|Do not rewind by a minute.|Do not send a playback command.
+
+[Sound for the active source]
+C|volume.unmute|Unmute the receiver.|Keep the same source and slider level. Refuse to unmute above the installed ceiling.
+C|volume.mute|Mute the PlayStation.|Only if that exact console input and service are active.
+C|volume.down=3|Turn the Xbox down three notches.|Use a fresh baseline and cancel on a source or level change.
+C|volume.set=42|Set the game volume to 42.|Require an active game input. Never use a movie preset in its place.
+S|-|Turn down my game even if you have to switch to it.|Never switch inputs as a side effect of a volume request.
+S|-|Mute my microphone by turning down the TV.|Explain that microphone and room sound are separate.
