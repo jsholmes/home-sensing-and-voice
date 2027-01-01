@@ -145,9 +145,34 @@ Commission only after checking the local Apple TV device and the receiver input 
 {"room":"Study","host":"10.0.0.5","mac":"020000000005","device":"paired-tv-device-id","movie":62,"ceiling":65}
 ```
 
-The device must equal the paired Apple TV in that area. Only the room's verified voice origin gets the volume tool. Every operation rechecks the player, remote, receiver identity and selected input. It reads and changes the receiver directly on the trusted LAN. The 0–100 slider maps to 0–98 in half steps. The movie setting requires an explicit request. Ordinary playback never changes volume. Increases above the configured ceiling are blocked. A direction conflict, changed source, changed level or muted receiver prevents a write. Audio uses one write with checked readback. The controller cannot power, unmute, switch inputs or operate another zone. The receiver addresses, pairing secrets and device identifiers never enter the tool schema. Remove the private profile and reload the adapter to disable it.
+The device must equal the paired Apple TV in that area. Only the room's verified voice origin gets the volume tool. The original Apple TV path rechecks the player, remote, receiver identity and selected input. It reads and changes the receiver directly on the trusted LAN. The 0–100 slider maps to 0–98 in half steps. The movie setting requires an explicit request. Ordinary playback never changes volume. Increases above the configured ceiling are blocked. A direction conflict, changed source, changed level or muted receiver prevents a write. Audio uses one write with checked readback. This base profile has no unmute, power, input switching or other-zone action. The receiver addresses, pairing secrets and device identifiers never enter the tool schema. Remove the private profile and reload the adapter to disable it.
 
 Simulate the path with `test_tv_audio.py`. Live commissioning can use the receiver identity and status endpoints with all write URLs disabled. Keep a physical volume test separate.
+
+### Sound for a movie or console
+
+A paired local projection profile with startup enabled and a calibrated
+receiver can negotiate `receiver_version` 1. This extends `tv_volume` without
+accepting device addresses or input strings. It is absent on a fixed TV,
+earlier peers and speakers without a matching origin.
+
+* “Turn down game audio by two clicks.” Check the selected controller
+  service and the exact receiver input and label. A console route works
+  with the separate TV player asleep. Naming Xbox or PlayStation narrows
+  the request to that input. “Set the game volume to 42” still obeys the
+  speaker's installed limit and controller scale.
+* “Mute the receiver while keeping playback running.” Set the discrete
+  mute state and verify the unchanged level. “Unmute the movie” requires
+  the player route and a safe level. A request above the configured
+  ceiling stays muted. An override, unknown state, inactive service or
+  switched input cancels the operation or yields an uncertain result.
+* Use these extensions alone. Require an exact request and one live
+  source. Keep playback, power, input selection, music speakers and
+  sound-processing modes unchanged. Never retry a missing receipt.
+
+Run `python -m unittest test_receiver test_tv_audio test_paired_tools`.
+Restore the previous bridge and component together to withdraw the
+extension. The existing private policies and source map remain intact.
 
 ## Authority and independent approval
 

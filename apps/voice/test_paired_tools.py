@@ -407,6 +407,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         tv_audio=None,
         viewing=None,
         movie=None,
+        receiver=None,
         position=None,
         related=None,
     ):
@@ -423,6 +424,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             tv_volume_version=tv_audio,
             viewing_version=viewing,
             movie_night_version=movie,
+            receiver_version=receiver,
             tv_position_version=position,
             related_rooms=related,
             depth=depth,
@@ -492,6 +494,57 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
         self.assertIn("Night Harbour", str(peer.sent[-2]))
         self.assertNotIn("https://", str(peer.sent[-2]))
+
+    async def test_receiver_command_requires_fresh_paired_capability(self):
+        from diagnostics import Dialog
+
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            recover_context=True,
+            follow_device_area=True,
+            assigned_voice_pe=True,
+            native_assist=True,
+            room_programs=True,
+        )
+        self.bridge.dialog = Dialog(90, None, True)
+        self.bridge.provider.transcribe = True
+        ref, fx, worker = await self.overlap_input(
+            cfg,
+            tls,
+            test_live.CTX,
+            "Fixture West",
+            combined=True,
+            programs=True,
+            media_programs=True,
+            tv_audio=1,
+            viewing=3,
+            receiver=1,
+        )
+        fx.return_value = dict(status="ok", confirmed=True, muted=True, source="ps5")
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        req = peer.sent[-1]["response"]
+        self.assertIn("tv_volume", {x["name"] for x in req["tools"]})
+        self.assertIn("discrete mute", req["instructions"])
+        peer.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "film"}
+        )
+        peer.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "film",
+                "transcript": "Mute the PlayStation.",
+            }
+        )
+        peer.done([call("tv_volume", "film", {"action": "mute"})])
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        fx.assert_awaited_once_with(
+            "tv_volume", {"action": "mute", "room": "here", "source": "ps5"}
+        )
 
     async def test_precise_seek_requires_fresh_paired_capability(self):
         from diagnostics import Dialog

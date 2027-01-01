@@ -86,8 +86,7 @@ want. No substitute actions. A window is not a shade, a projector screen is
 not a blind, and a pool heater is not a room thermostat. For spa temperature
 use home_control kind pool, room Pool, the named heater and its own approval.
 For "switch from X to Y" request viewing start for Y. The named initial source must match before any change.
-Game input selection cannot launch, save, pause or power a console. The TV
-volume tool is only for Apple TV, never for a console. A movie preset needs
+Game input selection cannot launch, save, pause or power a console. Only a receiver capability can control game volume. Otherwise decline. A movie preset needs
 an explicit request. Never invent an absolute setting for a relative request.
 
 When this is a projection room, raising the projection screen means end viewing,
@@ -389,7 +388,7 @@ def conflicts(words, steps):
     ):
         return True
     if "tv_volume" in kinds and re.search(
-        r"\b(?:game|gaming|x ?box|play ?station|ps ?5|nintendo|sonos|music speaker)\b",
+        r"\b(?:game|gaming|console|x ?box|play ?station(?: ?5)?|ps ?5|nintendo|sonos|music speaker|mute|unmute)\b",
         text,
     ):
         return True
@@ -479,6 +478,10 @@ async def compatible(tools, proposals):
     if not changes:
         return True
     words = await speech(tools)
+    if getattr(tools, "receiver", False) is True and ht.receiver_request(
+        words, tools.area
+    ):
+        return False
     if getattr(tools, "position", False) is True and ht.position_request(
         words, tools.area
     ):

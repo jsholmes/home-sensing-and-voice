@@ -322,6 +322,171 @@ def viewing_effect(
     return {"source": intent, **({"_from": previous} if previous else {})}
 
 
+RECEIVER_RULES = """
+On this commissioned system tv_volume also controls the active console's receiver
+and discrete mute or unmute on the current source. Choose tv_volume for game audio,
+not home_control speaker and never another player. A name in the request constrains
+the actual source. For "turn down game audio by two clicks" use down value 2.
+For "mute the receiver while keeping playback running" use mute with no value.
+Muting changes nothing else. Never replace mute with volume zero or a pause.
+Use these operations alone. Do not infer dialogue, night mode or EQ settings.
+"""
+
+
+def receiver_request(words, area):
+    """The bridge binds a new receiver action to the source named in the turn."""
+    if (
+        not area
+        or not isinstance(words, str)
+        or len(words) > 190
+        or re.search(r"[^\w\s.!?,’'-]|(?<!\w)-\s*\d|\d[.,]\d", words)
+    ):
+        return
+    text = " ".join(re.sub(r"[,!.?]", " ", words.casefold().replace("’", "'")).split())
+    text = re.sub(r"\b(?:play ?station|ps) (?:5|five)\b", "ps5", text)
+
+    text = re.sub(
+        r"^(?:(?:jarvis|hey jarvis|please|can you|could you|would you|will you|just|go ahead and) )+",
+        "",
+        text,
+    )
+    text = re.sub(r"(?: (?:now|please|thanks|thank you))+$", "", text)
+    text = re.sub(
+        rf" (?:in|on) (?:the )?(?:{re.escape(area.casefold())}|here)$", "", text
+    )
+
+    # No inferred target from a hot microphone, a song or a distant room.
+    def source(term):
+        term = re.sub(r"^(?:the |my )", "", term)
+        term = re.sub(r"^(?:volume|audio|sound) (?:on|for|of) (?:the )?", "", term)
+        if term in (
+            "receiver",
+            "marantz",
+            "tv",
+            "tv volume",
+            "television",
+            "savant",
+            "receiver volume",
+            "receiver sound",
+            "tv sound",
+            "tv audio",
+        ):
+            return "current"
+        term = re.sub(r" (?:receiver|volume|audio|sound)$", "", term)
+        return {
+            "game": "game",
+            "gaming": "game",
+            "console": "game",
+            "video game": "game",
+            "xbox": "xbox",
+            "x box": "xbox",
+            "ps5": "ps5",
+            "ps 5": "ps5",
+            "playstation": "ps5",
+            "playstation 5": "ps5",
+            "play station": "ps5",
+            "play station 5": "ps5",
+            "movie": "apple_tv",
+            "film": "apple_tv",
+            "apple tv": "apple_tv",
+            "appletv": "apple_tv",
+        }.get(term)
+
+    if m := re.fullmatch(
+        r"(mute|unmute) (.+?)(?: while (?:keeping playback running|leaving playback alone)| without (?:pausing(?: (?:it|the movie))?|stopping playback)| and keep (?:it|the movie) playing)?",
+        text,
+    ):
+        if src := source(m[2]):
+            return dict(action=m[1], source=src)
+        return
+    if m := re.fullmatch(
+        r"(?:what(?:'s| is) (?:the )?(.+?) volume|how loud is (.+?))", text
+    ):
+        if src := source(m[1] or m[2]):
+            return dict(action="status", source=src)
+        return
+    if m := re.fullmatch(
+        r"(?:set|raise|lower|turn) (.+?)(?: (up|down))? to (\d{1,3})(?: percent)?", text
+    ):
+        src = source(m[1])
+        if src in ("xbox", "ps5", "game") and int(m[3]) <= 100:
+            direction = m[2] or text.split()[0]
+            if m[2] and not text.startswith("turn "):
+                return
+            action = {
+                "down": "lower_to",
+                "up": "raise_to",
+                "raise": "raise_to",
+                "lower": "lower_to",
+                "set": "set",
+                "turn": "set",
+            }[direction]
+            return dict(action=action, source=src, value=int(m[3]))
+        return
+    units = "one two three four five six seven eight nine ten".split()
+    qty = re.search(
+        r" (?:by )?([a-z]+|\d+)(?: (?:points?|clicks?|steps?|notch(?:es)?))?$", text
+    )
+    value = 2
+    if qty and (qty[1].isdigit() or qty[1] in units):
+        value = int(qty[1]) if qty[1].isdigit() else units.index(qty[1]) + 1
+        if not 1 <= value <= 10:
+            return
+        text = text[: qty.start()]
+    text = re.sub(r" (?:a bit|a little)$", "", text)
+    if m := re.fullmatch(
+        r"make (.+?) (?:a little |a bit )?(quieter|softer|louder)", text
+    ):
+        if (src := source(m[1])) in ("game", "xbox", "ps5"):
+            return dict(
+                action="up" if m[2] == "louder" else "down", source=src, value=value
+            )
+        return
+    if m := re.fullmatch(
+        r"(?:turn (down|up)|(lower|decrease|raise|increase|reduce)) (.+)", text
+    ):
+        direction = m[1] or (
+            "down" if m[2] in ("lower", "decrease", "reduce") else "up"
+        )
+        term = m[3]
+    elif m := re.fullmatch(r"(?:turn )?(.+?) (down|up)", text):
+        direction = m[2]
+        term = m[1]
+    elif m := re.fullmatch(
+        r"(?:turn |make )?(?:the )?(?:volume|sound|audio) (down|up) (?:on|for) (.+)",
+        text,
+    ):
+        direction = m[1]
+        term = m[2]
+    else:
+        return
+    src = source(term)
+    if src in ("xbox", "ps5", "game"):
+        return dict(action=direction, source=src, value=value)
+
+
+def receiver_action(request, proposal, area):
+    """One equivalent proposal, no model-supplied device or route."""
+    if not request or set(proposal) - {"action", "room", "value"}:
+        return
+    if proposal.get("room", "here").strip().casefold() not in (
+        "here",
+        area.casefold(),
+        "this room",
+    ):
+        return
+    original = {k: v for k, v in proposal.items() if k != "room"}
+    if original.get("action") in ("up", "down"):
+        original.setdefault("value", 2)
+    if original.get("action") == "set" and request["action"] in (
+        "lower_to",
+        "raise_to",
+    ):
+        original["action"] = request["action"]
+    if original == {k: v for k, v in request.items() if k != "source"}:
+        return dict(request, room="here")
+
+
 TV_VOLUME_RULES = """
 In this room use tv_volume for TV, movie, receiver or Savant sound and for
 unqualified volume requests during a show, even on another wake. It checks the
