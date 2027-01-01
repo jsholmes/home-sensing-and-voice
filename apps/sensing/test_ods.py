@@ -2,8 +2,9 @@ import math
 import struct
 import unittest
 
+from apps.sensing.radar import ods_fixture
 from apps.sensing.radar.__main__ import page
-from apps.sensing.radar.ods import CHUNK, MAX_PACKET, MAX_POINTS, Decoder, Mount
+from apps.sensing.radar.ods import CHUNK, MAGIC, MAX_PACKET, MAX_POINTS, Decoder, Mount
 from apps.sensing.radar.ods_fixture import MOUNT, ODS_SCENES, packet, tlv, walk_points
 from apps.sensing.radar.scenes import SCENES, cloud, payload, rehearse, replay
 from apps.sensing.radar.stream import Receiver
@@ -77,21 +78,24 @@ class KnownAnswerTest(unittest.TestCase):
 class SplitTest(unittest.TestCase):
     def setUp(self) -> None:
         a, b, c, d = frames(1, 2, 2, 3)
-        damaged = patch(b, 20, 0)
-        self.stream = b"\x02\x01\x04" + KNOWN[:50] + a + damaged + b + c + b"junk" + d
+        damaged = patch(b, 40, 0)
+        self.cut = packet(4, [(0.0, 2.0, 0.0)] * 200)[:90] + KNOWN
+        self.stream = b"\x02\x01\x04" + KNOWN[:50] + a + damaged + b + c + b"junk" + d + self.cut
         self.expected, self.intact = decode(self.stream)
+        self.expected += self.intact.finish()
 
     def same(self, decoder: Decoder, got: list) -> None:
         self.assertEqual(got, self.expected)
-        for name in ("duplicates", "withheld", "discarded", "rejects", "session"):
+        for name in ("duplicates", "older", "discarded", "rejects", "buffered"):
             self.assertEqual(getattr(decoder, name), getattr(self.intact, name), name)
 
     def test_every_two_way_split(self) -> None:
-        self.assertEqual([p.number for p in self.expected], [1, 2, 3])
+        self.assertEqual([p.number for p in self.expected], [1, 2, 3, 7])
         for cut in range(len(self.stream) + 1):
             decoder = Decoder()
             got = decoder.feed(self.stream[:cut])
             got += decoder.feed(self.stream[cut:])
+            got += decoder.finish()
             self.same(decoder, got)
 
     def test_fixed_chunks_including_single_bytes(self) -> None:
@@ -99,6 +103,7 @@ class SplitTest(unittest.TestCase):
             decoder, got = Decoder(), []
             for i in range(0, len(self.stream), size):
                 got += decoder.feed(self.stream[i : i + size])
+            got += decoder.finish()
             self.same(decoder, got)
 
 
@@ -125,14 +130,14 @@ class RejectTest(unittest.TestCase):
             self.rejected(patch(KNOWN, 12, total), "packet length")
             _, decoder = decode(patch(KNOWN, 12, total)[:40])
             self.assertEqual(dict(decoder.rejects), {"packet length": 1}, total)
-        self.rejected(patch(KNOWN, 12, 64), "tlv length")
-        for length in (0, 19, 35, 37, 0xFFFFFFFF):
+        self.rejected(patch(KNOWN, 12, 64), "packet length")
+        for length in (0, 19, 35, 37, 0xFFFFFFFC):
             self.rejected(patch(KNOWN, 44, length), "tlv length")
         # 44 would be right only if the length counted the TLV's own header.
         self.rejected(patch(KNOWN, 44, 44), "point count")
         self.rejected(patch(KNOWN, 28, MAX_POINTS + 1), "point count")
-        self.rejected(patch(KNOWN, 28, 1), "point count")
-        self.rejected(patch(KNOWN, 32, 0), "packet length")
+        self.rejected(patch(KNOWN, 28, 1), "point count")  # Pads to the same total
+        self.rejected(patch(KNOWN, 32, 0), "no points record")
         self.rejected(patch(KNOWN, 32, 6), "tlv count")
 
     def test_bad_values_reject_the_whole_packet(self) -> None:
@@ -154,10 +159,25 @@ class RejectTest(unittest.TestCase):
             self.rejected(packet(1, [], [tlv(kind, bytes(size))]), "tlv length")
         self.rejected(packet(1, [], [tlv(1021, bytes(4))] * 2), "tlv type")
 
-    def test_missing_points_are_not_an_empty_room(self) -> None:
-        none = packet(1, [])
-        self.assertEqual(decode(none)[0][0].points, ())
-        self.rejected(patch(none, 28, 3), "point count")
+    def test_only_an_explicit_point_record_can_be_empty(self) -> None:
+        empty = packet(1, [])
+        self.assertEqual(decode(empty)[0][0].points, ())
+        self.rejected(patch(empty, 28, 3), "point count")
+        bare = patch(patch(empty[:40], 12, 64), 32, 0) + bytes(24)
+        self.rejected(bare, "no points record")
+        presence = patch(empty[:40], 12, 64) + tlv(1021, bytes(4)) + bytes(12)
+        self.rejected(presence, "packet length")  # Too short to hold a point record
+        # The same size as an empty point packet, so only the record type gives it away
+        index = empty[:40] + tlv(1011, bytes(20)) + bytes(28)
+        self.rejected(index, "no points record")
+
+    def test_omitted_points_do_not_refresh_the_cloud(self) -> None:
+        source, rx = ods_fixture.Source(), Receiver()
+        presence = patch(packet(2, [])[:40], 12, 64) + tlv(1021, bytes(4)) + bytes(12)
+        for at, data in ((0, KNOWN[:20] + bytes(4) + KNOWN[24:]), (900, presence)):
+            for frame in source.send(data, at):
+                rx.receive(frame, at)
+        self.assertEqual((rx.view(1000).age_ms, rx.view(1001).status), (1000, "stale"))
 
     def test_most_points(self) -> None:
         full = packet(1, [(0.0, 2.0, 0.0)] * MAX_POINTS)
@@ -165,25 +185,104 @@ class RejectTest(unittest.TestCase):
 
 
 class RecoveryTest(unittest.TestCase):
-    def test_truncation_at_every_byte_recovers_the_next_packet(self) -> None:
+    def test_lost_bytes_cost_only_the_damaged_packet(self) -> None:
         a, b, c = frames(1, 2, 3)
+        for size in (1, 2, 7, 8, 9, 11, 12, 20, 39, 40, 41, 100):
+            for at in range(len(a) - size + 1):
+                self.assertEqual(numbers(a[:at] + a[at + size :] + b + c), [2, 3], (size, at))
         for cut in range(len(a)):
-            # Losing under 8 bytes of padding takes the start of the next packet's
-            # magic word instead, so the first survives and the second is lost.
-            kept = 1 if cut > len(a) - 8 else 2
-            self.assertEqual(numbers(a[:cut] + b + c), [kept, 3], cut)
+            self.assertEqual(numbers(a[:cut] + b + c), [2, 3], cut)
 
-    def test_any_lost_byte_recovers_within_two_packets(self) -> None:
-        a, b, c = frames(1, 2, 3)
-        for lost in range(len(a)):
-            self.assertEqual(numbers(a[:lost] + a[lost + 1 :] + b + c)[-1], 3, lost)
+    def test_any_changed_header_byte_never_strands_later_packets(self) -> None:
+        later = b"".join(frames(8, 9))
+        for start in (KNOWN, packet(7, walk_points(8000), [tlv(1010, bytes(112))])):
+            for i in [*range(20), *range(24, 48)]:  # 20 to 23 hold the packet number
+                for flip in (0x01, 0x10, 0x20, 0x80, 0xFF):
+                    bad = bytearray(start)
+                    bad[i] ^= flip
+                    self.assertEqual(numbers(bytes(bad) + later)[-2:], [8, 9], (i, flip))
 
-    def test_any_changed_header_byte_never_blocks_later_packets(self) -> None:
-        filler = b"".join(frames(*range(2, 60)))
-        for i in range(48):
-            bad = bytearray(KNOWN)
-            bad[i] ^= 0xFF
-            self.assertEqual(numbers(bytes(bad) + filler)[-1], 59, i)
+    def test_impossible_total_is_refused_without_waiting(self) -> None:
+        later = b"".join(frames(8, 9))
+        self.assertEqual(numbers(patch(KNOWN, 12, MAX_PACKET) + later), [8, 9])
+        two = packet(7, [(0.0, 2.0, 0.0)], [tlv(1010, bytes(112))])
+        for head, total in ((KNOWN, 128), (KNOWN, MAX_PACKET), (two, 64), (two, 225)):
+            _, decoder = decode(patch(head, 12, total)[:40])
+            self.assertEqual(dict(decoder.rejects), {"packet length": 1}, total)
+        # With more records the last record header settles the total.
+        self.assertEqual(numbers(patch(two, 12, MAX_PACKET) + later), [8, 9])
+
+    def test_lost_padding_is_noticed_wherever_the_bytes_are_split(self) -> None:
+        a, b = frames(1, 2)
+        for lost in range(1, 8):
+            data = a[:-lost] + b
+            for cut in range(len(data) + 1):
+                decoder = Decoder()
+                got = decoder.feed(data[:cut]) + decoder.feed(data[cut:])
+                self.assertEqual([p.number for p in got], [2], (lost, cut))
+
+    def test_finish_refuses_a_packet_that_swallowed_a_cut_one(self) -> None:
+        a, b = frames(1, 2)
+        for size, kept in ((11, [1]), (12, []), (39, [])):
+            # Under 12 bytes of the next packet, no version is left to recognise it.
+            got, decoder = decode(a[: len(a) - size] + b[:size])
+            self.assertEqual(got, [])
+            self.assertEqual([p.number for p in decoder.finish()], kept, size)
+
+    def test_finish_keeps_nothing(self) -> None:
+        _, decoder = decode(b"noise" + MAGIC[:3])
+        self.assertEqual((decoder.finish(), decoder.buffered, decoder.discarded), ([], 0, 8))
+
+    def test_one_large_feed(self) -> None:
+        data = b"".join(frames(*range(60)))
+        self.assertGreater(len(data), 2 * CHUNK)
+        self.assertEqual(numbers(data), list(range(60)))
+
+    def test_finish_recovers_packets_behind_a_cut_one(self) -> None:
+        cut = packet(6, [(0.0, 2.0, 0.0)] * 200)[:90]
+        got, decoder = decode(cut + KNOWN)
+        self.assertEqual(got, [])  # The cut packet may still be arriving
+        self.assertEqual([(p.number, p.offset) for p in decoder.finish()], [(7, 90)])
+        self.assertEqual((dict(decoder.rejects), decoder.buffered), ({"cut short": 1}, 0))
+        self.assertEqual(decoder.finish(), [])
+
+    def test_recovery_after_silence_keeps_the_original_time(self) -> None:
+        for release in ("more bytes", "finish"):
+            source, rx = ods_fixture.Source(), Receiver()
+            cut = packet(6, [(0.0, 2.0, 0.0)] * 200)[:90]
+            self.assertEqual(source.send(cut + KNOWN, 0), [])
+            got = source.finish() if release == "finish" else source.send(bytes(2000), 2000)
+            self.assertEqual([f["acquired_ms"] for f in got], [0], release)
+            self.assertEqual(rx.receive(got[0], 2000), "accepted")
+            self.assertEqual((rx.view(2000).status, rx.view(2000).age_ms), ("stale", 2000))
+
+    def test_offsets_count_every_byte_ever_fed(self) -> None:
+        a, b = frames(1, 2)
+        decoder = Decoder()
+        got = decoder.feed(b"noise" + a)
+        decoder.feed(b[:50])
+        decoder.restart()
+        got += decoder.feed(b)
+        self.assertEqual([p.offset for p in got], [5, 5 + len(a) + 50])
+
+    def test_a_changed_value_can_go_unnoticed(self) -> None:
+        # No checksum: one flipped range bit is a different, valid point.
+        (got,), decoder = decode(KNOWN[:72] + b"\x01" + KNOWN[73:])
+        self.assertEqual((got.points[0].y, decoder.rejects.total()), (3 + 1 / 256, 0))
+
+    def test_lookahead_stays_within_the_buffer_limit(self) -> None:
+        # Last eight index IDs match the marker. One byte will settle the header.
+        full = packet(1, [(0.0, 2.0, 0.0)] * MAX_POINTS, [
+            tlv(1010, bytes(112 * 50)), tlv(1011, bytes(100) + MAGIC),
+        ])
+        self.assertEqual(len(full), MAX_PACKET)
+        decoder = Decoder()
+        self.assertEqual(decoder.feed(full + KNOWN[8:39]), [])
+        self.assertEqual(decoder.buffered, MAX_PACKET + 31)
+        batch = KNOWN[39:] + bytes(CHUNK - len(KNOWN[39:]))
+        got = decoder.feed(batch)
+        self.assertEqual([(p.number, p.offset) for p in got], [(7, MAX_PACKET - 8)])
+        self.assertLessEqual(decoder.peak, MAX_PACKET + CHUNK)
 
     def test_buffer_stays_bounded(self) -> None:
         self.assertEqual((MAX_POINTS, MAX_PACKET, CHUNK), (300, 8192, 4096))
@@ -199,31 +298,82 @@ class RecoveryTest(unittest.TestCase):
             self.assertEqual([p.number for p in decoder.feed(KNOWN)], [7])
 
 
+class MarkerInPayloadTest(unittest.TestCase):
+    """The magic word is also eight legal payload bytes."""
+
+    def test_as_a_point(self) -> None:
+        later = frames(8)[0]
+        for at in (68, 76):
+            data = KNOWN[:at] + MAGIC + KNOWN[at + 8 :]
+            (got,), decoder = decode(data)
+            self.assertEqual((len(got.points), decoder.discarded), (2, 0))
+            self.assertEqual(numbers(data + later), [7, 8])
+
+    def test_as_index_ids_even_at_the_very_end(self) -> None:
+        points = [(0.0, 2.0, 0.0)] * 2
+        later = frames(2)[0]
+        for ids, ready in ((MAGIC + bytes(28), 1), (bytes(28) + MAGIC, 0)):
+            data = packet(1, points, [tlv(1011, ids)])
+            self.assertEqual(len(data), 128)  # No padding
+            got, decoder = decode(data)
+            # At the end it could be a swallowed packet, so wait for what follows.
+            self.assertEqual(len(got), ready)
+            self.assertEqual([p.number for p in got + decoder.finish()], [1])
+            self.assertEqual(numbers(data + later), [1, 2])
+
+    def test_partial_marker_at_the_end(self) -> None:
+        later = frames(2)[0]
+        for size in range(1, 8):
+            ids = bytes(36 - size) + MAGIC[:size]
+            data = packet(1, [(0.0, 2.0, 0.0)] * 2, [tlv(1011, ids)])
+            self.assertEqual(numbers(data + later), [1, 2], size)
+            got, decoder = decode(data)
+            self.assertEqual([p.number for p in got + decoder.finish()], [1], size)
+
+    def test_a_whole_valid_header_in_a_payload_is_taken_as_a_packet(self) -> None:
+        # Identical to swallowing the next packet, so the outer one is refused.
+        data = packet(1, [(0.0, 2.0, 0.0)] * 2, [tlv(1011, KNOWN)])
+        got, decoder = decode(data + frames(8)[0])
+        self.assertEqual([p.number for p in got], [7, 8])
+        self.assertEqual(dict(decoder.rejects), {"overlap": 1})
+
+
 class OrderTest(unittest.TestCase):
-    def sessions(self, *order: int) -> list[tuple[int, int]]:
-        return [(p.session, p.number) for p in decode(b"".join(frames(*order)))[0]]
+    def check(self, order: tuple, expected: list[int], duplicates: int, older: int) -> None:
+        got, decoder = decode(b"".join(frames(*order)))
+        self.assertEqual([p.number for p in got], expected)
+        self.assertEqual({p.session for p in got}, {1})
+        self.assertEqual((decoder.duplicates, decoder.older), (duplicates, older))
 
-    def test_duplicates_are_dropped(self) -> None:
-        got, decoder = decode(b"".join(frames(4, 4, 4, 5)))
-        self.assertEqual([p.number for p in got], [4, 5])
-        self.assertEqual(decoder.duplicates, 2)
+    def test_replayed_packets_are_never_a_restart(self) -> None:
+        self.check((1, 2, 3, 1, 2, 3, 4), [1, 2, 3, 4], 1, 2)
+        self.check((15, 16, 17, 18, 15, 16, 19), [15, 16, 17, 18, 19], 0, 2)
+        self.check((50, 0, 1, 2, 51), [50, 51], 0, 3)
+        a, b, c, bad = frames(50, 0, 1, 2)
+        self.assertEqual(numbers(a + b + patch(bad, 40, 0) + c), [50])
 
-    def test_restart_needs_two_consecutive_lower_numbers(self) -> None:
-        self.assertEqual(self.sessions(50, 51, 0, 1, 2), [(1, 50), (1, 51), (2, 1), (2, 2)])
-        self.assertEqual(self.sessions(50, 51, 7, 52), [(1, 50), (1, 51), (1, 52)])
-        self.assertEqual(self.sessions(50, 0, 50, 1, 51), [(1, 50), (1, 51)])
-        self.assertEqual(self.sessions(50, 0, 2, 3), [(1, 50), (2, 3)])
-
-    def test_corrupt_high_number_does_not_block_the_stream(self) -> None:
-        self.assertEqual(self.sessions(5, 2**32 - 1, 6, 7), [(1, 5), (1, 2**32 - 1), (2, 7)])
-
-    def test_caller_can_declare_a_restart_and_drop_partial_bytes(self) -> None:
+    def test_restart_is_explicit_and_drops_old_partial_bytes(self) -> None:
         a, b = frames(9, 3)
         decoder = Decoder()
         decoder.feed(a + b[:60])
         decoder.restart()
         self.assertEqual([(p.session, p.number) for p in decoder.feed(b)], [(2, 3)])
         self.assertEqual(decoder.discarded, 60)
+
+    def test_a_damaged_high_number_blocks_until_restart(self) -> None:
+        high, later = patch(KNOWN, 20, 2**32 - 1), b"".join(frames(8, 9))
+        got, decoder = decode(high + later)
+        self.assertEqual((len(got), decoder.older), (1, 2))
+        decoder.restart()
+        self.assertEqual([p.number for p in decoder.feed(later)], [8, 9])
+
+    def test_old_bytes_fed_after_restart_look_new(self) -> None:
+        # The caller must empty its own input first. This is what happens if not.
+        old, new = frames(50, 0)
+        decoder = Decoder()
+        decoder.restart()
+        self.assertEqual([p.number for p in decoder.feed(old + new)], [50])
+        self.assertEqual(decoder.older, 1)
 
 
 class ExplorerTest(unittest.TestCase):
@@ -243,6 +393,7 @@ class ExplorerTest(unittest.TestCase):
         self.assertEqual(changes, [(0, "missing"), (0.25, "points"), (5, "stale"),
                                    (6.25, "points")])  # fmt: skip
         self.assertEqual(ticks[-1]["restarts"], 1)
+        self.assertEqual(replay(ODS_SCENES[1])[0][-1]["session"], "run-2")
 
     def test_decoded_frames_still_pass_through_the_receiver(self) -> None:
         arrived, frame = ODS_SCENES[0].deliveries[0]

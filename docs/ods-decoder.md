@@ -24,7 +24,7 @@ Sources, read on 31 December 2026:
 
 - [Demo user guide](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/source/ti/examples/People_Tracking/3D_People_Tracking/docs/3d_people_tracking_user_guide.html) and [release notes](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/source/ti/examples/People_Tracking/3D_People_Tracking/docs/3d_people_tracking_release_notes.html)
 - [Implementation guide](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/source/ti/examples/People_Tracking/docs/3D_people_tracking_demo_implementation_guide.pdf), for the 300-point wall-mount limit
-- [UART format](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/docs/software_guides/Understanding_UART_Data_Output_Format.html) and [port roles](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/docs/hardware_guides/evm_setup_operational_modes.html)
+- [UART format](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/docs/software_guides/Understanding_UART_Data_Output_Format.html) and [port roles](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/docs/hardware_guides/evm_setup_operational_modes.html). See also [SWRU546E §3.8](https://www.ti.com/lit/ug/swru546e/swru546e.pdf#page=29) for the Rev C bridge.
 - TI's visualizer: [packets](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/tools/visualizers/Applications_Visualizer/common/parseFrame.py), [records](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/tools/visualizers/Applications_Visualizer/common/parseTLVs.py), [angles to axes](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/tools/visualizers/Applications_Visualizer/common/gui_common.py), [tilt](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/tools/visualizers/Applications_Visualizer/common/graph_utilities.py) and [baud rates](https://dev.ti.com/tirex/content/radar_toolbox_2_20_00_05/tools/visualizers/Applications_Visualizer/common/gui_parser.py)
 
 **The bytes do not identify the board, demo or demo version.** They carry only a chip family and an SDK version. ISK, AOP and TI's overhead demo use the same record types, so check the installed firmware separately.
@@ -76,15 +76,28 @@ A wrong choice should show up as rejected packets. Check all five against real b
 | Fault | Result |
 |---|---|
 | Noise or damage | Move on one byte and look for the next magic word. Never skip by a length that may be damaged. |
-| Impossible length, count or profile | Rejected from the header, without waiting for the rest |
-| Unknown type, bad record length, mismatched count or bad value | The whole packet is rejected, never shown as empty |
-| Repeated packet number | Dropped |
-| Lower packet number | Withheld. If the next packet is one higher, a new session starts with that second packet. |
-| Source reopened | The caller runs `restart()` |
+| Impossible length, count or profile | Rejected as soon as the header or a record header shows it |
+| No point record, even with a count of zero | Rejected. TI does not say this means no points. Only a point record with its scales and no points is a fresh empty frame. |
+| Unknown type, mismatched count or bad value | The whole packet is rejected |
+| Bytes missing, so a packet runs into the next one | The damaged packet is rejected and the next one is kept |
+| Repeated or lower packet number | Dropped. Counted as `duplicates` or `older`. |
+| Source restarted | The caller runs `restart()` |
+| End of stream | The caller runs `finish()`, which gives up on a cut packet and searches behind it |
 
-A packet may be at most 8192 bytes, which is our limit. Input is taken 4096 bytes at a time, so at most 12288 bytes are buffered. A damaged but plausible length can delay recovery until that many bytes arrive.
+A packet may be at most 8192 bytes, which is our limit. The decoder takes up to 4096 bytes at a time. Its 12288-byte input buffer limit includes any lookahead needed to check a possible header.
 
-The explorer's **Invalid, rejected** count covers frames that reached its receiver. The decoder keeps its own counts in `rejects`, `duplicates`, `withheld` and `discarded`, which the page does not show.
+### Choices with a cost
+
+- **Restarts are never guessed.** A replay, damage and a restart can all produce the same numbers. Without `restart()`, lower numbers are dropped and the view goes stale. A damaged number that is too high has the same effect until the stream passes it or the caller restarts.
+- **Empty your own input before `restart()`.** It drops the decoder's partial bytes. Old bytes fed afterwards look like the new session, and a high old number then blocks the real one.
+- **The magic word can be ordinary data.** It marks a new packet inside another only when a possible header follows or it crosses the end. A payload holding a whole possible header looks the same as a swallowed packet, so the outer packet is refused.
+- **Some good packets wait.** If a packet ends in bytes that could start the magic word, it is held until more bytes arrive or `finish()` is called.
+- **Lost padding costs the packet.** The missing byte could equally have been in a point.
+- **A cut packet can hold up the next ones** until its stated length arrives or `finish()` is called.
+
+Held packets keep their own time. Each has the `offset` of its first byte, and the caller looks up when that byte arrived. The fixture's `Source` shows how. A packet released 2 s late is therefore stale on arrival.
+
+The explorer's **Invalid, rejected** count covers frames that reached its receiver. The decoder keeps its own counts in `rejects`, `duplicates`, `older` and `discarded`, which the page does not show. `rejects` counts magic words tried, so one damaged packet can add more than one.
 
 ## Verify
 
@@ -94,18 +107,18 @@ make demo-zones
 make test
 ```
 
-The known-answer packet was typed by hand from TI's tables, and its coordinates were worked out separately from the decoder. It is not TI sample data. Every two-way split of a stream with noise, damage and a repeat must match intact decoding, counters included.
+The known-answer packet was typed by hand from TI's tables, and its coordinates were worked out separately from the decoder. It is not TI sample data. Every two-way split of a stream with noise, damage, a repeat and a cut packet must match intact decoding, counters included.
 
 ## What this does not show
 
 - **Agreement with real firmware.** No published sample packet was found. TI's server refused the `.cfg` file, so its settings and the scale values a board sends are unconfirmed.
-- **Undetected damage.** Packets have no checksum. In one 192-byte test packet, flipping the lowest bit of a byte gave wrong points unnoticed at 126 positions. Losing one byte did so at 2.
-- **Every restart.** One that resumes at the same or a higher number looks like a repeat or a gap. A damaged high number later looks like a restart.
-- **Acquisition time.** The device clock cannot be compared with host time. A live adapter would have only arrival time, which understates age.
+- **Undetected damage.** Packets have no checksum, so a changed value that is still possible is accepted. `test_a_changed_value_can_go_unnoticed` shows one.
+- **A live restart signal.** Something outside the decoder must know that the source reopened.
+- **Acquisition time.** The device clock cannot be compared with host time. A live adapter would have only the arrival time of a packet's first byte, which understates age.
 - **Real scenes in the explorer.** Its receiver rejects a whole frame over 256 points or with any point outside the room, and the format allows 300. The fixture sends 4 packets a second. TI lists a 50 ms frame, or 20 a second.
 
 Hardware acceptance stays separate. Follow the [commissioning gates](commissioning.md) after approval.
 
 ## Rollback
 
-Remove `ods.py` and `ods_fixture.py` from `apps/sensing/radar`, `apps/sensing/test_ods.py` and this guide. Revert the `--ods` option in `__main__.py`, the `chosen` argument in `scenes.py` and the links in the explorer guide. Delete `artifacts/radar-ods.html` if you generated it.
+Remove `ods.py` and `ods_fixture.py` from `apps/sensing/radar`, `apps/sensing/test_ods.py` and this guide. Revert the `--ods` option in `__main__.py`, the `chosen` argument in `scenes.py` and the links in the explorer guide, commissioning guide and status page. Delete `artifacts/radar-ods.html` if you generated it.

@@ -134,8 +134,11 @@ reference blocks comparison until fixed or explicitly replaced and retested.
    Match the ODS antenna, silicon, [demo](https://dev.ti.com/tirex/explore/),
    configuration, serial rates and frame/TLV specification as a set.
    Reject unknown layouts. Check frame length, sequence gaps, reconnect,
-   axes and zone boundaries with measured landmarks. A serial decoder and
-   calibration are still required. Never interpret a missing point as vacancy.
+   axes and zone boundaries with measured landmarks. The [offline decoder](ods-decoder.md)
+   targets one wall-mounted 3D People Tracking profile. An overhead setup
+   needs its own compatibility check. Live serial input, a comparison with
+   real packets and calibration are still required. Never interpret a
+   missing point as vacancy.
    Raw ADC capture and external power modifications are outside this trial.
 
 ### 4. Compare on the same crossings

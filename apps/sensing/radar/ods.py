@@ -39,8 +39,9 @@ class RadarPoint:
 
 @dataclass(frozen=True, slots=True)
 class Packet:
-    session: int  # Goes up at each restart
+    session: int  # Goes up only when the caller says the source restarted
     number: int
+    offset: int  # Of its first byte, counting every byte ever fed
     cycles: int  # Device clock. Wraps, and is not comparable to host time.
     points: tuple[RadarPoint, ...]
 
@@ -66,18 +67,23 @@ class _Reject(Exception):
     """The argument is one of a fixed set of reasons."""
 
 
-def _packet_length(header: bytes) -> int:
-    """Check everything the header alone can show, before waiting for the rest."""
-    _, version, total, platform, _, _, points, tlvs, subframe = HEADER.unpack(header)
+def _pad(size: int) -> int:
+    return (size + 31) // 32 * 32
+
+
+def _header(data: bytes) -> tuple[int, int, int]:
+    """Total length, point count and record count, if they can all be true at once."""
+    _, version, total, platform, _, _, points, records, subframe = HEADER.unpack(data)
     if version >> 16 != SDK or platform != PLATFORM or subframe:
         raise _Reject("profile")
-    if total % 32 or not HEADER.size <= total <= MAX_PACKET:
-        raise _Reject("packet length")
     if points > MAX_POINTS:
         raise _Reject("point count")
-    if tlvs > len(TYPES):
+    if records > len(TYPES):
         raise _Reject("tlv count")
-    return total
+    least = _pad(HEADER.size + records * TLV.size + UNITS.size + points * POINT.size)
+    if total % 32 or not least <= total <= MAX_PACKET or (records == 1 and total != least):
+        raise _Reject("packet length")
+    return total, points, records
 
 
 def _length_ok(kind: int, length: int) -> bool:
@@ -107,115 +113,169 @@ def _points(body: bytes) -> tuple[RadarPoint, ...]:
     return tuple(out)
 
 
-def _parse(data: bytes) -> tuple[int, int, tuple[RadarPoint, ...]]:
-    """A whole packet or none of it."""
-    if data.find(MAGIC, 1) >= 0:
-        raise _Reject("overlap")  # Bytes went missing and the next packet was swallowed
-    _, _, total, _, number, cycles, count, tlvs, _ = HEADER.unpack_from(data)
-    bodies: dict[int, bytes] = {}
-    at = HEADER.size
-    for _ in range(tlvs):
+def _layout(data: bytearray) -> tuple[int, bytes] | None:
+    """Total length and the point record, or None until all of it has arrived.
+
+    Each record header is checked as it arrives. The last one settles the total, so a
+    damaged total is never waited for.
+    """
+    if len(data) < HEADER.size:
+        return None
+    total, points, records = _header(data[: HEADER.size])
+    at, found = HEADER.size, {}
+    for _ in range(records):
         if at + TLV.size > total:
             raise _Reject("tlv length")
+        if len(data) < at + TLV.size:
+            return None
         kind, length = TLV.unpack_from(data, at)
         at += TLV.size
-        if kind not in TYPES or kind in bodies:
+        if kind not in TYPES or kind in found:
             raise _Reject("tlv type")
         if length > total - at or not _length_ok(kind, length):
             raise _Reject("tlv length")
-        bodies[kind] = data[at : at + length]
+        if kind == POINTS and length != UNITS.size + points * POINT.size:
+            raise _Reject("point count")
+        found[kind] = slice(at, at + length)
         at += length
-    if (at + 31) // 32 * 32 != total:
+    if POINTS not in found:  # Silence about points is not a report of none
+        raise _Reject("no points record")
+    if _pad(at) != total:
         raise _Reject("packet length")
-    body = bodies.get(POINTS)
-    if count != (0 if body is None else (len(body) - UNITS.size) // POINT.size):
-        raise _Reject("point count")
-    return number, cycles, () if body is None else _points(body)
+    return (total, bytes(data[found[POINTS]])) if len(data) >= total else None
+
+
+def _swallowed(data: bytearray, total: int, final: bool) -> bool | None:
+    """Did bytes go missing, so that this packet runs into the next one?
+
+    The magic word alone can be ordinary payload. It counts only with a possible header
+    behind it, or when it crosses the end of the packet. None means more bytes could
+    tell. At the end of the stream, a matching SDK version is enough.
+    """
+    waiting = False
+    at = data.find(MAGIC, 1, total)
+    while at >= 0:
+        head = data[at : at + HEADER.size]
+        if len(head) == HEADER.size:
+            try:
+                _header(head)
+                return True
+            except _Reject:
+                pass
+        elif SDK.to_bytes(2, "little").startswith(bytes(head[10:12])):
+            if final and len(head) >= 12:
+                return True
+            waiting = True
+        at = data.find(MAGIC, at + 1, total)
+    for inside in range(1, len(MAGIC)):
+        tail = bytes(data[total - inside : total - inside + len(MAGIC)])
+        if tail == MAGIC:
+            return True
+        waiting = waiting or MAGIC.startswith(tail)
+    return None if waiting and not final else False
 
 
 class Decoder:
     """Feed bytes in pieces of any size. The result does not depend on the pieces.
 
-    A lower packet number may be a restart or damage, so it is withheld until the
-    next number follows it. Call `restart` when the source is known to have reopened.
+    Packet numbers must go up. A lower one may be a restart, a replay or damage, and
+    the bytes cannot say which, so only the caller can declare a restart.
     """
 
     def __init__(self) -> None:
         self.session = 1
         self.duplicates = 0
-        self.withheld = 0  # Lower numbers, kept back whether or not a restart followed
+        self.older = 0  # Well formed, but numbered below the last packet
         self.discarded = 0  # Bytes outside any well-formed packet
-        self.rejects: Counter[str] = Counter()
+        self.rejects: Counter[str] = Counter()  # Per magic word tried, not per packet
         self.peak = 0  # Most bytes ever buffered
         self._buffer = bytearray()
+        self._offset = 0  # Of the first buffered byte
         self._last: int | None = None
-        self._candidate: int | None = None
 
     @property
     def buffered(self) -> int:
         return len(self._buffer)
 
     def restart(self) -> None:
+        """The source reopened. Empty any input of your own first: old bytes fed after
+        this call cannot be told from new ones."""
         self._drop(len(self._buffer))
-        if self._last is not None:
-            self.session += 1
-        self._last = self._candidate = None
+        self.session += 1
+        self._last = None
 
     def feed(self, data: bytes) -> list[Packet]:
         out: list[Packet] = []
-        for start in range(0, len(data), CHUNK):
-            self._buffer += data[start : start + CHUNK]
+        start = 0
+        while start < len(data):
+            # A marker near the end may already have borrowed part of the next
+            # chunk. Count that lookahead against the same buffer budget.
+            room = MAX_PACKET + CHUNK - self.buffered
+            assert room > 0  # Deciding a marker takes at most one more header
+            end = start + min(CHUNK, room)
+            self._buffer += data[start:end]
+            start = end
             self.peak = max(self.peak, len(self._buffer))
-            self._drain(out)
+            self._drain(out, final=False)
         return out
 
-    def _drop(self, count: int) -> None:
+    def finish(self) -> list[Packet]:
+        """No more bytes are coming. Give up on a cut packet and search behind it."""
+        out: list[Packet] = []
+        self._drain(out, final=True)
+        return out
+
+    def _take(self, count: int) -> None:
         del self._buffer[:count]
+        self._offset += count
+
+    def _drop(self, count: int) -> None:
+        self._take(count)
         self.discarded += count
 
-    def _drain(self, out: list[Packet]) -> None:
+    def _drain(self, out: list[Packet], final: bool) -> None:
         buffer = self._buffer
         while True:
             start = buffer.find(MAGIC)
             if start < 0:  # Keep what could be the start of a split magic word
-                self._drop(max(0, len(buffer) - len(MAGIC) + 1))
+                keep = 0 if final else len(MAGIC) - 1
+                self._drop(max(0, len(buffer) - keep))
                 return
             self._drop(start)
-            if len(buffer) < HEADER.size:
-                return
             try:
-                total = _packet_length(bytes(buffer[: HEADER.size]))
-                if len(buffer) < total:
+                layout = _layout(buffer)
+                if layout is None:
+                    if final:
+                        raise _Reject("cut short")
                     return
-                number, cycles, points = _parse(bytes(buffer[:total]))
+                total, body = layout
+                points = _points(body)
+                swallowed = _swallowed(buffer, total, final)
+                if swallowed is None:
+                    return
+                if swallowed:
+                    raise _Reject("overlap")
             except _Reject as reason:
                 # Never skip by a length that may itself be damaged.
                 self.rejects[str(reason)] += 1
                 self._drop(1)
                 continue
-            del buffer[:total]
-            if self._in_order(number):
-                out.append(Packet(self.session, number, cycles, points))
-
-    def _in_order(self, number: int) -> bool:
-        candidate, self._candidate = self._candidate, None
-        if self._last is not None and number <= self._last:
-            if number == self._last:
+            number, cycles = struct.unpack_from("<2I", buffer, 20)
+            if self._last is None or number > self._last:
+                self._last = number
+                out.append(Packet(self.session, number, self._offset, cycles, points))
+            elif number == self._last:
                 self.duplicates += 1
-                return False
-            if candidate is None or number != candidate + 1:
-                self._candidate = number
-                self.withheld += 1
-                return False
-            self.session += 1
-        self._last = number
-        return True
+            else:
+                self.older += 1
+            self._take(total)
 
 
 def explorer_frame(packet: Packet, acquired_ms: int, mount: Mount) -> dict[str, object]:
     """Unvalidated input for `stream.Receiver`, which still applies its own bounds.
 
-    The packet has no usable acquisition time, so the caller supplies one.
+    The caller supplies the time at which the byte at `packet.offset` arrived. Using the
+    time of decoding instead would make a packet released late look current.
     """
     return {
         "session": f"run-{packet.session}",
