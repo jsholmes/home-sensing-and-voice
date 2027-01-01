@@ -157,10 +157,48 @@
       font-size: 11px;
     }
   }
+
+  #rooms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+    gap: 10px;
+    margin: 0 0 18px;
+  }
+  #rooms button {
+    text-align: left;
+    min-width: 0;
+    padding: 12px;
+    overflow-wrap: anywhere;
+  }
+  #rooms small {
+    display: block;
+    margin: 5px 0;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  #rooms canvas {
+    height: 46px;
+    margin: 8px 0 0;
+  }
+  #rooms [aria-pressed="true"] small {
+    color: #b6e0da;
+  }
+  #rooms button:disabled {
+    opacity: 0.8;
+  }
+  #rooms button:focus-visible {
+    outline: 2px solid #ffc481;
+  }
+  #selected {
+    color: #8de1d3;
+    font-weight: 600;
+  }
 </style>
 <header>
   Sightline　/　Wi-Fi lab <small>ESP32-C5　 ·　 5 GHz　 ·　 Wireless</small>
 </header>
+<section id="rooms" aria-label="Live room signals"></section>
+<p id="selected"></p>
 <nav>
   <button>1　Seated</button><button>2　Far side</button
   ><button>3　Next room</button>
@@ -363,7 +401,8 @@
           : "Choose the next trial above when ready."),
     );
     let li = document.createElement("li");
-    li.textContent = tests[idx][0] + " · " + title + " · " + summary;
+    li.textContent =
+      activeName + " · " + tests[idx][0] + " · " + title + " · " + summary;
     el("results").prepend(li);
   }
   function step(h, t) {
@@ -392,73 +431,153 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden && origin !== null) cancel("Page hidden");
   });
+  let activeId = null,
+    activeName = "",
+    cards = new Map(),
+    latest = [];
+  function renderRooms(rooms) {
+    latest = rooms;
+    if (!rooms.some((r) => r.id === activeId)) {
+      if (origin !== null) cancel("Room disconnected");
+      activeId = rooms[0].id;
+    }
+    for (const [id, button] of cards) {
+      if (!rooms.some((r) => r.id === id)) {
+        button.remove();
+        cards.delete(id);
+      }
+    }
+    for (const r of rooms) {
+      let button = cards.get(r.id);
+      if (!button) {
+        button = document.createElement("button");
+        const mini = document.createElement("canvas");
+        mini.setAttribute("aria-hidden", "true");
+        button.append(
+          document.createElement("span"),
+          document.createElement("small"),
+          mini,
+        );
+        button.onclick = () => {
+          if (origin !== null || activeId === r.id) return;
+          activeId = r.id;
+          prepare(idx);
+          render(latest);
+        };
+        cards.set(r.id, button);
+        el("rooms").append(button);
+      }
+      button.disabled = origin !== null;
+      button.setAttribute("aria-pressed", r.id === activeId);
+      button.firstChild.textContent = r.name;
+      let hz = r.h.filter((x) => x[0] < 3).length / 3;
+      button.children[1].textContent =
+        r.age >= 1
+          ? r.report_age < 3
+            ? "No samples"
+            : "Offline"
+          : (!r.limit ? "Calibrating" : "Live") + " · " + hz.toFixed(1) + " Hz";
+      const mini = button.lastChild,
+        ctx = mini.getContext("2d");
+      mini.width = mini.clientWidth * 2;
+      mini.height = 92;
+      let scale = Math.max(
+        6,
+        2 * (r.limit || 0),
+        ...r.h.map((x) => x[1] * 1.1),
+      );
+      ctx.strokeStyle = r.age >= 1 ? "#66818a" : "#65e3c5";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      let prev = Infinity;
+      for (const [age, v] of r.h) {
+        if (v == null) continue;
+        ctx[prev - age > 0.5 ? "moveTo" : "lineTo"](
+          mini.width * (1 - age / 30),
+          90 - (v * 88) / scale,
+        );
+        prev = age;
+      }
+      ctx.stroke();
+    }
+    const selected = rooms.find((r) => r.id === activeId);
+    activeName = selected.name;
+    el("selected").textContent = "Trial sensor · " + activeName;
+    return selected;
+  }
+  function render(rooms) {
+    const { age, h, limit, version, pending, report_age } = renderRooms(rooms),
+      hot = limit && h.filter(([a, v]) => a < 0.85 && v > limit).length >= 3;
+    let t = now();
+    if (origin !== null && (age > 1 || limit !== level || t - seen > 1))
+      cancel("Signal interrupted");
+    seen = t;
+    level = age > 1 ? null : limit;
+    el("start").disabled = !level;
+    el("state").textContent =
+      age > 1
+        ? report_age < 3
+          ? "Connected · no samples"
+          : "Waiting for board"
+        : !limit
+          ? "Learning baseline"
+          : hot
+            ? "Signal changed"
+            : "Below threshold";
+    el("threshold").textContent = level ? "Threshold " + limit.toFixed(1) : "";
+    step(h, t);
+    el("info").textContent =
+      h.length && age < 1
+        ? h.filter((x) => x[0] < 2).length / 2 +
+          " Hz  ·  " +
+          h.at(-1)[2] +
+          " dBm · v" +
+          version +
+          (pending ? " verifying" : "")
+        : "";
+    let w = (c.width = c.clientWidth * 2),
+      b = (c.height = 600),
+      m = Math.max(6, 2 * (limit || 0), ...h.map((x) => x[1] * 1.1));
+    g.fillStyle = "#152a35";
+    g.fillRect(0, 0, w, b);
+    g.fillStyle = "#26414c";
+    for (let i = 1; i < 6; i++) {
+      g.fillRect((i * w) / 6, 0, 2, b);
+      g.fillRect(0, (i * b) / 6, w, 2);
+    }
+    if (band !== null && t >= band) {
+      g.fillStyle = "#65e3c525";
+      g.fillRect(w - ((t - band) * w) / 30, 0, w / 3, b);
+    }
+    if (limit) {
+      g.fillStyle = "#ffc481";
+      g.fillRect(0, b - (limit * b) / m, w, 3);
+    }
+    g.beginPath();
+    let prev = Infinity;
+    for (let [a, v] of h) {
+      if (v === null) continue;
+      g[prev - a > 0.5 ? "moveTo" : "lineTo"](
+        w - (a * w) / 30,
+        b - (v * b) / m,
+      );
+      prev = a;
+    }
+    g.lineWidth = 4;
+    g.strokeStyle = "#65e3c5";
+    g.stroke();
+  }
   async function plot() {
     try {
-      let { age, h, limit, version, pending, report_age } = await (
-          await fetch("/state", { signal: AbortSignal.timeout(1500) })
+      render(
+        await (
+          await fetch("/rooms", { signal: AbortSignal.timeout(1800) })
         ).json(),
-        hot = limit && h.filter(([a, v]) => a < 0.85 && v > limit).length >= 3;
-      let t = now();
-      if (origin !== null && (age > 1 || limit !== level || t - seen > 1))
-        cancel("Signal interrupted");
-      seen = t;
-      level = age > 1 ? null : limit;
-      el("start").disabled = !level;
-      el("state").textContent =
-        age > 1
-          ? report_age < 3
-            ? "Connected · no samples"
-            : "Waiting for board"
-          : !limit
-            ? "Learning baseline"
-            : hot
-              ? "Signal changed"
-              : "Below threshold";
-      el("threshold").textContent = level
-        ? "Threshold " + limit.toFixed(1)
-        : "";
-      step(h, t);
-      el("info").textContent =
-        h.length && age < 1
-          ? h.filter((x) => x[0] < 2).length / 2 +
-            " Hz  ·  " +
-            h.at(-1)[2] +
-            " dBm · v" +
-            version +
-            (pending ? " verifying" : "")
-          : "";
-      let w = (c.width = c.clientWidth * 2),
-        b = (c.height = 600),
-        m = Math.max(6, 2 * (limit || 0), ...h.map((x) => x[1] * 1.1));
-      g.fillStyle = "#152a35";
-      g.fillRect(0, 0, w, b);
-      g.fillStyle = "#26414c";
-      for (let i = 1; i < 6; i++) {
-        g.fillRect((i * w) / 6, 0, 2, b);
-        g.fillRect(0, (i * b) / 6, w, 2);
-      }
-      if (band !== null && t >= band) {
-        g.fillStyle = "#65e3c525";
-        g.fillRect(w - ((t - band) * w) / 30, 0, w / 3, b);
-      }
-      if (limit) {
-        g.fillStyle = "#ffc481";
-        g.fillRect(0, b - (limit * b) / m, w, 3);
-      }
-      g.beginPath();
-      let prev = Infinity;
-      for (let [a, v] of h) {
-        if (v === null) continue;
-        g[prev - a > 0.5 ? "moveTo" : "lineTo"](
-          w - (a * w) / 30,
-          b - (v * b) / m,
-        );
-        prev = a;
-      }
-      g.lineWidth = 4;
-      g.strokeStyle = "#65e3c5";
-      g.stroke();
+      );
     } catch (e) {
+      latest = [];
+      cards.clear();
+      el("rooms").replaceChildren();
       if (origin !== null) cancel("Connection lost");
       level = null;
       el("start").disabled = true;
@@ -467,7 +586,7 @@
       el("threshold").textContent = "";
       g.clearRect(0, 0, c.width, c.height);
     }
-    setTimeout(plot, 180);
+    setTimeout(plot, 290);
   }
   plot();
 </script>

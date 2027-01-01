@@ -5,7 +5,7 @@ import threading
 import unittest
 from pathlib import Path
 
-from .receiver import Server, Stream, candidate, handlers
+from .receiver import Server, Stream, candidate, handlers, load_nodes
 from .score import Detector, decode
 
 
@@ -72,7 +72,16 @@ class TestRadio(unittest.TestCase):
     def test_roles_and_update(self):
         with tempfile.TemporaryDirectory() as root:
             p = Path(root)
-            node, view = handlers(Stream(), b"Bearer demo", p, {"local"})
+            first, second = Stream(), Stream()
+            other = p / "other"
+            other.mkdir()
+            node, view = handlers(
+                {
+                    b"Bearer demo": ("a", "A", first, p),
+                    b"Bearer second": ("b", "B", second, other),
+                },
+                {"local"},
+            )
             test = b"1 18 1 ota_0 0\n" + point(4)
 
             def request(handler, method, path, auth="", host="local", body=test):
@@ -108,3 +117,25 @@ class TestRadio(unittest.TestCase):
             self.assertEqual(request(node, "GET", "/firmware"), 403)
             self.assertEqual(request(node, "GET", "/firmware", "Bearer demo"), 200)
             self.assertIsNone(candidate(p, 2))
+            self.assertEqual(request(node, "POST", "/frame", "Bearer second"), 204)
+            self.assertEqual((first.seq, second.seq), (2, 1))
+            self.assertEqual(request(node, "GET", "/firmware", "Bearer second"), 404)
+            self.assertEqual(request(node, "GET", "/rooms", "Bearer demo"), 403)
+            self.assertEqual(request(view, "GET", "/rooms"), 200)
+
+    def test_registry(self):
+        with tempfile.TemporaryDirectory() as root:
+            p = Path(root)
+            (p / "token").write_text("a" * 64)
+            self.assertEqual(len(load_nodes(p)), 1)
+            other = p / "nodes" / "second"
+            other.mkdir(parents=True)
+            (p / "rooms.json").write_text('{"default":"A","second":"B"}')
+            (other / "token").write_text("a" * 64)
+            with self.assertRaises(ValueError):
+                load_nodes(p)
+            (other / "token").write_text("b" * 64)
+            self.assertEqual(len(load_nodes(p)), 2)
+            (p / "rooms.json").write_text('{"../":"no"}')
+            with self.assertRaises(ValueError):
+                load_nodes(p)

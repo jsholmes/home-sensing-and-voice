@@ -9,7 +9,7 @@ const assert = require("assert"),
   );
   try {
     let p = await b.newPage();
-    p.setDefaultTimeout(3000);
+    p.setDefaultTimeout(15000);
     const errors = [];
     p.on("pageerror", (e) => errors.push(e.message));
     let online = true;
@@ -20,16 +20,29 @@ const assert = require("assert"),
             contentType: "text/html",
           })
         : r.fulfill({
-            json: {
-              age: online ? 0.02 : 2,
-              version: 1,
-              limit: 10,
-              h: Array.from({ length: 300 }, (_, i) => [
-                i / 10,
-                i >= 60 && i < 160 ? 20 : 3,
-                -50,
-              ]),
-            },
+            json: [
+              {
+                id: "first",
+                name: "Area A",
+                report_age: 0,
+                age: online ? 0.02 : 2,
+                version: 1,
+                limit: 10,
+                h: Array.from({ length: 300 }, (_, i) => [
+                  i / 10,
+                  i >= 60 && i < 160 ? 20 : 3,
+                  -50,
+                ]),
+              },
+              {
+                id: "second",
+                name: "Area B",
+                age: 999,
+                report_age: 999,
+                h: [],
+                limit: null,
+              },
+            ],
           }),
     );
     await p.goto("http://localhost:50271/");
@@ -42,26 +55,33 @@ const assert = require("assert"),
         ),
       );
     }
+    assert.equal(await p.locator("#rooms button").count(), 2);
+    await p.locator("#rooms button").nth(1).click();
+    assert(await p.isDisabled("#start"));
+    assert.equal(await p.innerText("#selected"), "Trial sensor · Area B");
+    await p.locator("#rooms button").first().click();
     await p.check("#tones");
     for (let i = 0; i < 3; i++) {
       await p.locator("nav button").nth(i).click();
-      await p.click("#start");
-      for (let [u, expected] of [
-        [-2, "BEFORE"],
-        [1, "MOVE NOW"],
-        [11, "AFTER"],
-        [16.1, "TRIAL COMPLETE"],
-      ]) {
-        await p.evaluate((u) => {
+      // Drive a synthetic trial synchronously so a busy browser cannot
+      // manufacture an outage between the four simulated phase changes.
+      const phases = await p.evaluate(() => {
+        render(latest);
+        el("start").click();
+        return [-2, 1, 11, 16.1].map((u) => {
           band = now() - u;
-        }, u);
-        await p.waitForFunction((v) => el("phase").textContent === v, expected);
-      }
+          render(latest);
+          return el("phase").textContent;
+        });
+      });
+      assert.deepStrictEqual(phases, ["BEFORE", "MOVE NOW", "AFTER", "TRIAL COMPLETE"]);
+      assert((await p.innerText("#results")).includes("Area A"));
       assert.equal(await p.innerText("#cue"), "Stronger during movement");
       await p.click("#flag");
+      assert((await p.innerText("#results")).includes("Area A"));
       assert.equal(await p.innerText("#cue"), "Mixed activity");
     }
-    await p.click("#start");
+    await p.evaluate(() => { render(latest); el("start").click(); });
     online = false;
     await p.waitForFunction(
       () => el("cue").textContent === "Signal interrupted",

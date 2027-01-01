@@ -1,4 +1,4 @@
-"""One C5, one TLS ingestion endpoint and one private read-only display."""
+"""Multiple C5s, one TLS ingestion endpoint and one private read-only display."""
 
 import hmac
 import http.server
@@ -148,16 +148,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
 
 
-def handlers(stream, token, directory, hosts):
+def load_nodes(root):
+    registry = root / "rooms.json"
+    labels = (
+        json.loads(registry.read_text()) if registry.exists() else {"default": "Sensor"}
+    )
+    if not isinstance(labels, dict) or not 1 <= len(labels) <= 12:
+        raise ValueError("Invalid room registry")
+    nodes = {}
+    for key, label in labels.items():
+        if (
+            not re.fullmatch("[a-z][a-z0-9_-]{0,31}", key)
+            or not isinstance(label, str)
+            or not 1 <= len(label.strip()) <= 64
+        ):
+            raise ValueError("Invalid room entry")
+        folder = root if key == "default" else root / "nodes" / key
+        token = (folder / "token").read_bytes().strip()
+        if not re.fullmatch(b"[a-f0-9]{64}", token) or b"Bearer " + token in nodes:
+            raise ValueError("Invalid or duplicate token")
+        nodes[b"Bearer " + token] = (key, label, Stream(), folder)
+    return nodes
+
+
+def handlers(nodes, hosts):
     class Node(Handler):
-        def authorized(self):
-            return hmac.compare_digest(
-                self.headers.get("Authorization", "").encode(), token
-            )
+        def identity(self):
+            supplied = self.headers.get("Authorization", "").encode()
+            match = None
+            for token, (_, _, stream, folder) in nodes.items():
+                if hmac.compare_digest(supplied, token):
+                    match = stream, folder
+            return match
 
         def do_POST(self):
-            if self.path != "/frame" or not self.authorized():
+            match = self.identity()
+            if self.path != "/frame" or match is None:
                 return self.reply(403)
+            stream, directory = match
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= size <= 3000 or "Transfer-Encoding" in self.headers:
@@ -171,8 +199,10 @@ def handlers(stream, token, directory, hosts):
             self.reply(200 if not pending and candidate(directory, version) else 204)
 
         def do_GET(self):
-            if self.path != "/firmware" or not self.authorized():
+            match = self.identity()
+            if self.path != "/firmware" or match is None:
                 return self.reply(403)
+            stream, directory = match
             binary = candidate(directory, stream.version)
             if binary is None:
                 return self.reply(404)
@@ -190,7 +220,16 @@ def handlers(stream, token, directory, hosts):
                     Path(__file__).with_name("watch.html").read_bytes(),
                     "text/html; charset=utf-8",
                 )
+            if self.path == "/rooms":
+                now = time.monotonic()
+                rooms = [
+                    dict(id=key, name=label, **stream.state(now))
+                    for key, label, stream, _ in nodes.values()
+                ]
+                return self.reply(200, json.dumps(rooms).encode(), "application/json")
             if self.path == "/state":
+                # Keep the original display working during the rollout.
+                stream = next(iter(nodes.values()))[2]
                 return self.reply(
                     200,
                     json.dumps(stream.state(time.monotonic())).encode(),
@@ -204,14 +243,11 @@ def handlers(stream, token, directory, hosts):
 def main():
     root = Path(os.environ["C5_CONFIG"])
     settings = json.loads((root / "node.json").read_text())
-    token = (root / "token").read_bytes().strip()
-    if not re.fullmatch(b"[a-f0-9]{64}", token):
-        raise ValueError("Invalid node token")
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(root / "receiver.internal.pem", root / "tls.key")
     viewers = settings["viewers"]
     hosts = {f"{address}:50271" for address in viewers}
-    node, view = handlers(Stream(), b"Bearer " + token, root, hosts)
+    node, view = handlers(load_nodes(root), hosts)
     servers = [
         Server((address, 50271), view, peers) for address, peers in viewers.items()
     ]

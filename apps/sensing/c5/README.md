@@ -1,4 +1,4 @@
-# Single-link Wi-Fi lab
+# Wi-Fi lab with independent C5 links
 
 Working thread [#152](https://github.com/jsholmes/home-sensing-and-voice/issues/152) under #86. This is a **5 GHz bench experiment** separate from the synthetic 2.4 GHz exercise in #101. No changes to shared contracts, cameras, voice, presence or alerts. Check the issue for hardware verification and unresolved items. Keep public updates aggregate and generic.
 
@@ -58,3 +58,17 @@ Use a dedicated unprivileged system user and the provided systemd unit on a priv
 ```
 
 Allow TCP 8843 only for the intended private device network and TCP 50271 only over loopback and a trusted encrypted VPN for explicitly listed devices. The dashboard uses HTTP inside the VPN and checks the source IP and Host. Never expose this listener to public networks or use an unrestricted reverse proxy. Device authorization is separate from dashboard access. Validate the host firewall again after any managed firewall reload. Disable and stop c5-radio.service and remove only its dedicated rules to retire the pilot. An unavailable receiver leaves reports unknown. Power down the board to stop sensing.
+
+## Adding a room
+
+Each C5 runs the same signed application. Give every board a separate protected provisioning folder, factory backup and random token. Reuse the public receiver trust anchor. Never clone a provisioned flash image. With the standalone receiver stopped or before its next restart, add an optional private `rooms.json` under the receiver configuration directory. An example with invented labels is
+
+```json
+{"default": "Area A", "second": "Area B"}
+```
+
+The first entry supplies the legacy `/state` response. Keep `default` first to preserve the original sensor there. Its token, release marker and firmware files remain at the configuration root. Each other ID resolves to `nodes/<id>/` with its own token, release marker and firmware files. IDs must start with a lowercase ASCII letter and contain only lowercase letters, digits, underscores or hyphens, up to 32 characters. Duplicate tokens stop startup. Restrict each directory and its files as for the original receiver. Update the private source allowlist when necessary. With no registry, the receiver supports the original one-device configuration.
+
+The dashboard reads `/rooms` on the same private viewer endpoint. Each sensor has its own history, boot ID, freshness, threshold and trial selector. The small graphs scale independently. Compare timing rather than raw trace heights. Results belong to the selected sensor. A label describes the board's location only. Neighboring spaces and shared radio paths can influence either trace.
+
+Verify that the new slot starts offline while the original continues reporting, then check two advancing sequences, independent reboot behavior, mobile selection and power-only reconnection. Do not stage a release in another sensor's folder. To remove a node, remove its registry entry, restart the receiver and retire its token. Keep the original backup for each board separate.
