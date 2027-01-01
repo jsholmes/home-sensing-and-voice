@@ -342,6 +342,18 @@ source, ignoring punctuation and treating + as plus. A sent command might still
 be pending. This basic mode excludes title links, power, raw remote keys and purchases.
 Test with synthetic services via `python -m unittest test_television`.
 
+### App inventory and title offers
+
+An installation question uses the paired inventory. Never launch a candidate, type into a field or browse a film catalog to check if an app exists. Require an explicit request to open the App Store. Installation and any account interaction stay with the viewer.
+
+The optional bridge setting `"semantic_review_model": "gpt-6.2-sol"` requires a private journal, native paired TLS, area routing and room programs. On an eligible media adapter the voice model proposes a tool call. A separate text-only check compares the entire proposed batch with the final current utterance before an app launch, opening the store, typing a title, starting a title or setting up a movie. It receives only the utterance, originating room label and proposed public arguments. It sees no previous dialogue, credentials, recorder data or tool results, has no tools and requests no provider storage. It can emit only one decision label. Its result is never an authorization credential. Existing device restrictions and confirmation rules remain authoritative.
+
+A disagreement or missing evidence stops the entire batch. For a question, the voice model can recover once with an app inventory check or a read-only title search. No other action can follow. A timeout, incomplete transcript, changed origin or invalid output cannot cause a retry. The private trace records the decision, model and duration. Status questions and catalog reads have no second model round. This is a distinct model call with its own latency and cost. Run `test_effect_review` offline and compare model accuracy separately with invented requests and disconnected players. The catalog checks below still apply if an operator leaves the semantic check off.
+
+For a film, the catalog must supply a matching release, a cited provider title URL and a current streaming option. A public listing cannot establish entitlements. If an unnamed preferred service lists only rental or purchase options, resolve another configured, installed service before any launch. A named service never changes automatically. Ask about conflicting IDs or remake years. When no streaming option can be verified, leave the player, lighting and room controller alone. Do not retry a details page or send Select.
+
+Run `test_video`, `test_film_start`, `test_voice_area`, `test_television` and `test_room_program` with simulated players. Keep speaker and screen validation separate.
+
 ### Start or switch a viewing session
 
 A projection profile with `"startup": true` advertises version 3. Enable this

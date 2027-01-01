@@ -299,6 +299,9 @@ class Tools:
         self.domain = None
         self.broken = False
         self.learning = None
+        self.effect_review = None
+        self.effect_reviewed = False
+        self.read_only_retry = False
         self.completed_locally = False
         self.combined = False
         self.programs = False
@@ -368,7 +371,7 @@ class Tools:
                         "open_store"
                     )
                     spec["description"] += (
-                        " open_store opens only the App Store by explicit request. For app search use find_tv_app."
+                        " open_store navigates only to the software App Store by explicit request. Clarify an unspecified store. For app search use find_tv_app."
                     )
             self.specs.append(room_program.FIND_APP)
             if media is True and self.playback and self.area:

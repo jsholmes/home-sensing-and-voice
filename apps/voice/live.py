@@ -25,6 +25,7 @@ from wyoming.tts import (
 )
 
 if __package__:
+    from . import effect_review
     from .fast_control import remember
     from .room_skills import Learning, preference_server
     from .diagnostics import Dialog, Journal, complete_input, timestamp
@@ -43,6 +44,7 @@ if __package__:
     from .video_catalog import VideoCatalog
     from .voice_level import SpeechLevel, checked_gain
 else:
+    import effect_review
     from fast_control import remember
     from room_skills import Learning, preference_server
     from diagnostics import Dialog, Journal, complete_input, timestamp
@@ -210,6 +212,7 @@ class LiveBridge(Bridge):
             from .room_program import Stopwatch
         else:
             from room_program import Stopwatch
+        self.effect_review = effect_review.configured(key, cfg)
         self.stopwatch = Stopwatch()
         self.public_lookup = PublicLookup.configured(key, cfg)
         self.primary = DeviceSession(cfg, key, self.journal)
@@ -652,6 +655,8 @@ class LiveBridge(Bridge):
                         media=type(ctx.get("room_media_version")) is int
                         and ctx["room_media_version"] == 1,
                     )
+                    if turn.tools.media_programs:
+                        turn.tools.effect_review = self.effect_review
                     if (
                         type(ctx.get("movie_night_version")) is int
                         and ctx["movie_night_version"] == 1

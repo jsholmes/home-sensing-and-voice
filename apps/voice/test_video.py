@@ -30,8 +30,8 @@ TITLE = "The Snow Clock"
 ASK = {"action": "play_title", "room": "Den", "query": TITLE}
 
 
-def row(url, title=TITLE, year=1996):
-    return {"url": url, "title": title, "year": year}
+def row(url, title=TITLE, year=1996, offer="streaming_option"):
+    return {"url": url, "title": title, "year": year, "offer": offer}
 
 
 def response(*rows, cited=None):
@@ -215,6 +215,131 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
     async def ask(self, **kw):
         return await self.tools.invoke("video", {**ASK, **kw})
 
+    async def test_paid_only_links_never_start_an_app_or_use_a_remote(self):
+        for reason in ("rental_only", "purchase_only", "rent_or_buy_only"):
+            self.catalog.cache.clear()
+            self.fetch.return_value = response(row(APPLE, offer=reason))
+            self.new_turn()
+            got = await self.ask()
+            self.assertEqual(got["status"], "paid_only", reason)
+            self.assertFalse(got["dispatched"])
+            self.assertNotIn("umc.cmc", json.dumps(got))
+            self.assertFalse(self.commands)
+        req = json.loads(self.fetch.call_args.args[0].data)
+        schema = req["text"]["format"]["schema"]["properties"]["matches"]["items"]
+        self.assertIn("offer", schema["required"])
+        self.assertIn("rental_only", schema["properties"]["offer"]["enum"])
+
+    async def test_unclear_missing_or_malformed_offer_cannot_launch(self):
+        missing = row(APPLE)
+        del missing["offer"]
+        for data in [missing] + [
+            row(APPLE, offer=x)
+            for x in (
+                "uncertain",
+                "unavailable",
+                "purchase",
+                "listing_only",
+                "rent",
+                None,
+                True,
+                ["streaming_option"],
+                {"play": True},
+            )
+        ]:
+            self.catalog.cache.clear()
+            self.fetch.return_value = response(data)
+            self.new_turn()
+            got = await self.ask()
+            self.assertIn(
+                got["status"], ("offer_unconfirmed", "not_found", "catalog_unavailable")
+            )
+            self.assertFalse(self.commands)
+
+    async def test_paid_or_uncertain_preference_can_skip_to_installed_stream(self):
+        for offer in ("rental_only", "purchase_only", "uncertain", "unavailable"):
+            self.new_turn()
+            self.commands.clear()
+            self.catalog.cache.clear()
+            self.states["media_player.tv"].attributes["media_title"] = "Different Title"
+            self.fetch.return_value = response(row(APPLE, offer=offer), row(NET))
+            got = await self.ask()
+            self.assertTrue(got["playing"], got)
+            self.assertEqual(got["selection"]["app"], "Netflix")
+            self.assertEqual(
+                [d["media_content_id"] for _, _, d in self.commands], [NET]
+            )
+
+    async def test_explicit_service_never_redirects_from_a_paid_page(self):
+        self.fetch.return_value = response(row(APPLE, offer="purchase_only"), row(NET))
+        got = await self.ask(app="Apple TV")
+        self.assertEqual(got["status"], "paid_only")
+        self.assertFalse(self.commands)
+
+    async def test_contradictory_evidence_never_activates_the_disputed_path(self):
+        for first, second in [
+            ("streaming_option", "purchase_only"),
+            ("rental_only", "streaming_option"),
+        ]:
+            self.new_turn()
+            self.catalog.cache.clear()
+            self.fetch.return_value = response(
+                row(APPLE, offer=first), row(APPLE + "?x=1", offer=second)
+            )
+            got = await self.ask()
+            self.assertEqual(got["status"], "offer_unconfirmed")
+            self.assertFalse(self.commands)
+
+    async def test_contradiction_across_year_or_title_rejects_same_link(self):
+        for other in [
+            row(NET, year=1972, offer="purchase_only"),
+            row(NET, title="Another Title", offer="rental_only"),
+        ]:
+            self.new_turn()
+            self.catalog.cache.clear()
+            self.fetch.return_value = response(row(NET), other)
+            got = await self.ask(year=1996)
+            self.assertEqual(got["status"], "offer_unconfirmed", got)
+            self.assertFalse(self.commands)
+
+    async def test_paid_second_id_does_not_resolve_a_service_ambiguity(self):
+        self.fetch.return_value = response(
+            row(NET), row("https://www.netflix.com/title/87654321", offer="rental_only")
+        )
+        got = await self.ask()
+        self.assertEqual(got["status"], "ambiguous")
+        self.assertFalse(self.commands)
+
+    async def test_uncited_free_alternative_cannot_replace_paid_only_result(self):
+        self.fetch.return_value = response(
+            row(APPLE, offer="purchase_only"), row(NET), cited=[APPLE]
+        )
+        self.assertEqual((await self.ask())["status"], "paid_only")
+        self.assertFalse(self.commands)
+
+    async def test_paid_remake_does_not_pick_a_different_movie(self):
+        self.fetch.return_value = response(
+            row(APPLE, year=1996, offer="rental_only"), row(NET, year=1981)
+        )
+        self.assertEqual((await self.ask())["status"], "ambiguous")
+        self.assertFalse(self.commands)
+        self.new_turn()
+        self.assertEqual((await self.ask(year=1996))["status"], "paid_only")
+        self.assertFalse(self.commands)
+
+    async def test_discovery_no_paid_recommendation_or_alternative(self):
+        self.fetch.return_value = response(
+            row(APPLE, offer="rent_or_buy_only"), row(NET)
+        )
+        got = await self.tools.invoke("video", dict(action="find", query=TITLE))
+        self.assertEqual([m["app"] for m in got["matches"]], ["Netflix"])
+        self.assertFalse(self.commands)
+        self.new_turn()
+        self.simulation = "idle"
+        got = await self.ask()
+        self.assertEqual(got["alternatives"], [])
+        self.assertEqual([d["media_content_id"] for _, _, d in self.commands], [NET])
+
     async def test_priority_and_verified_play(self):
         got = await self.ask()
         self.assertTrue(got["playing"])
@@ -330,7 +455,14 @@ class CatalogTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             result["matches"],
-            [{"title": TITLE, "year": 1996, "offer": "listing_only", "app": "Netflix"}],
+            [
+                {
+                    "title": TITLE,
+                    "year": 1996,
+                    "offer": "streaming_option",
+                    "app": "Netflix",
+                }
+            ],
         )
         self.assertFalse(self.tools.used)
         self.tools._exchange.assert_not_awaited()

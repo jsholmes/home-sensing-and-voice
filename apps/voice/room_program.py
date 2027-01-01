@@ -54,8 +54,10 @@ SPEC = ht.tool(
 RULES = """
 Use stopwatch for timing without an alarm. Start two named watches with ONE call, name and also. If two names are missing call prepare_pair, then ask what to call them. On a quick reply with two names use ONE start with name and also. Never invent labels. Name one watch to pause, lap, resume, stop or reset it. Clear the stopwatch means reset. Use list only to read all. The bridge handles ambiguous names. Watches end on bridge restart. A lap keeps counting. After starting, say just “Started.”
 Use timer for a countdown with an alarm. For a named timer use status and its name only. Use scope rooms ONLY for an explicit request across rooms. Give room and remaining time for running timers only unless asked for paused ones. Mention omitted results and unknown rooms. This is a spoken summary limited to visible timers. Never claim to have displayed a screen. No cross-room edits. A timed intermission with automatic playback is unsupported. Offer a manual break or an alarm instead, and wait for the choice.
-For an app search or installation question, call find_tv_app with the exact app name. Do not confuse a TV app with a movie. If absent and store_available
-offer to open the App Store. Only after an explicit request to open it, use
+For an app search or installation question, use only find_tv_app with the
+exact app name. Never launch an app to check whether it is installed.
+If absent and store_available, offer to open the App Store. The viewer
+handles installation. Only after an explicit request to open the software App Store, use
 television open_store. Never install or pay. Never substitute a similar app.
 For independent lights/shades together with TV pause or resume, send home_control
 and television together in one response. For ordered actions, other combinations
@@ -106,7 +108,7 @@ If the sound source is unclear from a complaint, inspect TV and music status
 or ask which one. "This thermostat" is local. Check the local heater and
 named pool equipment before asking the speaker for a device name.
 For a named countdown, include its name on reads and changes. Never start a plain
-timer to stand in for a delayed action. For TV search results on screen use
+timer to stand in for a delayed action. For video title searches on screen use
 video show_search. An app launch needs a name, never a store substitution.
 Use room_program for relative changes to local lights or shades. Use action
 adjust with signed value in percentage points, 2 to 20 in magnitude. Dim these

@@ -148,6 +148,17 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.sent)
         self.assertFalse(self.house.busy)
 
+    async def test_app_search_reads_inventory_without_opening_a_source(self):
+        self.player.attributes["source_list"] = ["Orbit", "App Store"]
+        replies = await self.run_program(
+            [proposal("find_tv_app", {"app": "Orbit TV"}, "lookup")],
+            "Please search for the Orbit TV app.",
+        )
+        self.assertEqual(
+            replies, [dict(status="ok", installed=False, store_available=True)]
+        )
+        self.assertFalse(self.writes or self.side.used)
+
     async def test_missing_installed_app_no_earlier_light_change(self):
         self.player.attributes["source_list"] = ["Apple TV", "YouTube"]
         result = await self.explicit(
@@ -485,6 +496,16 @@ class ProgramCase(unittest.IsolatedAsyncioTestCase):
 
     async def test_still_allow_named_targets_and_direct_transport(self):
         for words, tool, arguments in [
+            (
+                "Open Search Party.",
+                "television",
+                {"action": "open_app", "app": "Search Party"},
+            ),
+            (
+                "Open the App Store so I can install Orbit.",
+                "television",
+                {"action": "open_store"},
+            ),
             (
                 "Open the window shades.",
                 "home_control",
