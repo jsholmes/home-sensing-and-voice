@@ -1,0 +1,60 @@
+# Single-link Wi-Fi lab
+
+Working thread [#152](https://github.com/jsholmes/home-sensing-and-voice/issues/152) under #86. This is a **5 GHz bench experiment** separate from the synthetic 2.4 GHz exercise in #101. No changes to shared contracts, cameras, voice, presence or alerts. Check the issue for hardware verification and unresolved items. Keep public updates aggregate and generic.
+
+## Signal path
+
+An ESP32-C5 DevKitC-1 with 8 MB flash joins a private WPA2/3 personal network, receives management beacons for the associated access point and forwards batches over TLS every 400 ms. The callback accepts only the 106-byte legacy training format. The decoder discards the first complex pair and trailing two bytes, then reads 25 signed 12-bit little-endian I/Q pairs. See [Espressif's format notes](https://github.com/espressif/esp-idf/issues/18118). Check this again on SDK or hardware changes. Other packet formats yield no samples. UART mirrors CSI for private bench diagnostics at 115200 baud.
+
+The receiver compares normalized subcarrier amplitudes across a short sliding window and learns a heuristic threshold from 90 initial scores. The display requires three high scores within 850 ms. Batch timestamps are reconstructed relative to receipt using device ticks, so delivery jitter affects timing. An empty report can show that a node is connected while the measurement is unavailable. Sequence gaps and reboots reset calibration. History is limited to 300 samples, with at most 30 seconds exposed. No sample files or access logs. Reloading clears browser-only trial summaries.
+
+**Limits.** One link cannot identify the person, localize motion to a room or establish occupancy. Wi-Fi traffic, reflections, interference and other people can all affect the score. Use quiet controls, flag other movement, repeat trials and watch for sample loss. Compare the USB bench with wireless transport before drawing conclusions. Moving the board or changing the AP calls for a new baseline. A power cycle restarts calibration.
+
+## Offline checks
+
+From the repository root, run `make setup`, `make test`, `make demo-voice`, `make demo-zones` and the following focused tests. No hardware or private service is needed.
+
+```sh
+.venv/bin/python -m unittest apps.sensing.c5.test_receiver
+npm ci --prefix apps/sensing/cameras --ignore-scripts --no-audit --no-fund
+node apps/sensing/c5/browser.cjs
+```
+
+## Private setup
+
+Use explicit authorization for each device and destination. Keep credentials, network addresses, CA materials, factory backups and all build products outside Git. Use a mode 0700 local directory and umask 077. The signing key stays offline from the receiver. Back up its private copy securely. A lost signing key requires physical access.
+
+1. Install [ESP-IDF v5.5.3](https://github.com/espressif/esp-idf/releases/tag/v5.5.3) with ESP32-C5 tools. Use the IDF shell. Save and verify a full device backup with esptool before changing layout. Check flash capacity and security state. Never flash over an unknown or protected layout.
+2. Generate a dedicated application key with `espsecure.py generate_signing_key --version 2 "$PRIVATE/sign.pem"`. Generate a unique token of 32 random bytes encoded as 64 lowercase hex digits in `token`. Issue a TLS server certificate for DNS name `receiver.internal` from a dedicated private CA. The public trust anchor goes into `anchor.pem`. Use the matching server cert `receiver.internal.pem` and private key `tls.key` only on the receiver. Keep the CA private key separate. The board verifies the CA and name. This profile has no trusted wall clock to check certificate expiry.
+3. Run the following from this directory, substituting absolute environment values. Use a new empty private build directory per release. Numeric versions increase monotonically.
+
+```sh
+umask 077
+out="$PRIVATE/build-$VERSION"
+mkdir -m 700 "$out"
+cp firmware/sdkconfig.defaults "$out/defaults"
+printf 'CONFIG_SECURE_BOOT_SIGNING_KEY="%s/sign.pem"\n' "$PRIVATE" >> "$out/defaults"
+idf.py -C firmware -B "$out/build" -DIDF_TARGET=esp32c5 -DSDKCONFIG="$out/sdkconfig" \
+  -DSDKCONFIG_DEFAULTS="$out/defaults" -DPROJECT_VER="$VERSION" build
+espsecure.py verify_signature --version 2 --keyfile "$PRIVATE/sign.pem" "$out/build/c5_radio.bin"
+python provision.py "$PRIVATE" "$RECEIVER_LAN_IPV4"
+```
+
+Run provision.py only for initial provisioning or credential rotation. It reads the Wi-Fi name and passphrase without echo and creates an exclusive identity.bin. This file and the device flash contain secrets in plaintext. Remove the temporary image after verification. This pilot uses [signed app verification without hardware secure boot](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32c5/security/secure-boot-v2.html). No fuse changes or physical tamper protection.
+
+4. Use the generated flash_args for the initial USB write. Check offsets against partitions.csv. Add the identity at 0x12000. On this C5 layout the other images are bootloader at 0x2000, table at 0x8000, initial OTA data at 0x10000 and signed application at 0x20000. Verify hashes. Confirm association, fresh samples, threshold and report sequence before switching to a USB power supply. Keep UART available for recovery.
+5. For subsequent updates, place only the signed application in the private receiver configuration directory as `N.bin` with an incremented release number N. Verify the SHA-256 after transfer. Publish by atomically replacing the `release` file with a file containing N. Stop offering it by removing the marker. Confirm a slot change, increasing sequence, pending clearing and fresh data. The pending app must deliver six consecutive sample-bearing reports within 90 seconds. Test failures with offline doubles first. If the previous app returns, withdraw the marker before troubleshooting. Use a higher release number for a fix. For USB recovery restore the verified full original image for that exact device. Do not overwrite signing material.
+
+## Receiver
+
+Use a dedicated unprivileged system user and the provided systemd unit on a private Linux guest with Python 3.12+. Install receiver.py, score.py and watch.html as root-owned read-only files in /opt/c5-radio. Set /etc/c5-radio to root:c5radio 0750 with node.json, token, receiver.internal.pem and tls.key at 0640. Only the operator stages releases. Reserve a stable receiver address. The address lists below are illustrative.
+
+```json
+{
+  "lan": "192.0.2.10",
+  "sources": ["192.0.2.20"],
+  "viewers": {"198.51.100.10": ["198.51.100.20"], "127.0.0.1": ["127.0.0.1"]}
+}
+```
+
+Allow TCP 8843 only for the intended private device network and TCP 50271 only over loopback and a trusted encrypted VPN for explicitly listed devices. The dashboard uses HTTP inside the VPN and checks the source IP and Host. Never expose this listener to public networks or use an unrestricted reverse proxy. Device authorization is separate from dashboard access. Validate the host firewall again after any managed firewall reload. Disable and stop c5-radio.service and remove only its dedicated rules to retire the pilot. An unavailable receiver leaves reports unknown. Power down the board to stop sensing.

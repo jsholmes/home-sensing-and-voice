@@ -1,0 +1,473 @@
+<!doctype html><meta charset="utf-8" /><meta
+  name="viewport"
+  content="width=device-width, initial-scale=1"
+/><title>Sightline · Wi-Fi trials</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 3vh auto;
+    width: min(92%, 990px);
+    background: #0b1821;
+    color: #eef7fa;
+    font: 16px system-ui;
+  }
+  header,
+  footer,
+  .bar,
+  .line,
+  nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  header {
+    font-size: 20px;
+    font-weight: 650;
+    margin-bottom: 24px;
+  }
+  small,
+  footer,
+  p,
+  label {
+    color: #aac2ce;
+    font-size: 14px;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  button {
+    font: 600 15px system-ui;
+    padding: 12px 16px;
+    border-radius: 9px;
+    border: 1px solid #335061;
+    background: #152a36;
+    color: inherit;
+    cursor: pointer;
+  }
+  button:hover {
+    border-color: #70dbc4;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button[aria-pressed="true"] {
+    background: #183e41;
+    border-color: #61cfbb;
+    color: #83efda;
+  }
+  #start {
+    background: #83efda;
+    color: #08262b;
+    border: none;
+  }
+  main {
+    padding: 22px;
+    background: #122633;
+    border-radius: 15px;
+    margin: 12px 0 22px;
+    position: relative;
+    overflow: hidden;
+  }
+  #progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 4px;
+    background: #83efda;
+  }
+  h1 {
+    font-size: clamp(26px, 4vw, 44px);
+    letter-spacing: -0.04em;
+    line-height: 1.12;
+    margin: 8px 0;
+    flex: 1;
+  }
+  #clock {
+    font: 500 clamp(28px, 5vw, 50px) monospace;
+    color: #85e7d4;
+  }
+  p {
+    line-height: 1.45;
+    margin: 6px 0 16px;
+  }
+  #phase {
+    font: 600 12px system-ui;
+    letter-spacing: 0.13em;
+    color: #83efda;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: clamp(145px, 27vh, 285px);
+    border-radius: 10px;
+    margin: 10px 0;
+  }
+  footer,
+  #info {
+    font: 13px monospace;
+    color: #a7beca;
+  }
+  label {
+    cursor: pointer;
+  }
+  input {
+    accent-color: #65e3c5;
+  }
+  #results {
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+  }
+  li {
+    padding: 10px 0;
+    border-top: 1px solid #27424f;
+  }
+  #flag {
+    color: #ffd59a;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  @media (max-width: 540px) {
+    header {
+      font-size: 17px;
+      margin-bottom: 12px;
+    }
+    main {
+      padding: 14px;
+    }
+    button {
+      font-size: 13px;
+      padding: 11px 7px;
+    }
+    nav button {
+      height: 58px;
+    }
+    .bar {
+      gap: 8px;
+    }
+    footer {
+      font-size: 11px;
+    }
+  }
+</style>
+<header>
+  Sightline　/　Wi-Fi lab <small>ESP32-C5　 ·　 5 GHz　 ·　 Wireless</small>
+</header>
+<nav>
+  <button>1　Seated</button><button>2　Far side</button
+  ><button>3　Next room</button>
+</nav>
+<main>
+  <div id="phase"></div>
+  <div class="line">
+    <h1 id="cue" aria-live="polite"></h1>
+    <span id="clock"></span>
+  </div>
+  <p id="hint"></p>
+  <div class="bar">
+    <button id="start" disabled>Start trial</button
+    ><button id="stop" hidden>Cancel</button>
+    <button id="flag" hidden>Someone else moved</button>
+    <label
+      ><input type="checkbox" id="tones" /> Sound cues · high to move, low to
+      stop</label
+    >
+  </div>
+  <div id="progress"></div>
+</main>
+<div class="line">
+  <strong id="state">Connecting…</strong><span id="info"></span>
+</div>
+<canvas aria-label="Signal change over the last 30 seconds"></canvas>
+<footer>
+  <span>30s ago</span><span style="color: #ffc481" id="threshold"></span
+  ><span>Now</span>
+</footer>
+<p>
+  The shaded interval marks your movement cue. Other people can affect the
+  signal. This test can’t identify who moved or in which room.
+</p>
+<ul id="results"></ul>
+<script>
+  const el = (x) => document.getElementById(x),
+    c = document.querySelector("canvas"),
+    g = c.getContext("2d");
+  const tests = [
+    [
+      "Seated",
+      "Stay seated",
+      "Raise and lower one forearm",
+      "Keep your torso still. Leave the table and board untouched.",
+      4,
+    ],
+    [
+      "Far side",
+      "Go to the far side of this room",
+      "Walk along the far wall",
+      "Stay across the room throughout the walk. Turn back as needed.",
+      15,
+    ],
+    [
+      "Next room",
+      "Go into the next room",
+      "Walk in the next room",
+      "Stay beyond the doorway for the whole trial. Keep the door in one position.",
+      20,
+    ],
+  ];
+  const tabs = [...document.querySelectorAll("nav button")];
+  let idx = 0,
+    origin = null,
+    stage = -1,
+    band = null,
+    ambiguous = false,
+    level = null,
+    ctx,
+    done = false,
+    seen = 0;
+  function now() {
+    return performance.now() / 1000;
+  }
+  function message(phase, title, hint) {
+    el("phase").textContent = phase;
+    el("cue").textContent = title;
+    el("hint").textContent = hint;
+  }
+  function prepare(i) {
+    idx = i;
+    done = false;
+    band = null;
+    el("start").textContent = "Start trial";
+    tabs.forEach((b, j) => b.setAttribute("aria-pressed", i === j));
+    const [name, prep, move, detail, delay] = tests[i];
+    message(
+      "TRIAL " + (i + 1) + " / 3   ·   " + (delay + 23) + " SECONDS",
+      move,
+      prep +
+        " after pressing Start. You’ll have " +
+        delay +
+        " seconds to get ready, then 7 seconds still, 10 seconds moving and 6 seconds still. " +
+        detail,
+    );
+    el("flag").hidden = true;
+  }
+  tabs.forEach((b, i) => (b.onclick = () => prepare(i)));
+  prepare(0);
+  function tone(freq) {
+    if (!ctx || !el("tones").checked) return;
+    const o = ctx.createOscillator(),
+      a = ctx.createGain(),
+      t = ctx.currentTime;
+    o.frequency.value = freq;
+    a.gain.setValueAtTime(0.0001, t);
+    a.gain.exponentialRampToValueAtTime(0.09, t + 0.025);
+    a.gain.exponentialRampToValueAtTime(0.0001, t + 0.48);
+    o.connect(a).connect(ctx.destination);
+    o.start();
+    o.stop(t + 0.5);
+  }
+  el("start").onclick = () => {
+    if (!level || now() - seen > 1) return;
+    if (el("tones").checked && window.AudioContext) {
+      ctx ??= new AudioContext();
+      ctx.resume().catch(() => {});
+    }
+    prepare(idx);
+    ambiguous = false;
+    stage = -1;
+    origin = now();
+    band = origin + tests[idx][4] + 7;
+    tabs.forEach((b) => (b.disabled = true));
+    el("stop").hidden = false;
+    el("start").hidden = true;
+    el("flag").hidden = false;
+    el("flag").disabled = false;
+    el("flag").textContent = "Someone else moved";
+  };
+  function end() {
+    origin = null;
+    tabs.forEach((b) => (b.disabled = false));
+    el("clock").textContent = "";
+    el("progress").style.width = "0%";
+    el("start").hidden = false;
+    el("stop").hidden = true;
+    el("flag").hidden = true;
+    el("start").textContent = "Repeat trial";
+  }
+  function cancel(reason) {
+    end();
+    band = null;
+    message(
+      "TRIAL PAUSED",
+      reason,
+      "This attempt was discarded. Start again when ready.",
+    );
+  }
+  el("stop").onclick = () => cancel("Trial cancelled");
+  el("flag").onclick = () => {
+    ambiguous = true;
+    el("flag").textContent = "Other motion flagged";
+    el("flag").disabled = true;
+    if (done) {
+      el("results").firstChild.prepend("Other motion · ");
+      el("cue").textContent = "Mixed activity";
+      el("hint").textContent =
+        "Repeat when convenient. Other movement affects this result.";
+    }
+  };
+  function finish(h, t) {
+    const groups = [
+      [-7, 0],
+      [0, 10],
+      [10, 16],
+    ].map(([a, b]) =>
+      h
+        .filter(([age, v]) => v != null && t - age >= a && t - age < b)
+        .map((x) => x[1])
+        .sort((a, b) => a - b),
+    );
+    if (groups.some((a, i) => a.length < [48, 70, 42][i]))
+      return cancel("Too few samples");
+    const [before, during, after] = groups.map(
+      (a) => a[Math.floor(a.length / 2)],
+    );
+    const peak = groups[1].at(-1);
+    const summary =
+      "Median change before, during and after   " +
+      [before, during, after].map((x) => x.toFixed(1)).join(" → ") +
+      "   ·   Peak " +
+      peak.toFixed(1);
+    const title = ambiguous
+      ? "Mixed activity"
+      : during > Math.max(before, after) * 1.5
+        ? "Stronger during movement"
+        : "No clear increase";
+    end();
+    done = true;
+    el("flag").hidden = false;
+    message(
+      "TRIAL COMPLETE",
+      title,
+      summary +
+        ". " +
+        (idx === 2
+          ? "Repeat any trial above."
+          : "Choose the next trial above when ready."),
+    );
+    let li = document.createElement("li");
+    li.textContent = tests[idx][0] + " · " + title + " · " + summary;
+    el("results").prepend(li);
+  }
+  function step(h, t) {
+    if (origin === null) return;
+    const [name, prep, move, detail, delay] = tests[idx],
+      u = t - band;
+    if (u >= 16) return finish(h, u);
+    let k = u < -7 ? 0 : u < 0 ? 1 : u < 10 ? 2 : 3;
+    if (k !== stage) {
+      stage = k;
+      if (k === 2 || k === 3) tone(k === 2 ? 880 : 330);
+      message(
+        ["GET READY", "BEFORE", "MOVE NOW", "AFTER"][k],
+        [prep, "Hold still", move, "Stop and stay still"][k],
+        [
+          detail,
+          "Next up · " + move,
+          detail,
+          "Stay where you are until the timer ends.",
+        ][k],
+      );
+    }
+    el("clock").textContent = Math.ceil([-7, 0, 10, 16][k] - u) + "s";
+    el("progress").style.width = (100 * (t - origin)) / (delay + 23) + "%";
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && origin !== null) cancel("Page hidden");
+  });
+  async function plot() {
+    try {
+      let { age, h, limit, version, pending, report_age } = await (
+          await fetch("/state", { signal: AbortSignal.timeout(1500) })
+        ).json(),
+        hot = limit && h.filter(([a, v]) => a < 0.85 && v > limit).length >= 3;
+      let t = now();
+      if (origin !== null && (age > 1 || limit !== level || t - seen > 1))
+        cancel("Signal interrupted");
+      seen = t;
+      level = age > 1 ? null : limit;
+      el("start").disabled = !level;
+      el("state").textContent =
+        age > 1
+          ? report_age < 3
+            ? "Connected · no samples"
+            : "Waiting for board"
+          : !limit
+            ? "Learning baseline"
+            : hot
+              ? "Signal changed"
+              : "Below threshold";
+      el("threshold").textContent = level
+        ? "Threshold " + limit.toFixed(1)
+        : "";
+      step(h, t);
+      el("info").textContent =
+        h.length && age < 1
+          ? h.filter((x) => x[0] < 2).length / 2 +
+            " Hz  ·  " +
+            h.at(-1)[2] +
+            " dBm · v" +
+            version +
+            (pending ? " verifying" : "")
+          : "";
+      let w = (c.width = c.clientWidth * 2),
+        b = (c.height = 600),
+        m = Math.max(6, 2 * (limit || 0), ...h.map((x) => x[1] * 1.1));
+      g.fillStyle = "#152a35";
+      g.fillRect(0, 0, w, b);
+      g.fillStyle = "#26414c";
+      for (let i = 1; i < 6; i++) {
+        g.fillRect((i * w) / 6, 0, 2, b);
+        g.fillRect(0, (i * b) / 6, w, 2);
+      }
+      if (band !== null && t >= band) {
+        g.fillStyle = "#65e3c525";
+        g.fillRect(w - ((t - band) * w) / 30, 0, w / 3, b);
+      }
+      if (limit) {
+        g.fillStyle = "#ffc481";
+        g.fillRect(0, b - (limit * b) / m, w, 3);
+      }
+      g.beginPath();
+      let prev = Infinity;
+      for (let [a, v] of h) {
+        if (v === null) continue;
+        g[prev - a > 0.5 ? "moveTo" : "lineTo"](
+          w - (a * w) / 30,
+          b - (v * b) / m,
+        );
+        prev = a;
+      }
+      g.lineWidth = 4;
+      g.strokeStyle = "#65e3c5";
+      g.stroke();
+    } catch (e) {
+      if (origin !== null) cancel("Connection lost");
+      level = null;
+      el("start").disabled = true;
+      el("state").textContent = "Disconnected";
+      el("info").textContent = "";
+      el("threshold").textContent = "";
+      g.clearRect(0, 0, c.width, c.height);
+    }
+    setTimeout(plot, 180);
+  }
+  plot();
+</script>

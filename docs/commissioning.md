@@ -111,6 +111,8 @@ reference blocks comparison until fixed or explicitly replaced and retested.
 
 ### 3. Validate the radio sensors independently
 
+The [5 GHz C5 wireless pilot](../apps/sensing/c5/README.md) has its own firmware, OTA layout and private setup. Keep its results separate from the following ESPHome baseline.
+
 1. **Start with one C5.** The [DevKitC-1 guide](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html)
    lists the N8R8 with 8 MB flash and 8 MB PSRAM. Distinguish USB-to-UART
    from native USB on the matching revision. The [example](../apps/sensing/c5.example.yaml)
