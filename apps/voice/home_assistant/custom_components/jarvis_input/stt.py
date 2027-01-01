@@ -195,6 +195,7 @@ class PairedInput(stt.SpeechToTextEntity):
                 if room and self.policy.get("playback") is True:
                     if self.policy.get("lights") is True:
                         ctx["lighting_version"] = 1
+                        ctx["scoped_lights_version"] = 1
                     ctx["room_media_version"] = 1
                     ctx["room_program_version"] = 1
                     ctx["combined_control_version"] = 1

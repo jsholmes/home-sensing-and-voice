@@ -53,6 +53,8 @@ For an [exit path](apps/voice/NATIVE_ASSIST.md#bathroom-path), run `test_exit_pa
 
 For [movie volume defaults](apps/voice/NATIVE_ASSIST.md#movie-volume-by-app), run `test_movie_levels` and check the temporary HA store using `check_assist_core.py`. A saved app preference must never send a receiver command on its own.
 
+For [native fades and excluded rooms](apps/voice/NATIVE_ASSIST.md#fading-lights-and-preserving-rooms), run `test_light_scope` and `test_review_repairs`. Keep the duration and exceptions tied to speech. Require a fresh independent review for whole-home changes. Distinguish reported state, an accepted transition and a physical observation.
+
 For [lighting memory](apps/voice/NATIVE_ASSIST.md#lighting-memory), simulate saved looks, a changed light roster, spoken overrides and an expired undo with `test_lighting_memory`. Include the private storage check in `check_assist_core.py`. A lighting snapshot never authorizes changes to another device class.
 
 For [receiver audio](apps/voice/NATIVE_ASSIST.md#sound-for-a-movie-or-console) test the real binding on synthetic console and player routes with `test_receiver`. A read of the active source cannot establish that a game launched. A mute command never implies permission to switch inputs, unmute above a limit or pause playback.

@@ -183,6 +183,8 @@ class House:
         return snapshot(self.hass, self.policy, only)
 
     def prepare(self, requests):
+        if isinstance(requests, light_memory.LightRequest):
+            return requests.resolve(self)
         return plan(self.points(), requests, self.here, self.aliases)
 
     def compile(self, steps):
@@ -435,7 +437,9 @@ class House:
             if (
                 result["confirmed"] == result["targets"]
                 or failed
-                or all(s.kind == "scene" or s.action == "stop" for s in steps)
+                or all(
+                    s.kind == "scene" or s.action in ("stop", "fade_out") for s in steps
+                )
                 or n == 7
             ):
                 return result
@@ -504,7 +508,8 @@ class HouseholdTurn:
                 and self.origin
                 and not (
                     name == "room_lighting"
-                    and args.get("action") in ("undo", "list", "preview")
+                    and args.get("action")
+                    in ("undo", "list", "preview", "preview_except")
                 )
             ):
                 house.lighting.receipts.pop(self.origin, None)

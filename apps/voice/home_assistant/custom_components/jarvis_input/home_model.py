@@ -103,6 +103,7 @@ class Step:
     review: bool
     partner: Point | None = None
     fixed: tuple[str, ...] = ()
+    preserved: tuple[tuple[str, str, str, str], ...] = ()
 
     def describe(self):
         names = [f"{p.room} / {p.name}" for p in self.targets]
@@ -111,6 +112,12 @@ class Step:
             value += f" with {self.partner.room} / {self.partner.name}"
         if self.fixed:
             value += f" (leaving {len(self.fixed)} fixed lights alone)"
+        if self.preserved:
+            rooms = ", ".join(sorted({r for r, *_ in self.preserved}))
+            return (
+                f"Leave {rooms} untouched. Turn off {len(names)} other Lutron lights. Separate switches stay unchanged. Targets — "
+                + ", ".join(names)
+            )
         return f"{self.action} {self.kind}{value} — " + ", ".join(names)
 
     def fingerprint(self):
@@ -119,6 +126,7 @@ class Step:
             self.kind,
             self.action,
             self.value,
+            self.preserved,
             self.fixed,
             tuple(
                 (

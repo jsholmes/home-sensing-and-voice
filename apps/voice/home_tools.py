@@ -50,6 +50,9 @@ For a complex routine, inspect available devices/scenes first. Do not invent eff
 A plan awaiting approval did nothing. Say it needs approval in Jarvis Paired Input
 in Home Assistant within two minutes. Never claim an action happened unless ok.
 For sent, partial or unconfirmed distinguish exactly what was confirmed. Unknown isn't off.
+For lights, report only the state Home Assistant shows, even on a repeat request.
+Readback cannot prove visible light or diagnose a fault. If the speaker reports a
+discrepancy, acknowledge it without guessing a cause.
 {PLAYER_WAKE}Do not infer TV commands from dialogue or background media.
 Use open_app only to open an installed app by name. If not_found, say it is missing from this player’s app list. The Apple TV movie search cannot find or install apps. For installation suggest the App Store on the TV. No purchases, PIN entry, raw keys or player-only sleep.
 Skip is one standard step. Report sent as sent, not verified. Never retry a write.
@@ -499,6 +502,88 @@ No delayed actions. Never invent a saved name. Report when a look has to be save
 """
 
 
+SCOPED_LIGHT_RULES = """
+Use room_lighting alone with ONLY an action for these requests. The speaker's words supply every room and the duration. Never substitute home_control or an instant change.
+"Fade this room to dark over ten minutes" is fade_out. Supports 1 to 600 seconds for lit native dimmers here. Report requested duration and any skipped switches. Sent does not confirm darkness.
+"Turn off every light except the nursery and kitchen" is off_except. One to four named rooms. A preview is preview_except. This always needs separate Home Assistant admin review before changes. An unknown exception means nothing should change.
+"""
+
+SCOPED_LIGHT_ACTIONS = ("off_except", "preview_except", "fade_out")
+
+
+def scoped_lights(text):
+    """Only the live utterance can supply the list of exceptions or duration."""
+    if not isinstance(text, str) or len(text) > 170:
+        return
+    s = " ".join(text.casefold().strip().rstrip("!?.").split())
+    s = re.sub(
+        r"^(?:(?:hey jarvis|jarvis|please|can you|could you|would you|will you),? )+",
+        "",
+        s,
+    )
+    s = re.sub(r"(?:,? (?:please|thanks|for me))+$", "", s)
+    if m := re.fullmatch(
+        r"fade (?:out |down )?(?:the |this |my )?(?:room|lights(?: in (?:here|this room))?|lighting)(?: (?:out|down|off|(?:down )?to (?:dark|black|zero|0|off)))? over (?:the next )?([a-z0-9 ]{1,45})",
+        s,
+    ):
+        # Never convert a bare 'fade' to a blackout without a spoken endpoint.
+        amount = duration_seconds(m[1])
+        if (
+            re.search(r"\b(?:out|off|dark|black|zero|0)\b", s.partition(" over ")[0])
+            and amount
+            and 1 <= amount <= 600
+        ):
+            return dict(action="fade_out", seconds=amount)
+        return
+    s = re.sub(
+        r"^(?:show me |tell me )?what would happen if you (turned|switched) off ",
+        r"preview \1 off ",
+        s,
+    )
+    s = re.sub(r",? but leave (.+) (?:alone|untouched)$", r" except \1", s)
+    m = re.fullmatch(
+        r"(preview )?(?:(?:turn|turning|switch|switching|shut|shutting|(?<=preview )turned|(?<=preview )switched) off (?:every light|all (?:the )?lights)|(?:turn|switch|shut) (?:every light|all (?:the )?lights) off)(?: (?:in the (?:whole )?house|everywhere))? (?:except(?: for)?|but)(?: in)? ([a-z0-9 ,-]+)",
+        s,
+    )
+    if not m:
+        return
+    names = [r.removeprefix("the ") for r in re.split(r", (?:and )?| and ", m[2])]
+    if (
+        1 <= len(names) <= 4
+        and len(set(names)) == len(names)
+        and all(
+            re.fullmatch(r"[a-z][a-z0-9-]*(?: [a-z0-9-]+){0,4}", n)
+            and len(n) <= 40
+            and not re.search(
+                r"\b(?:then|when|if|unless|or|not|except|all|house|everything|every|other|everywhere|without|after|before|everybody|only|but|including|leave|alone|untouched|and|also|off|turn|switch|keep|shut)\b",
+                n,
+            )
+            for n in names
+        )
+    ):
+        return dict(action="preview_except" if m[1] else "off_except", rooms=names)
+
+
+def scoped_light_intent(text):
+    if not isinstance(text, str):
+        return False
+    s = " ".join(text.casefold().split())
+    return bool(
+        re.search(r"\b(?:lights?|lamps?|lighting|dimmers?|room|dark|black)\b", s)
+        and re.search(
+            r"\b(?:fades?|fading|except|excluding|apart from|other than|all but|over (?:the next )?(?:\d+|[a-z]+) (?:second|minute)s?)\b",
+            s,
+        )
+        or re.search(
+            r"\b(?:every light|all (?:the )?lights|lights everywhere|everything)\b", s
+        )
+        and re.search(
+            r"\b(?:but|except|excluding|apart from|other than|leave|leaving|keep|save|skip)\b",
+            s,
+        )
+    )
+
+
 def lighting_request(text, area):
     if (
         not isinstance(text, str)
@@ -507,6 +592,8 @@ def lighting_request(text, area):
         or re.search(r"[^A-Za-z0-9 ’'.,!?-]", text)
     ):
         return
+    if scoped_light_intent(text):
+        return scoped_lights(text)
     text = " ".join(re.sub("[,!.?]", " ", text.casefold().replace("’", "'")).split())
     text = re.sub(
         r"^(?:(?:hey jarvis|jarvis|please|ok|can you|could you|will you|would you|go ahead and) )+",
@@ -604,7 +691,7 @@ def lighting_request(text, area):
 
 def protects_lighting_request(text, area):
     """An ambiguous or negative look request cannot authorize a different tool."""
-    if lighting_request(text, area):
+    if scoped_light_intent(text) or lighting_request(text, area):
         return True
     if not isinstance(text, str):
         return False
@@ -628,6 +715,8 @@ def lighting_effect(text, area, args):
     ):
         return
     normalized = {k: " ".join(v.strip().casefold().split()) for k, v in args.items()}
+    if expected["action"] in SCOPED_LIGHT_ACTIONS:
+        return expected if normalized == {"action": expected["action"]} else None
     if normalized.get("room") in ("here", "this room", area.casefold()):
         normalized.pop("room")
     if normalized == {"action": "preview"} and expected.get("action") == "preview":

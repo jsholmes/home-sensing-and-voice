@@ -759,6 +759,15 @@ def verified(call, area):
         call.get("layer") != "adapter"
         or call.get("name") != "home_control"
         or call.get("state") != "returned"
+    ):
+        return None
+    return verified_control(args, result, area)
+
+
+def verified_control(args, result, area):
+    """Check a paired home_control receipt against the requested steps."""
+    if (
+        not label(area)
         or not isinstance(result, dict)
         or result.get("status") != "ok"
         or not isinstance(args, dict)

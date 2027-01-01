@@ -11,9 +11,11 @@ from wyoming.event import Event, async_read_event, async_write_event
 
 if __package__:
     from . import home_tools, room_program
+    from .room_skills import verified_control
 else:
     import home_tools
     import room_program
+    from room_skills import verified_control
 
 ROOM = {
     "type": "string",
@@ -307,6 +309,7 @@ class Tools:
         self.viewing = False
         self.startup = False
         self.lighting = False
+        self.scoped_lights = False
         self.receiver = False
         self.handoff = False
         self.position = False
@@ -315,6 +318,7 @@ class Tools:
         self.film = False
         self.movie = False
         self.movie_ack = None
+        self.light_readback = None
         self.startup_ack = None
         self.panel = False
         self.shutdown_ack = None
@@ -422,6 +426,20 @@ class Tools:
         self.lighting = True
         self.specs.append(home_tools.LIGHTING)
 
+    def enable_scoped_lights(self):
+        if not self.lighting or self.scoped_lights:
+            return
+        index = self.specs.index(home_tools.LIGHTING)
+        spec = copy.deepcopy(home_tools.LIGHTING)
+        spec["parameters"]["properties"]["action"]["enum"].extend(
+            home_tools.SCOPED_LIGHT_ACTIONS
+        )
+        spec["description"] += (
+            " For a local fade to dark over time or all lights off except named rooms, send action alone (fade_out, off_except or preview_except)."
+        )
+        self.specs[index] = spec
+        self.scoped_lights = True
+
     async def lighting_operation(self, args):
         if (
             not self.lighting
@@ -439,6 +457,11 @@ class Tools:
         self.used = True
         if not bound or not self.turn.paired.is_set() or self.turn.finished.is_set():
             return {"status": "need_explicit_request", "dispatched": False}
+        if (
+            bound["action"] in home_tools.SCOPED_LIGHT_ACTIONS
+            and not self.scoped_lights
+        ):
+            return {"status": "blocked", "dispatched": False}
         return await self._exchange("room_lighting", bound, "room_lighting")
 
     def enable_receiver(self):
@@ -1306,6 +1329,20 @@ class Tools:
         else:
             if trace:
                 trace.end(service, result)
+            if (
+                name == "home_control"
+                and len(args["steps"]) == 1
+                and args["steps"][0]["kind"] == "light"
+                and result.get("dispatched") is not False
+            ):
+                # Check the binding before removing it from the model's result.
+                skill = verified_control(args, result, self.area)
+                if (
+                    skill
+                    and skill.plan.kind == "light"
+                    and skill.plan.rooms == (self.area,)
+                ):
+                    self.light_readback = (skill.plan.action, skill.count)
             result = public_result(result)
         label = (
             status

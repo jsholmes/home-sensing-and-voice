@@ -668,6 +668,11 @@ class LiveBridge(Bridge):
                     ):
                         turn.tools.enable_lighting()
                         if (
+                            type(ctx.get("scoped_lights_version")) is int
+                            and ctx["scoped_lights_version"] == 1
+                        ):
+                            turn.tools.enable_scoped_lights()
+                        if (
                             type(ctx.get("exit_path_version")) is int
                             and ctx["exit_path_version"] == 1
                         ):

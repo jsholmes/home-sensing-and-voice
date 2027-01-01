@@ -714,6 +714,8 @@ async def generate(
             request["instructions"] += home_tools.EXIT_RULES
         if getattr(tools, "lighting", False) is True:
             request["instructions"] += home_tools.LIGHTING_RULES
+            if getattr(tools, "scoped_lights", False) is True:
+                request["instructions"] += home_tools.SCOPED_LIGHT_RULES
         if getattr(tools, "receiver", False) is True:
             request["instructions"] += home_tools.RECEIVER_RULES
         if getattr(tools, "position", False) is True:
@@ -845,9 +847,21 @@ async def generate(
             ack = None
             if len(calls) == 1:
                 name = calls[0].get("name")
+                light = getattr(tools, "light_readback", None)
                 end = getattr(tools, "shutdown_ack", None)
                 start = getattr(tools, "startup_ack", None)
-                if name == "viewing_session" and end in (
+                if (
+                    name == "home_control"
+                    and looked_up == 1
+                    and isinstance(light, tuple)
+                ):
+                    state, targets = light
+                    if state in ("on", "off"):
+                        subject = (
+                            "The light shows" if targets == 1 else "The lights show"
+                        )
+                        ack = f"{subject} as {state}."
+                elif name == "viewing_session" and end in (
                     "Done.",
                     "Switching off.",
                     "Already off.",

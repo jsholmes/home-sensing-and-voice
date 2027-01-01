@@ -753,6 +753,67 @@ async def verify_lighting_store(hass, folder):
         assert (await exit_path.handle(turn, dict(action="forget")))["forgotten"]
         assert not (await paths().read(turn))
     print("Private path preview, save, reload and forget passed")
+    # Confirm the installed transition schema and both routes using an empty
+    # Core instance and mock services. No existing light registry is involved.
+    from dataclasses import replace
+    from homeassistant.components import light as lamp
+    from homeassistant.components.light import LightEntityFeature
+    from jarvis_input.home_graph import as_point
+    import voluptuous as vol
+
+    request_schema = vol.Schema(lamp.LIGHT_TURN_OFF_SCHEMA)
+    cfg["house_scope"] = True
+    turn.assist = home_assist.Assist(hass, Context(), "synthetic")
+    origin = as_point(
+        eid="light.native",
+        platform="lutron",
+        room="Study",
+        name="Local",
+        friendly="Study Local",
+        device_class=None,
+        state="on",
+        attributes={
+            "supported_color_modes": ["brightness"],
+            "supported_features": LightEntityFeature.TRANSITION,
+            "brightness": 120,
+        },
+        identity="origin",
+        house=True,
+    )
+    protected = replace(
+        origin, eid="light.protected", room="Gallery", identity="protected"
+    )
+    roster = [origin, protected]
+    house.points = lambda only=None: [
+        p for p in roster if only is None or p.eid in only
+    ]
+    calls = []
+
+    async def simulated(domain, service, data, **kw):
+        assert (domain, service) == ("light", "turn_off")
+        assert data["entity_id"] == [origin.eid] and origin.eid in house.busy
+        calls.append(data)
+        if "transition" in data:
+            assert (
+                request_schema({"transition": data["transition"]})["transition"] == 600
+            )
+        else:
+            roster[0] = replace(origin, state="off")
+
+    with (
+        patch.object(type(hass.services), "has_service", return_value=True),
+        patch.object(type(hass.services), "async_call", side_effect=simulated),
+    ):
+        proof = await light_memory.handle(turn, dict(action="fade_out", seconds=600))
+        assert proof["status"] == "sent" and proof["completion_verified"] is False
+        assert len(calls) == 1 and "transition" in calls[0]
+        proof = await light_memory.handle(
+            turn, dict(action="off_except", rooms=["gallery"])
+        )
+        assert proof["status"] == "approval_required" and len(calls) == 1
+        reviewed = await house.decide(house.review.get()[0], True, Context())
+        assert reviewed["status"] == "ok" and len(calls) == 2 and roster[1] == protected
+    print("Core native 600 second fade and approved room exclusion passed")
     print("Private lighting store, reload, level preview and forget passed")
 
 

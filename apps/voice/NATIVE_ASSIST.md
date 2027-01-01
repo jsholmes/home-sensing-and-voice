@@ -29,6 +29,8 @@ This extension to [paired tools](PAIRED_TOOLS.md) gives the realtime model a sma
 5. Before an effect, the adapter validates every step, checks the service and rechecks the resolved plan. The [Home Assistant Assist API](https://developers.home-assistant.io/docs/core/llm/) handles eligible intents only when its own target resolver yields exactly the requested device set. Other supported actions use predefined HA services pinned to the resolved entity IDs. A failure after dispatch blocks retries. The admin LLM API is never exposed.
 6. Home Assistant state feedback distinguishes a confirmed change, a partial result, a request sent without confirmation and an unknown outcome. Scene activation proves only that a request was sent. A shade may still be moving. Within a device plan, commands run in order. An independent TV action can run concurrently. Check the result for each target before making another request.
 
+For a single local room light group switched on or off in one tool round, the bridge requests a short, fixed reply when the bound receipt confirms every target. It reports the state shown by Home Assistant. This cannot establish visible light or explain a hardware fault. Partial results and combined commands keep their individual explanations.
+
 ### Lights or shades together with TV playback
 
 “Turn off the study lights and resume the lounge TV” is one request. A paired, area-aware adapter advertising `combined_control_version` 1 can accept exactly one `home_control` and one `television` proposal in the same response. Do any reads first. Only room lights (on, off, brightness), shades (open, close, position) and pause or resume on an active, paired Apple TV qualify. The limit is 24 targets including the TV. Conditions, ordered routines, whole-house changes and actions requiring separate approval are outside this path.
@@ -170,6 +172,14 @@ App names must resolve uniquely at use time. Mute, source checks, verified
 readback and manual adjustments take precedence. A changed receiver or
 room does not inherit these preferences. To roll back, restore both peers
 and remove the new module from the old adapter. Retain the private store.
+
+### Fading lights and preserving rooms
+
+A paired adapter advertising `scoped_lights_version` 1 accepts these additional `room_lighting` requests. The bridge binds the duration and all room names to the complete current utterance. The model supplies only an action. A partial or ambiguous request cannot authorize an instant off or whole-house fallback.
+
+- “Fade the room to dark over ten minutes.” The adapter asks lit Lutron dimmers in this room for one native transition lasting 1–600 seconds. It checks for a stable roster of up to 24 lights. An unavailable lamp or missing transition capability on an active dimmer stops the plan. Off lamps and fixed switches stay alone. A receipt confirms dispatch only. To override the transition, request a specific new brightness or use the physical dimmer. There is no later job to cancel.
+- “Preview turning off all lights except the nursery.” Reports a target count and exact protected areas. It creates no approval.
+- “Turn off every light except the nursery and study.” Requires house scope and one to four distinct, named areas with registered Lutron lights. A configured room alias may identify an area. Unknown or ambiguous areas, groups, missing assignments or duplicate identities stop the request. The separate Home Assistant administrator must review the named exceptions and other light targets within two minutes. Approval rechecks the roster, permissions, identities, current targets and configuration, then submits one pinned light command. Separate switches, keypads, scenes and other domains are excluded.
 
 ### Lighting memory
 

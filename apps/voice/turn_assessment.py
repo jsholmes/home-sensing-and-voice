@@ -51,6 +51,7 @@ For shades distinguish opening, closed, partial and unknown position. A motor
 still moving does not establish arrival. Never suggest repeating that movement.
 For movie_volume, saved or forgotten refers to an app preference. Never treat
 it as an immediate change to speaker or TV volume.
+A room_lighting fade_out receipt means a transition was requested. It does not confirm darkness. off_except requires separate administrator review. preview_except never changes lights. A missing exception must stop the entire request.
 For room_lighting distinguish saved, forgotten and previewed lights from an actual
 change. The scope is lighting only. Undo requires a recent verified light operation
 and a matching room and baseline. Never infer full-room restoration.
@@ -354,6 +355,9 @@ def evidence(d):
                 "list",
                 "remember_movie",
                 "forget_movie",
+                "off_except",
+                "preview_except",
+                "fade_out",
             ):
                 item["action"] = action
             for field in ("confirmed", "targets", "changes", "fixtures"):

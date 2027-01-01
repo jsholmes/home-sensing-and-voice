@@ -1,4 +1,4 @@
-"""Two feedback regressions. No providers, recordings, devices or real actions."""
+"""Feedback regressions. No providers, recordings, devices or real actions."""
 
 import json
 import sys
@@ -14,9 +14,11 @@ import test_native_house  # registers the pure fixture package
 import turn_assessment as quality
 from diagnostics import Record
 from live import Turn
-from live_session import tool_outputs
+from live_session import generate, tool_outputs
 from test_household import Household, snapshot
+from test_live import Provider
 from test_paired_tools import call
+from test_room_skills import Plan, receipt
 
 
 def trace(n=1):
@@ -26,7 +28,7 @@ def trace(n=1):
     return r
 
 
-class PlaybackTests(unittest.IsolatedAsyncioTestCase):
+class PairedReplies(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.turn = Turn(1, True, False)
         self.turn.trace = trace()
@@ -48,6 +50,64 @@ class PlaybackTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(live_tools, "async_write_event", write))
         self.enterContext(patch.object(live_tools, "async_read_event", read))
 
+
+class LightReplyTests(PairedReplies):
+    async def light_reply(self, action, result):
+        self.tools.area = "Fixture A"
+        self.handler.return_value = result
+        peer = Provider()
+        args = {"steps": [dict(kind="light", action=action, room="here")]}
+        peer.done([call("home_control", args=args)])
+        peer.delta()
+        peer.done()
+        await generate(
+            peer,
+            {},
+            self.turn.offer,
+            self.turn.mark,
+            tools=self.tools,
+            background="The lights showed as on earlier.",
+        )
+        self.handler.assert_awaited_once_with("home_control", args)
+        self.assertNotIn("_binding", str(peer.sent))
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
+        return peer.sent[-1]["response"]
+
+    async def test_light_command_reports_only_verified_state(self):
+        result = receipt(Plan("Fixture A", "light", "on", ("Fixture A",)))
+        result["steps"][0]["name"] = "Untrusted label"
+        reply = await self.light_reply("on", result)
+        self.assertIn(
+            'Speak exactly "The light shows as on." and nothing else.',
+            reply["instructions"],
+        )
+        self.assertNotIn("Untrusted label", reply["instructions"])
+        self.assertEqual(reply["tools"], [])
+
+    async def test_current_group_readback_supersedes_history(self):
+        result = receipt(Plan("Fixture A", "light", "off", ("Fixture A",)))
+        result.update(targets=3, confirmed=3)
+        result["steps"][0].update(targets=3, sent=3, confirmed=3)
+        reply = await self.light_reply("off", result)
+        self.assertIn('Speak exactly "The lights show as off."', reply["instructions"])
+
+    async def test_partial_lighting_keeps_the_individual_results(self):
+        step = dict(
+            kind="light", action="off", room="Fixture A", targets=2, sent=2, confirmed=1
+        )
+        result = dict(status="partial", targets=2, confirmed=1, steps=[step])
+        reply = await self.light_reply("off", result)
+        self.assertNotIn("Speak exactly", reply["instructions"])
+        self.assertIn("distinguish exactly what was confirmed", reply["instructions"])
+        self.assertIn("without guessing a cause", reply["instructions"])
+
+    async def test_ok_for_a_different_action_is_not_confirmation(self):
+        result = receipt(Plan("Fixture A", "light", "off", ("Fixture A",)))
+        reply = await self.light_reply("on", result)
+        self.assertNotIn("Speak exactly", reply["instructions"])
+
+
+class PlaybackTests(PairedReplies):
     async def test_group_refusal_reads_same_room_without_touching_speakers(self):
         group = ["media_player.example", "media_player.other"]
         players = Mock(

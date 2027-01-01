@@ -109,6 +109,7 @@ def tools_for(profile="cinema", *, media=True):
     tools.enable_receiver()
     tools.enable_movie_levels()
     tools.enable_lighting()
+    tools.enable_scoped_lights()
     tools.enable_exit()
     tools.enable_position()
     tools.enable_handoff()
@@ -304,7 +305,11 @@ def supported(tools, calls, words):
             return "speech"
     if tools.movie_levels and changes and home_tools.preference_intent(words):
         return "speech"
-    if tools.lighting and changes and home_tools.lighting_request(words, tools.area):
+    if (
+        tools.lighting
+        and changes
+        and home_tools.protects_lighting_request(words, tools.area)
+    ):
         return "speech"
     if tools.position and changes and home_tools.position_request(words, tools.area):
         return "speech"
