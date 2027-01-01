@@ -95,6 +95,32 @@ class Exit(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await self.ask())["already"])
         self.assertEqual(self.log.count("view-end apple_tv"), 1)
 
+    async def test_slow_status_does_not_start_the_path(self):
+        await self.teach()
+        self.level(0, 4)
+        with patch.object(exit_path, "clock", side_effect=[0, 3.1, 3.2]):
+            result = await self.ask()
+        self.assertEqual(result["status"], "expired")
+        self.assertEqual(self.point_level(), 4)
+        self.assertFalse(self.events)
+        self.assertEqual(self.log, ["view-status"])
+
+    async def test_timeout_and_late_receipts_never_skip_a_shutdown_precondition(self):
+        await self.teach()
+        self.level(0, 4)
+        with patch.object(exit_path.lights, "illuminate", side_effect=TimeoutError):
+            result = await self.ask()
+        self.assertEqual(
+            (result["stage"], result["shutdown_requested"]), ("lights", False)
+        )
+        with patch.object(exit_path, "clock", side_effect=[0, 0.51, 3.2]):
+            late = await self.ask()
+        self.assertEqual(late["status"], "partial")
+        self.assertTrue(late["path_lit"])
+        self.assertFalse(late["shutdown_requested"])
+        self.assertEqual(self.events, [("turn_on", 1)])
+        self.assertEqual(self.log, ["view-status", "view-status"])
+
     async def test_block_lost_light_or_changed_source_and_keep_light(self):
         await self.teach()
         self.level(0, 9)

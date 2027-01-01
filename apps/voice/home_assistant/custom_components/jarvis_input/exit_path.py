@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 from time import monotonic as clock
 from . import light_memory as lights, viewing
 from .home_model import Refusal
 
 require = lights.require
 TTL = 120
+# The link permits 9 seconds. Keep the whole 5.65-second controller window
+# plus scheduling margin. Never start lighting on the last fraction of a second.
+CUTOFF = 8.5
+SHUTDOWN = 5.85
+MIN_LIGHT = 0.85
 
 
 class Paths(lights.Book):
@@ -41,6 +47,7 @@ def details(targets, values):
 
 
 async def handle(turn, args):
+    deadline = clock() + CUTOFF
     action = args.get("action")
     require(
         set(args) == {"action"}
@@ -116,7 +123,18 @@ async def handle(turn, args):
                 )
             # Apply increases only. Preserve a brighter state, never touch unselected lamps.
             wanted = {k: max(v, lights.level(targets[k])) for k, v in existing.items()}
-            result = await lights.illuminate(turn, step, targets, wanted, remote=True)
+            reserve = SHUTDOWN if action == "end" and source != "off" else 0
+            remaining = deadline - clock() - reserve
+            require(remaining >= MIN_LIGHT, "expired")
+            try:
+                async with asyncio.timeout(remaining):
+                    result = await lights.illuminate(
+                        turn, step, targets, wanted, remote=True
+                    )
+            except TimeoutError:
+                return dict(
+                    status="unconfirmed", stage="lights", shutdown_requested=False
+                )
             if result.get("status") != "ok":
                 return dict(
                     status="unconfirmed", stage="lights", shutdown_requested=False
@@ -152,6 +170,14 @@ async def handle(turn, args):
                     )
 
                 guarded.check = check
+                if deadline - clock() < SHUTDOWN:
+                    return dict(
+                        status="partial",
+                        stage="shutdown",
+                        path_lit=True,
+                        shutdown_requested=False,
+                        reason="expired",
+                    )
                 reply = await viewing.session(guarded, end, held=held, expected=source)
             except Refusal as exc:
                 return dict(

@@ -204,7 +204,6 @@ class Channel:
                                 "viewing_session",
                                 "room_lighting",
                                 "movie_volume",
-                                "exit_path",
                                 "tv_position",
                                 "tv_volume",
                             )

@@ -1091,7 +1091,6 @@ class Tools:
                     "combined_control",
                     "viewing_session",
                     "tv_volume",
-                    "exit_path",
                     "movie_volume",
                     "room_lighting",
                     "tv_position",
