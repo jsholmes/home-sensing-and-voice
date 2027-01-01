@@ -708,9 +708,70 @@ async def verify_lighting_store(hass, folder):
     print("Private lighting store, reload, level preview and forget passed")
 
 
+async def verify_movie_store(hass, folder):
+    from homeassistant.helpers.storage import Store
+    from jarvis_input import movie_levels
+    from unittest.mock import patch
+
+    item = "jarvis_input.movie_levels.synthetic"
+
+    def book():
+        return movie_levels.Preferences(
+            Store(hass, 1, item, private=True, atomic_writes=True)
+        )
+
+    origin = ("example", "speaker", "Cinema")
+    cfg = dict(
+        device_id=origin[0],
+        satellite_id=origin[1],
+        room=origin[2],
+        playback=True,
+        lights=True,
+        follow_device_area=True,
+        native_assist=True,
+    )
+    house = home_runtime.House(hass, cfg, lambda: None)
+    turn = SimpleNamespace(house=house, origin=origin, check=lambda: None)
+    route = SimpleNamespace(
+        room=origin[2],
+        movie=62,
+        ceiling=65,
+        device="synthetic-device",
+        mac="synthetic-receiver",
+    )
+    ids = ("media_player.trial", "remote.trial")
+    held = (ids, None, route, 3)
+    hass.states.async_set(ids[0], "idle", dict(source_list=["Netflix"]))
+    house.movie_levels = book()
+    with patch.object(movie_levels.viewing, "resources", return_value=held):
+        saved = await movie_levels.handle(
+            turn, dict(action="save", app="Netflix", level=54)
+        )
+        assert saved["saved"]
+        f = Path(folder) / ".storage" / item
+        assert f.is_file() and not f.stat().st_mode & 0o077
+        assert not any(
+            t in f.read_text() for t in ("Netflix", route.device, route.mac, ids[0])
+        )
+        house.movie_levels = book()
+        with house.reserve(ids):
+            assert await movie_levels.target(turn, held, dict(app="Netflix")) == 54
+            assert (
+                await movie_levels.target(turn, held, dict(app="Netflix", volume=57))
+                == 57
+            )
+        assert (await movie_levels.handle(turn, dict(action="forget", app="Netflix")))[
+            "forgotten"
+        ]
+        assert not await book().load()
+    hass.states.async_remove(ids[0])
+    print("Private movie levels, storage reload, temporary override and forget passed")
+
+
 async def run(folder):
     assert stt.PairedInput.supported_languages == ["en"]
     hass = await empty_home(folder)
+    await verify_movie_store(hass, folder)
     await verify_lighting_store(hass, folder)
     await verify_continuation(hass)
     await verify_overlap(hass)

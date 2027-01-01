@@ -657,6 +657,11 @@ class LiveBridge(Bridge):
                         and ctx["movie_night_version"] == 1
                     ):
                         turn.tools.enable_movie()
+                        if (
+                            type(ctx.get("movie_volume_version")) is int
+                            and ctx["movie_volume_version"] == 1
+                        ):
+                            turn.tools.enable_movie_levels()
                     if (
                         type(ctx.get("lighting_version")) is int
                         and ctx["lighting_version"] == 1

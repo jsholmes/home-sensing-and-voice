@@ -50,6 +50,17 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 atomic_writes=True,
             )
         )
+        from .movie_levels import Preferences
+
+        house.movie_levels = Preferences(
+            Store(
+                hass,
+                1,
+                f"jarvis_input.movie_levels.{entry.entry_id}",
+                private=True,
+                atomic_writes=True,
+            )
+        )
         paired.house = house
         hass.data.setdefault(DOMAIN, {})[entry.entry_id] = house
 
@@ -184,6 +195,8 @@ class PairedInput(stt.SpeechToTextEntity):
                         if version == 3 and ctx.get("tv_volume_version") == 1:
                             ctx["receiver_version"] = 1
                         if version == 3 and self.policy.get("lights") is True:
+                            if ctx.get("tv_volume_version") == 1:
+                                ctx["movie_volume_version"] = 1
                             ctx["movie_night_version"] = 1
                 ctx["temperature_area"] = voice_area.temperature_label(
                     room, self.policy

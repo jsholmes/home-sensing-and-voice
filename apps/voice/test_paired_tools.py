@@ -406,6 +406,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         combined=False,
         tv_audio=None,
         viewing=None,
+        level=None,
         movie=None,
         receiver=None,
         lighting=None,
@@ -424,6 +425,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             combined_control_version=1 if combined else None,
             tv_volume_version=tv_audio,
             viewing_version=viewing,
+            movie_volume_version=level,
             movie_night_version=movie,
             receiver_version=receiver,
             lighting_version=lighting,
@@ -673,6 +675,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             media_programs=True,
             tv_audio=1,
             viewing=3,
+            level=1,
             movie=1,
         )
         fx.return_value = dict(
@@ -682,6 +685,8 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         peer = self.peers[0]
         await asyncio.wait_for(peer.answer.wait(), 1)
         req = peer.sent[-1]["response"]
+        self.assertIn("movie_volume", {x["name"] for x in req["tools"]})
+        self.assertIn("Use movie_volume alone", req["instructions"])
         self.assertIn("movie_night", {x["name"] for x in req["tools"]})
         self.assertIn("movie_night start", req["instructions"])
         peer.queue.put_nowait(
@@ -762,6 +767,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("open_app", step_fields["action"]["enum"])
         self.assertIn("room_program", specs)
         self.assertNotIn("tv_position", specs)
+        self.assertNotIn("movie_volume", specs)
         self.assertNotIn("room_lighting", specs)
         self.assertNotIn("movie_night", specs)
         self.assertIn("stopwatch", specs)
