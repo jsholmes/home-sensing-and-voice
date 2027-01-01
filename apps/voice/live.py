@@ -39,6 +39,7 @@ if __package__:
     from .live_tools import Tools, server_context
     from .music_catalog import Catalog
     from .realtime import CUE, MODEL, Bridge, info
+    from .public_lookup import PublicLookup
     from .video_catalog import VideoCatalog
     from .voice_level import SpeechLevel, checked_gain
 else:
@@ -56,6 +57,7 @@ else:
     from live_tools import Tools, server_context
     from music_catalog import Catalog
     from realtime import CUE, MODEL, Bridge, info
+    from public_lookup import PublicLookup
     from video_catalog import VideoCatalog
     from voice_level import SpeechLevel, checked_gain
 
@@ -204,6 +206,7 @@ class LiveBridge(Bridge):
                 self.learning = Learning(cfg["learning_dir"])
             except Exception as exc:
                 print("Learning storage unavailable", type(exc).__name__, flush=True)
+        self.public_lookup = PublicLookup.configured(key, cfg)
         self.primary = DeviceSession(cfg, key, self.journal)
         self.sessions = {cfg["device"]: self.primary}
         self.info = copy.deepcopy(LIVE_INFO)
@@ -478,7 +481,11 @@ class LiveBridge(Bridge):
                     screen_followup=turn.rolling and "followup" in turn.times,
                 )
             if answered:
-                if turn.tools and turn.tools.completed_locally:
+                if turn.tools and turn.tools.looked_on_web:
+                    # Do not retain web tool results on a device-capable socket.
+                    # As usual, the next turn can recover prior spoken dialogue.
+                    turn.session.provider.discard()
+                elif turn.tools and turn.tools.completed_locally:
                     # Discard the unsent draft and rebuild from the verified receipt next time.
                     turn.session.provider.discard(
                         cancel=turn.trace.data["learning"]["generation_started"]
@@ -591,6 +598,8 @@ class LiveBridge(Bridge):
                         panel=ctx["viewing_version"] == 2,
                         startup=ctx["viewing_version"] == 3,
                     )
+                if native and origin and origin[2] and self.tls:
+                    turn.tools.enable_lookup(self.public_lookup)
                 nearby = ctx.get("related_rooms")
                 if (
                     native

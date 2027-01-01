@@ -262,6 +262,8 @@ class Tools:
         self.catalog = catalog
         self.native = native
         self.video = video if native and playback else None
+        self.lookup = None
+        self.looked_on_web = False
         self.video_lookups = 0
         self.specs = [
             *(home_tools.SPECS if native else [LIGHTS]),
@@ -333,6 +335,11 @@ class Tools:
             pass
         self.broken = True
         return False
+
+    def enable_lookup(self, lookup):
+        if lookup is not None and self.lookup is None and self.native and self.area:
+            self.lookup = lookup
+            self.specs.append(home_tools.PUBLIC_LOOKUP)
 
     def enable_viewing(self, *, panel=False, startup=False):
         if not self.viewing and self.native and self.area and self.playback:
@@ -515,6 +522,8 @@ class Tools:
         return await self._exchange("combined_control", args, "combined_control")
 
     async def invoke(self, name, args):
+        if self.looked_on_web:
+            return {"status": "blocked"}
         if self.broken or self.sequence >= 5 or not isinstance(args, dict):
             return {"status": "unavailable"}
         if (
@@ -541,6 +550,28 @@ class Tools:
         ):
             return {"status": "invalid"}
         args = dict(args)
+        if name == "web_lookup":
+            if (
+                not self.lookup
+                or not self.native
+                or not self.area
+                or self.used
+                or self.sequence
+                or self.domain is not None
+                or not self.turn.paired.is_set()
+                or self.turn.finished.is_set()
+            ):
+                return {"status": "blocked"}
+            # One public query only. Never let a web result route to HA.
+            self.used = self.looked_on_web = True
+            self.domain = name
+            self.turn.mark("web_start")
+            try:
+                return await self.lookup.perform(
+                    args, (self.area, *self.related_rooms), self.turn.trace
+                )
+            finally:
+                self.turn.mark("web_end")
         # A model may still propose the legacy wake. Only a local request
         # can go through the same current-speech gate as a full service start.
         if (

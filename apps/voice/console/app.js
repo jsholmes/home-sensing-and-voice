@@ -134,6 +134,8 @@ const toolTitle = (name) =>
     shopping: "Shopping",
     timer: "Timer",
     music: "Music",
+    web_lookup: "Web search",
+    "web.sources": "Cited sources",
     "catalog.find": "Music search",
     flag_feedback: "Feedback",
   })[name] || pretty(name);
@@ -314,6 +316,33 @@ async function older(more = false) {
 function jsonFold(title, obj, open = false) {
   return `<details class="jsonfold" ${open ? "open" : ""}><summary>${esc(title)} ${icon("down", 15)}</summary>${pre(obj)}</details>`;
 }
+function webSources(calls) {
+  const urls = new Set();
+  for (const c of calls || []) {
+    if (c.name !== "web.sources" || c.layer !== "catalog" || c.result?.status !== "ok") continue;
+    if (!Array.isArray(c.result.sources)) continue;
+    for (const raw of c.result.sources.slice(0, 4)) {
+      if (typeof raw !== "string" || raw.length > 700 || !/^https:\/\/[a-z0-9.-]+(?:[/?]|$)/.test(raw)) continue;
+      try {
+        const url = new URL(raw);
+        if (!/^(?:[a-z0-9-]+\.)+[a-z]{2,24}$/.test(url.hostname) ||
+          /\.(local|internal|localhost|lan|home|arpa|ts\.net|onion|invalid)$/.test(url.hostname) ||
+          url.username || url.password || url.port || url.protocol !== "https:") continue;
+        urls.add(url.href);
+      } catch {
+        continue;
+      }
+    }
+  }
+  if (!urls.size) return "";
+  return '<div class="web-sources" aria-label="Sources for this answer"><span>Sources</span>' +
+    [...urls].slice(0, 4).map((href, idx) =>
+      '<a class="link" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" href="' +
+      esc(href) + '">' + (idx + 1) + '. ' + esc(new URL(href).hostname.replace(/^www\./, "")) +
+      ' ' + icon("link", 12) + '</a>'
+    ).join("") + '</div>';
+}
+
 function callsHtml(list) {
   if (!list?.length) return "";
   const groups = [];
@@ -659,6 +688,7 @@ function renderTurn(t) {
     ${speech("Speaker", d.user.text, "in", t.audio.in, d.user.state !== "complete" ? pretty(d.user.state) : "")}
     ${callsHtml(d.calls)}
     ${speech("Jarvis", reply, "out", t.audio.out, d.assistant.some((a) => a.state === "partial") ? "Partial" : d.outcome && d.outcome !== "answer_written" ? label(d.outcome) : "")}
+    ${webSources(d.calls)}
     <div class="retention">${icon("clock", 15)}<span>${esc(audioCopy)} ${esc(details)}</span>${t.feedback ? `<button class="link jump-comment" data-action="comment">${icon("comment", 16)} Comment</button>` : ""}</div>
    </section>
    ${t.archived ? "" : timing(d)}
