@@ -1,0 +1,35 @@
+apps/sensing/radar/browser.cjs
+  s_b8455609f46d52::t_748b9fdcb0cec7 114
+apps/sensing/radar/scenes.py
+  s_b8455609f46d52::t_81985410426894 21,33,138-143,145,159,168-192,195-196,198,205,208,224
+apps/sensing/radar/stream.py
+  s_b8455609f46d52::t_febfec8f76fa25 36-40,57-60,68-73,78,107,111
+apps/sensing/test_radar.py
+  s_b2eb0abbe00b14::t_01eb73082d767a 10-11,13-14,66,108-120,166,171-220,222-230
+docs/radar-explorer.md
+  s_b8455609f46d52::t_f680f2888857e3 13-19,48,67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "261f3576a393cef5fa41ee6f859e798444f17018",
+  "prompts": {},
+  "sessions": {
+    "s_b2eb0abbe00b14": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b908-afbf-7340-b183-5e22c08d6b5a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_b8455609f46d52": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b8d1-6a5a-73f1-9f64-077062e7d35f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
