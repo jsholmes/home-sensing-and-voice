@@ -198,6 +198,11 @@ class Channel:
                             9
                             if obj["name"] in ("room_run", "movie_night", "exit_path")
                             or (
+                                obj["name"] == "television"
+                                and isinstance(obj.get("args"), dict)
+                                and obj["args"].get("action") == "launch_title"
+                            )
+                            or (
                                 obj["name"] == "music"
                                 and isinstance(obj.get("args"), dict)
                                 and {"dim", "volume", "if_idle"}.intersection(

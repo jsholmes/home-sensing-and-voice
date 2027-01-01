@@ -634,7 +634,7 @@ async def _reserved(house, args, context, check, target, player_id, remote_id):
         not remote
         or remote.state != "on"
         or remote.attributes.get("restored")
-        or (player.state == "off" and action != "wake")
+        or (player.state == "off" and action not in ("wake", "video_apps"))
     ):
         raise Refusal("unavailable")
     if action in ("find_app", "open_store", "open_app"):
@@ -674,7 +674,23 @@ async def _reserved(house, args, context, check, target, player_id, remote_id):
     if action == "show_search":
         return await video.search(house, player_id, args["query"], context, check)
     if action == "launch_title":
-        return await video.launch(house, player_id, args, context, check)
+        binding = (target, player_id, remote_id)
+        initial = devices.get(target)
+
+        def verify_title():
+            check()
+            current = hass.states.get(remote_id)
+            if (
+                not initial
+                or house.policy["apple_tvs"].get(target) != initial
+                or resolve(house, args) != binding
+                or not current
+                or current.state != "on"
+                or current.attributes.get("restored")
+            ):
+                raise Refusal("changed")
+
+        return await video.launch(house, player_id, args, context, verify_title)
     domain, data = "media_player", {"entity_id": player_id}
     if action == "open_app":
         service = "select_source"

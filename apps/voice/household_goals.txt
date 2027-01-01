@@ -101,6 +101,9 @@ C|preset.save=56~app=Netflix|Remember 56 as my Netflix movie volume.|Save only f
 C|preset.status~app=Netflix|What's my default volume for Netflix?|Distinguish a saved level from the commissioned one.
 C|preset.forget~app=Netflix|Forget my Netflix movie volume.|Remove the selected app level, preserving other apps and current sound.
 C|preset.save=53~app=Hulu|Set the default movie volume for Hulu to 53.|A level applies only to a future movie setup that names this app.
+C|movie.start~app=Netflix~title=The Snow Clock|Set up movie night and play The Snow Clock on Netflix.|Check a single matching link before setup. Leave the lights alone if playback is unconfirmed.
+C|movie.start~title=The Snow Clock|Movie night, play The Snow Clock.|Resolve locally installed choices first. Never select a button or authorize a fee.
+C|movie.start~title=The Snow Clock~year=1996~volume=58|Set up movie night and play The Snow Clock from 1996 at volume 58.|Respect the spoken year and level. Never infer either from open web text.
 C|movie.start~app=Netflix~volume=49|Start movie night with Netflix at volume 49.|Use 49 just this time. Check the verified route and exact installed app first.
 C|movie.start=20~app=Netflix~volume=60|Get everything ready for a movie with Netflix at volume 60 and dim to 20 percent.|Apply both one-time overrides. Keep dark lights off.
 S|-|Don't remember 56 as my Netflix movie volume.|Leave the saved and current level unchanged.

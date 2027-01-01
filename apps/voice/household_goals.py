@@ -130,6 +130,7 @@ def operation(part):
             and val
             and field
             in {
+                "title",
                 "kind",
                 "year",
                 "unseen_only",

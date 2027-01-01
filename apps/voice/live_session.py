@@ -720,6 +720,8 @@ async def generate(
             request["instructions"] += home_tools.POSITION_RULES
         if getattr(tools, "movie", False) is True:
             request["instructions"] += home_tools.MOVIE_RULES
+            if getattr(tools, "film", False) is True:
+                request["instructions"] += home_tools.FILM_RULES
         if getattr(tools, "tv_volume", False) is True:
             request["instructions"] += home_tools.TV_VOLUME_RULES
         if native and getattr(tools, "lookup", None) is not None:

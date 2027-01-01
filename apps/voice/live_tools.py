@@ -311,6 +311,7 @@ class Tools:
         self.position = False
         self.exit_enabled = False
         self.movie_levels = False
+        self.film = False
         self.movie = False
         self.movie_ack = None
         self.startup_ack = None
@@ -528,6 +529,63 @@ class Tools:
             self.movie = True
             self.specs.append(home_tools.MOVIE_NIGHT)
 
+            self.enable_film()
+
+    def enable_film(self):
+        if self.movie and self.video and not self.film:
+            self.film = True
+            self.specs = copy.deepcopy(self.specs)
+            for spec in self.specs:
+                if spec["name"] == "movie_night":
+                    spec["parameters"]["properties"].update(
+                        copy.deepcopy(home_tools.FILM_FIELDS)
+                    )
+                    spec["description"] += (
+                        " With explicit movie night AND a named film, include title in this one request."
+                    )
+
+    async def select_film(self, spoken):
+        """Use the normal installed-app and catalog gate. Hold all effects."""
+        if not self.film or not self.video or self.sequence > 3:
+            return {"status": "not_configured", "dispatched": False}
+        self.video_lookups += 1
+        request = {"room": "here", "action": "play_title", "query": spoken["title"]}
+        request.update({k: spoken[k] for k in ("year", "app") if k in spoken})
+        selected = None
+
+        async def resolve(name, args, mode):
+            nonlocal selected
+            if name == "television" and args == {
+                "room": "here",
+                "action": "video_apps",
+            }:
+                return await self._exchange(name, args, mode)
+            if (
+                name == "television"
+                and args.get("action") == "launch_title"
+                and args.get("room") == "here"
+                and selected is None
+            ):
+                selected = {k: args[k] for k in ("app", "path", "year", "title")}
+                return {"status": "resolved"}
+            return {"status": "blocked"}
+
+        info = await self.video.perform(request, resolve, self.turn.trace)
+        if not selected or info.get("status") != "resolved":
+            return {**info, "dispatched": False}
+        if (
+            self.broken
+            or self.looked_on_web
+            or not self.turn.paired.is_set()
+            or self.turn.finished.is_set()
+        ):
+            return {"status": "blocked", "dispatched": False}
+        # No free-form catalog output is ever executable. The paired adapter
+        # checks the fixed app / identifier grammar again before the first step.
+        command = {k: spoken[k] for k in ("action", "volume", "dim") if k in spoken}
+        command.update(app=selected.pop("app"), _film=selected)
+        return await self._exchange("movie_night", command, "movie_start")
+
     def enable_exit(self):
         if self.movie and self.lighting and self.startup and not self.exit_enabled:
             self.exit_enabled = True
@@ -614,7 +672,10 @@ class Tools:
             return {"status": "not_configured", "dispatched": False}
         if not self.turn.paired.is_set() or self.turn.finished.is_set():
             return {"status": "blocked", "dispatched": False}
-        result = await self._exchange("movie_night", args, "movie_" + action)
+        if "title" in args:
+            result = await self.select_film(args)
+        else:
+            result = await self._exchange("movie_night", args, "movie_" + action)
         if (
             action == "start"
             and result.get("phase") == "starting"
@@ -855,6 +916,22 @@ class Tools:
             and room_program.local_zone_question(await room_program.speech(self))
         ):
             args["room"] = "here"
+        if self.movie and name == "video" and home_tools.writes(name, args):
+            words = await room_program.speech(self)
+            if not words:
+                return {"status": "need_explicit_request", "dispatched": False}
+            if home_tools.named_setup_intent(words):
+                if (
+                    self.film
+                    and args["action"] == "play_title"
+                    and args.get("room", "here").casefold()
+                    in ("here", self.area.casefold())
+                    and not args.keys() - {"action", "room", "app", "query", "year"}
+                ):
+                    complete = {k: args[k] for k in ("app", "year") if k in args}
+                    complete.update(action="start", title=args["query"])
+                    return await self.cinema(complete)
+                return {"status": "need_explicit_request", "dispatched": False}
         if name == "exit_path":
             return await self.exit_operation(args)
         if name == "movie_volume":
@@ -1139,6 +1216,7 @@ class Tools:
             timeout = (
                 9.5
                 if name in ("room_run", "movie_night", "exit_path")
+                or (name == "television" and args.get("action") == "launch_title")
                 or (name == "music" and room_program.MUSIC_OPTIONS.keys() & args.keys())
                 else 6.6
                 if name
