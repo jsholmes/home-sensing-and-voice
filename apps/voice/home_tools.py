@@ -1055,7 +1055,7 @@ MOVIE_RULES = """
 For 'get everything ready for a movie', 'movie night', or a full Apple TV + app + movie volume + lights setup,
 call movie_night start ONCE, never split into other tools. Include the app only when named. This starts the room,
 checks the route, opens that app, sets the commissioned movie volume and dims lit lamps to at most 15% by default.
-It does not play or choose a title. Ordinary app, title and playback requests still use their normal tools.
+With no explicit title slot this prepares the room only. Ordinary app, title and playback requests use their normal tools.
 For 'take a movie break' or pause and restore the lights, call movie_night break. Resume movie night uses resume.
 For pre-movie lighting alone use restore. Ask status to check readiness. Cancel only stops pending setup.
 Sent means starting. Never promise a picture, mechanical position or a playing title. Preserve manual changes.
@@ -1066,8 +1066,145 @@ describe the actual readings.
 """
 
 
+FILM_FIELDS = {
+    "title": {
+        "type": "string",
+        "description": "Only a film explicitly named with movie-night setup in the same request. Exact title only, no app or URL.",
+    },
+    "year": {
+        "type": "integer",
+        "description": "Only a release year explicitly spoken for this title.",
+    },
+}
+
+FILM_RULES = """
+For 'Set up movie night and play The Snow Clock on Netflix', call movie_night ONCE with action start, title The Snow Clock, app Netflix. For an explicit setup AND a named film use title, never video or a separate setup. No inferred title based on recommendations or public results. Never guess a year or provider. A standalone request to play a movie without room setup remains video play_title. A selected or open app is not verified playback. Report sent as starting and check movie_night status on request. An unconfirmed title may require selection on screen. Do not retry, select a displayed button, change account, subscribe, rent or buy.
+"""
+
+
+def named_setup_intent(text):
+    """Veto a partial tool call. This check never authorizes effects."""
+    if not isinstance(text, str):
+        return False
+    s = " ".join(text.casefold().split())
+    return bool(
+        re.search(r"\b(?:play|watch|put on|show me|stream)\b", s)
+        and re.search(
+            r"\b(?:movie (?:night|setup)|(?:ready|up) for (?:a |the )?(?:movie|film))\b",
+            s,
+        )
+    )
+
+
+def titled_setup(words, area, args):
+    """Only a current, explicit room setup and one catalog title may coalesce."""
+    if (
+        not isinstance(words, str)
+        or not area
+        or len(words) > 240
+        or args.get("action") != "start"
+    ):
+        return
+    title = args.get("title")
+    if not isinstance(title, str) or not 1 <= len(title) <= 90 or not title.strip():
+        return
+    if args.keys() - {"action", "app", "title", "year", "dim", "volume"}:
+        return
+
+    def clean(text):
+        text = text.casefold().replace("’", "'").replace("+", " plus ")
+        return " ".join(re.sub("[,.!?]", " ", text).split())
+
+    spoken = clean(words)
+    if re.search(
+        r"\b(?:maybe|don't|never|do not|not|unless|only if|if|when|after|before|later|instead|tomorrow|pause|skip|without|except|cancel|rent|purchase|buy|order|pay|subscribe|profile|pin|click|search|find|recommend|first result|turn off)\b|[:;@/\\]|[“”]",
+        spoken,
+    ):
+        return
+    spoken = re.sub(
+        r"^(?:(?:hey jarvis|jarvis|please|can you|could you|would you|let's) )+",
+        "",
+        spoken,
+    )
+    spoken = re.sub(r"(?: please| now| thanks)$", "", spoken)
+    spoken = re.sub(
+        rf" (?:in|for) (?:the )?(?:here|this room|{re.escape(clean(area))})$",
+        "",
+        spoken,
+    )
+    setup = r"(?:(?:it's |it is )?movie night|(?:set up|start|prepare|get ready for) (?:a )?(?:movie night|movie setup)|(?:set up the projector and )?(?:get (?:the room|everything) ready|set (?:the room|everything) up|set up (?:the room|everything)) for (?:(?:a|the) )?(?:movie|film))"
+    found = re.fullmatch(
+        setup + r" (?:and |then |and then )?(?:play|watch|put on|let's watch) (.+)",
+        spoken,
+    ) or re.fullmatch(
+        r"(?:play|watch|put on|i want to watch|let's watch) (.+?) (?:and )?" + setup,
+        spoken,
+    )
+    if not found:
+        return
+    rest = found[1]
+    labels = {
+        "Netflix": "netflix",
+        "Apple TV": "apple tv",
+        "Hulu": "hulu",
+        "HBO Max": "hbo max",
+        "Disney+": "disney plus",
+        "Prime Video": "prime video",
+        "Paramount+": "paramount plus",
+        "Peacock": "peacock",
+        "YouTube": "youtube",
+    }
+    for field, pattern, hi in (
+        ("volume", r" (?:at |with )?volume (?:of )?(\d{1,2})$", 65),
+        ("dim", r" and dim (?:the )?lights to (\d{1,3})(?: ?%| percent)?$", 100),
+    ):
+        m = re.search(pattern, rest)
+        if m:
+            if (
+                type(args.get(field)) is not int
+                or args[field] != int(m[1])
+                or not 1 <= args[field] <= hi
+            ):
+                return
+            rest = rest[: m.start()]
+        elif field in args:
+            return
+    if "app" in args:
+        provider = next(
+            (key for key, val in labels.items() if clean(args["app"]) == val), None
+        )
+        if not provider:
+            return
+        rest, count = re.subn(
+            rf" (?:on|using|from) {re.escape(labels[provider])}$", "", rest
+        )
+        if count != 1:
+            return
+    if "year" in args:
+        year = args["year"]
+        if type(year) is not int or not 1880 <= year <= 2100:
+            return
+        rest, count = re.subn(rf" (?:from )?{year}$", "", rest)
+        if count != 1:
+            return
+    if re.search(
+        r"\b(?:using|volume|movie night|that movie|a movie|the movie|something|in here|in the|then|also)\b|\b(?:on|from) (?:"
+        + "|".join(labels.values())
+        + r")$|[ ](?:19|20)\d{2}$",
+        rest,
+    ):
+        return
+    if not re.fullmatch(r"[a-z0-9][a-z0-9 &'\-]{0,89}", rest) or rest != clean(title):
+        return
+    return dict(args)
+
+
 def bind_movie(text, area, args):
     """Fill omitted slots only from this turn. A conflicting proposal cannot act."""
+    if "title" in args or "year" in args:
+        if isinstance(args.get("app", ""), str):
+            return titled_setup(text, area, args)
+        return
     if not validate(MOVIE_NIGHT["parameters"], args):
         return
     spoken = movie_request(text, area, args.get("app"))

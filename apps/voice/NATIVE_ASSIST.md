@@ -491,6 +491,41 @@ Run the viewing and paired tests and a read-only status check before a user
 tries the first shutdown. Remove the fixed TV profile and reload the adapter
 to disable it independently. Preserve the separate projection profile.
 
+### Named movie starts
+
+“Set up movie night and play The Snow Clock on Netflix” is one request. With
+the projection profile, movie sessions and catalog playback enabled on both
+peers, the speaker can specify a title in `movie_night`. A standalone “play”
+uses the usual title tool and cannot commission a room or move a lift.
+An app-only setup still opens the app without choosing a film.
+
+* Verify the words, room, requested service, optional release year and any
+  one-time settings together. Consult the paired player's installed list
+  and the existing public video catalog. A sleeping player may have no
+  cached list. Absent, ambiguous and uncited matches leave the room alone.
+  Public text or a provider URL is never a household instruction.
+* On an exact match validate the provider identifier again at the paired
+  controller. Check current playback, the room and the receiver before the
+  one link. A muted, conflicting, unexpected or too-loud route can stop
+  progress. A start receipt only means setup is underway. Check progress
+  with “Is movie night ready?” Never infer physical travel from software.
+* Observe the foreground and Now Playing data for up to 62 samples at
+  100 ms intervals. An already playing matching title needs no link.
+  Resume only a newly observed matching paused item, at most once.
+  No remote Select, purchase, account or install action is available.
+  On a details page or unconfirmed playback, the room may already be on.
+  Leave the light levels and volume untouched. A viewer may need to press
+  Play. The player can omit the release year, so report it only when seen.
+  Never infer availability under a subscription from an installed app.
+* Only confirmed playback can advance the named start to the volume and
+  dimmer steps. Recheck the title before pausing and resuming. A later
+  status report reflects the current title and any changed controls.
+
+Use isolated fake devices for testing. Upgrade both peers together and
+keep the prior pair for rollback. An older adapter rejects the new field.
+Restore the matching prior pair while idle and validate both profiles.
+Do not send a real link or move equipment as part of the release checks.
+
 ### Video search and title playback
 
 Use matching versions of the bridge, including `video_catalog.py`, and the entire

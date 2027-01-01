@@ -9,8 +9,8 @@ from dataclasses import dataclass, field, replace
 import logging
 import time
 
-from . import movie_levels, savant, television, tv_audio, viewing
-from .home_model import Refusal
+from . import movie_levels, savant, television, tv_audio, video, viewing
+from .home_model import Refusal, string
 
 _LOGGER = logging.getLogger(__name__)
 WARMUP = 82
@@ -28,7 +28,7 @@ def require(ok, reason="changed"):
 def options(args):
     action = args.get("action")
     if action == "start":
-        require(not set(args) - {"action", "app", "dim", "volume"}, "invalid")
+        require(not set(args) - {"action", "app", "dim", "volume", "_film"}, "invalid")
         require(
             type(args.get("dim", 15)) is int and 1 <= args.get("dim", 15) <= 100,
             "invalid",
@@ -37,6 +37,18 @@ def options(args):
             require(
                 type(args["volume"]) is int and 1 <= args["volume"] <= 65, "invalid"
             )
+        if "_film" in args:
+            film = args["_film"]
+            require(
+                isinstance(film, dict)
+                and set(film) == {"title", "year", "path"}
+                and string(film["title"])
+                and video.canonical(film["title"])
+                and type(film["year"]) is int
+                and 1880 <= film["year"] <= 2100,
+                "invalid",
+            )
+            video.destination(args.get("app"), film["path"])
         if "app" in args:
             app = args["app"]
             require(
@@ -87,6 +99,7 @@ class Record:
     held: tuple
     app: str | None
     dim: int
+    film: dict | None = None
     requested: int | None = None
     level: int | None = None
     at: float = field(default_factory=time.monotonic)
@@ -189,11 +202,79 @@ class Operation:
     def state(self):
         return viewing.playback_state(self.house, self.player)
 
+    def selected(self):
+        film = self.rec.film
+        return bool(
+            film
+            and video.exact(
+                self.house.hass.states.get(self.player),
+                self.rec.app,
+                film["title"],
+                film["year"],
+            )
+        )
+
+    def preflight_title(self):
+        if not self.rec.film:
+            return
+        self.check()
+        require(self.house.policy.get("video_enabled") is True, "not_configured")
+        state = self.house.hass.states.get(self.player)
+        require(video.fresh(state), "unavailable")
+        require(
+            state.state in ("idle", "off")
+            or state.state in ("playing", "paused")
+            and self.selected(),
+            "other_content",
+        )
+        video.installed(state, self.rec.app)
+        require(
+            self.house.hass.services.has_service("media_player", "play_media"),
+            "not_configured",
+        )
+
+    async def play_title(self, baseline, old):
+        r = self.rec
+        r.stage = "title"
+        self.preflight_title()
+        self.check_lamps(baseline)
+        # A title link can autoplay. Do not let it start at an unexpectedly
+        # high receiver level even if a lower final preset was requested.
+        require(old.level <= r.volume, "check_volume")
+
+        async def check_resume():
+            self.check_lamps(baseline)
+            now = await self.verify_route(preset=True)
+            require(now.level == old.level, "changed")
+            self.check_lamps(baseline)
+
+        result = await video.launch(
+            self.house,
+            self.player,
+            dict(r.film, app=r.app),
+            self.turn.assist.context.context,
+            self.check,
+            authorize_resume=check_resume,
+        )
+        self.check()
+        require(
+            result.get("playing") is True
+            and self.selected()
+            and self.state() == "playing",
+            "unconfirmed",
+        )
+        r.done.extend(("app", "title"))
+
     def app(self):
         if not self.rec.app:
             return None
+        requested = self.rec.app
+        if self.rec.film:
+            requested = video.installed(
+                self.house.hass.states.get(self.player), requested
+            )
         app = television.prepare_app(
-            self.house, dict(room="here", action="open_app", app=self.rec.app)
+            self.house, dict(room="here", action="open_app", app=requested)
         )
         require(app.keys == (self.player, self.remote) and app.room == self.house.here)
         require(
@@ -313,7 +394,9 @@ class Operation:
         old = await self.verify_route(preset=True)
         r.done.append("route")
         self.check_lamps(baseline)
-        if plan:
+        if r.film:
+            await self.play_title(baseline, old)
+        elif plan:
             r.stage = "app"
             result = await plan.run(
                 self.house, self.turn.assist.context.context, self.check
@@ -341,6 +424,8 @@ class Operation:
         require(await self.source() == "apple_tv")
         if plan:
             require(self.app().app == plan.installed)
+            if r.film:
+                require(self.selected() and self.state() == "playing", "changed")
         result = await tv_audio.volume(
             self.turn, self.rec.audio_request, held=self.tv, baseline=old
         )
@@ -353,6 +438,8 @@ class Operation:
         require((await self.verify_route(preset=True)).level == self.rec.volume)
         if plan:
             require(self.app().app == plan.installed)
+            if r.film:
+                require(self.selected() and self.state() == "playing", "changed")
         step = self.check_lamps(baseline)
         changes = {
             p.eid: r.limits.get(p.eid, r.dim)
@@ -449,7 +536,10 @@ class Operation:
             and not remote.attributes.get("restored"),
             "unavailable",
         )
-        if r.app:
+        if r.film:
+            r.stage = "title"
+            self.preflight_title()
+        elif r.app:
             r.stage = "app"
             catalog = player.attributes.get("source_list")
             if catalog or self.state() != "off":
@@ -474,7 +564,7 @@ class Operation:
                 result.get("status", "unconfirmed"),
             )
             r.done.append("start_requested")
-        elif self.state() != "off":
+        elif self.state() != "off" and not r.film:
             return await self.finish(baseline)
         # An accepted request may outlive the response, never the configuration,
         # paired origin, exact route, or monotonic deadline. No durable queue.
@@ -496,6 +586,8 @@ class Operation:
         if self.rec.app:
             current = self.app()
             require(current.app == current.installed)
+        if self.rec.film:
+            require(self.selected(), "other_content")
         return cmd
 
     def pause_stamp(self, cmd):
@@ -575,6 +667,17 @@ class Operation:
             result["manual_changes"] = sum(
                 expected != current.get(eid) for eid, (_, expected) in r.lights.items()
             )
+            if r.film:
+                result["title_matches"] = self.selected()
+                if result["title_matches"]:
+                    state = self.house.hass.states.get(self.player)
+                    result["year_verified"] = (
+                        state.attributes.get("media_year") is not None
+                    )
+                if not result["title_matches"] or self.state() != (
+                    "playing" if r.phase == "ready" else "paused"
+                ):
+                    result["adjusted"] = True
             result["playback"] = self.state()
             if result["manual_changes"] or now.muted or now.level != self.rec.volume:
                 result["adjusted"] = True
@@ -619,6 +722,7 @@ async def session(turn, args):
         if (
             not r.stop
             and action == "start"
+            and r.film == args.get("_film")
             and (r.app, r.dim, r.requested)
             == (
                 args.get("app"),
@@ -634,7 +738,8 @@ async def session(turn, args):
             source = await Operation(turn, r).source()
             if source != "off":
                 require(
-                    (r.app, r.dim, r.requested) == (app, dim, args.get("volume"))
+                    r.film == args.get("_film")
+                    and (r.app, r.dim, r.requested) == (app, dim, args.get("volume"))
                     and r.phase == "ready",
                     "active_session",
                 )
@@ -642,7 +747,14 @@ async def session(turn, args):
         if r and r.phase == "stopped" and r.lights:
             raise Refusal("restore_first")
         previous = r
-        r = Record(turn.origin, held, app, dim, requested=args.get("volume"))
+        r = Record(
+            turn.origin,
+            held,
+            app,
+            dim,
+            requested=args.get("volume"),
+            film=copy.deepcopy(args.get("_film")),
+        )
         if previous and previous.phase == "ready":
             # A separate shutdown may have left these lamps dimmed. Preserve
             # the original levels only if the exact fixtures are untouched.

@@ -157,6 +157,10 @@ async def search(house, player_id, query, context, check):
     return {"status": "focus_unconfirmed"}
 
 
+TITLE_INTERVAL = 0.1
+TITLE_CHECKS = 62
+
+
 def exact(player, app, title, year):
     if not fresh(player):
         return False
@@ -168,7 +172,7 @@ def exact(player, app, title, year):
     )
 
 
-async def launch(house, player_id, args, context, check):
+async def launch(house, player_id, args, context, check, *, authorize_resume=None):
     app, path, title, year = (args[k] for k in ("app", "path", "title", "year"))
     if not string(title) or type(year) is not int or not 1880 <= year <= 2100:
         raise Refusal("invalid")
@@ -189,9 +193,22 @@ async def launch(house, player_id, args, context, check):
         media_content_id=uri,
     )
     resumed = False
-    for _ in range(18):
-        await asyncio.sleep(0.1)
+    saw_target = False
+    original = player.attributes.get("app_name")
+    # Fast players return on the first matching sample. Observe cold starts
+    # without sending another link or selecting an onscreen button.
+    for _ in range(TITLE_CHECKS):
+        await asyncio.sleep(TITLE_INTERVAL)
+        check()
+        house.verify()
         current = hass.states.get(player_id)
+        if not fresh(current):
+            break
+        foreground = current.attributes.get("app_name")
+        if matches(app, foreground):
+            saw_target = True
+        elif saw_target or foreground and foreground != original:
+            break
         if not exact(current, app, title, year):
             continue
         if current.state == "playing":
@@ -202,8 +219,17 @@ async def launch(house, player_id, args, context, check):
             not resumed
             and current.state == "paused"
             and current is not player
+            and not (player.state == "paused" and exact(player, app, title, year))
             and hass.services.has_service("media_player", "media_play")
         ):
+            if authorize_resume is not None:
+                await authorize_resume()
+            if (
+                hass.states.get(player_id) is not current
+                or current.state != "paused"
+                or not exact(current, app, title, year)
+            ):
+                break
             await send(
                 house, check, context, "media_player", "media_play", entity_id=player_id
             )

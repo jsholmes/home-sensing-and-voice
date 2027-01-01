@@ -59,7 +59,9 @@ unconfirmed seek or next episode must never be described as a success. A
 fixed skip is no substitute for a precise time, episode, ad or chapter.
 For movie_night, sent acknowledges a single bounded setup in progress. It proves neither
 readiness nor physical movement. A ready session confirms the route, selected app when
-requested, movie volume and the eligible dimmers. It never proves title playback.
+requested, movie volume and the eligible dimmers. Only a current title_matches and
+playing state verify title playback. An app page alone does not. A title mismatch
+or an unconfirmed link may need the viewer to complete selection on screen.
 Break and resume preserve manual changes. Restore changes only the saved lighting.
 For viewing_session, distinguish pause, end and start. Start can select a new input.
 A sent start may still be warming up. selected means a verified route, not console
@@ -387,6 +389,7 @@ def evidence(d):
                 item["phase"] = result["phase"]
             if result.get("stage") in (
                 "route",
+                "title",
                 "player",
                 "app",
                 "receiver",
@@ -404,6 +407,7 @@ def evidence(d):
                     for label in result["confirmed"][:8]
                     if label
                     in (
+                        "title",
                         "start_requested",
                         "route",
                         "app",
@@ -413,6 +417,10 @@ def evidence(d):
                         "resumed",
                     )
                 ]
+            if type(result.get("title_matches")) is bool:
+                item["title_matches"] = result["title_matches"]
+                if result.get("playback") in ("paused", "playing", "idle", "off"):
+                    item["playback"] = result["playback"]
             for key in ("lighting", "preserved", "manual_changes"):
                 if type(result.get(key)) is int and 0 <= result[key] <= 24:
                     item[key] = result[key]

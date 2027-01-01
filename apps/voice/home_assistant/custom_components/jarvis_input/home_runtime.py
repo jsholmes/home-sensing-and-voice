@@ -529,6 +529,12 @@ class HouseholdTurn:
             if name == "movie_night":
                 result = await cinema.session(self, args)
                 if (
+                    "_film" in args
+                    and args.get("action") == "start"
+                    and result.get("status") in ("sent", "ok")
+                ):
+                    self.video_started = True
+                if (
                     "resumed" in result.get("confirmed", ())
                     and args.get("action") == "resume"
                 ):

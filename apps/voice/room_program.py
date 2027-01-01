@@ -788,6 +788,8 @@ async def compatible(tools, proposals):
         words, tools.area
     ):
         return False
+    if getattr(tools, "movie", False) is True and ht.named_setup_intent(words):
+        return False
     if getattr(tools, "movie", False) is True and ht.movie_request(words, tools.area):
         # A single lamp/app proposal must never silently drop the rest of a movie session.
         return False
