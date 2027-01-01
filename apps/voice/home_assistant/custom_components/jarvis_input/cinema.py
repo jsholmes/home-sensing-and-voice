@@ -88,6 +88,7 @@ class Record:
     phase: str = "starting"
     stage: str = "route"
     reason: str | None = None
+    limits: dict = field(default_factory=dict)
     lights: dict = field(default_factory=dict)
     pending: dict = field(default_factory=dict)
     preserved: int = 0
@@ -104,6 +105,8 @@ class Record:
             lighting=len(self.lights),
             preserved=self.preserved,
         )
+        if self.limits:
+            data["saved_lighting"] = True
         if self.phase == "starting":
             return dict(data, status="sent")
         if self.reason:
@@ -111,7 +114,9 @@ class Record:
         if self.phase == "ready":
             if self.app:
                 data["app"] = self.app
-            data.update(volume=self.held[2].movie, dim=self.dim)
+            data["volume"] = self.held[2].movie
+            if not self.limits:
+                data["dim"] = self.dim
         return dict(data, status="ok")
 
     def end(self, reason):
@@ -333,9 +338,9 @@ class Operation:
             require(self.app().app == plan.installed)
         step = self.check_lamps(baseline)
         changes = {
-            p.eid: r.dim
+            p.eid: r.limits.get(p.eid, r.dim)
             for p in step.targets
-            if p.state == "on" and p.attrs["level"] > r.dim
+            if p.state == "on" and p.attrs["level"] > r.limits.get(p.eid, r.dim)
         }
         await self.illuminate(step, changes)
         r.done.append("lights")
@@ -516,7 +521,7 @@ class Operation:
                 r.preserved += 1
                 del r.lights[eid]
                 continue
-            goal = r.dim if resume else before
+            goal = r.limits.get(eid, r.dim) if resume else before
             if expected[0].attrs["level"] != goal:
                 changes[eid] = goal
         await self.illuminate(step, changes)
@@ -643,6 +648,13 @@ async def session(turn, args):
     step = lamps(house, r.dim)
     with ExitStack() as locks:
         locks.enter_context(house.reserve((*held[0], *(p.eid for p in step.targets))))
+        if action == "start" and "dim" not in args:
+            from .light_memory import movie_limits
+
+            r.limits = await movie_limits(turn, step)
+            turn.check()
+            house.verify()
+            require(lamps(house, dim) == step)
         house.movies[house.here] = r
         if action == "restore":
             r.stop = False

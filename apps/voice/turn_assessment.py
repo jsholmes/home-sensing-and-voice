@@ -41,6 +41,9 @@ When web_lookup is offered, a public fact search or a movie identification
 request with plot or cast clues warrants a lookup before asking for more.
 A public performer clue is not biometric identification. A search cannot prove
 private viewing history. A failed lookup is different from refusing to try.
+For room_lighting distinguish saved, forgotten and previewed lights from an actual
+change. The scope is lighting only. Undo requires a recent verified light operation
+and a matching room and baseline. Never infer full-room restoration.
 For tv_position require a confirmed change or an already matched target. An
 unconfirmed seek or next episode must never be described as a success. A
 fixed skip is no substitute for a precise time, episode, ad or chapter.
@@ -264,6 +267,31 @@ def evidence(d):
                         and type(s.get("confirmed")) is int
                         and 0 <= s["confirmed"] <= s["targets"] <= total
                     ]
+        if (
+            item["name"] == "room_lighting"
+            and isinstance(c.get("arguments"), dict)
+            and isinstance(result, dict)
+        ):
+            action = c["arguments"].get("action")
+            if action in (
+                "save",
+                "preview",
+                "apply",
+                "forget",
+                "replace",
+                "undo",
+                "cinema",
+                "list",
+                "remember_movie",
+                "forget_movie",
+            ):
+                item["action"] = action
+            for field in ("confirmed", "targets", "changes", "fixtures"):
+                if type(result.get(field)) is int and 0 <= result[field] <= 24:
+                    item[field] = result[field]
+            for field in ("saved", "forgotten", "already", "preference"):
+                if type(result.get(field)) is bool:
+                    item[field] = result[field]
         if (
             item["name"] == "tv_position"
             and isinstance(result, dict)

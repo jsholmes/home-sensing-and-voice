@@ -408,6 +408,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         viewing=None,
         movie=None,
         receiver=None,
+        lighting=None,
         position=None,
         related=None,
     ):
@@ -425,6 +426,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             viewing_version=viewing,
             movie_night_version=movie,
             receiver_version=receiver,
+            lighting_version=lighting,
             tv_position_version=position,
             related_rooms=related,
             depth=depth,
@@ -544,6 +546,59 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(worker, 2)
         fx.assert_awaited_once_with(
             "tv_volume", {"action": "mute", "room": "here", "source": "ps5"}
+        )
+
+    async def test_saving_lights_requires_fresh_paired_capability(self):
+        from diagnostics import Dialog
+
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            recover_context=True,
+            follow_device_area=True,
+            assigned_voice_pe=True,
+            native_assist=True,
+            room_programs=True,
+        )
+        self.bridge.dialog = Dialog(90, None, True)
+        self.bridge.provider.transcribe = True
+        ref, fx, worker = await self.overlap_input(
+            cfg,
+            tls,
+            test_live.CTX,
+            "Fixture West",
+            combined=True,
+            programs=True,
+            media_programs=True,
+            tv_audio=1,
+            viewing=3,
+            lighting=1,
+        )
+        fx.return_value = dict(status="ok", saved=True, scope="lights")
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        req = peer.sent[-1]["response"]
+        self.assertIn("room_lighting", {x["name"] for x in req["tools"]})
+        self.assertIn("For remembered lights use room_lighting", req["instructions"])
+        peer.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "film"}
+        )
+        peer.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "film",
+                "transcript": "Save these lights as Reading.",
+            }
+        )
+        peer.done(
+            [call("room_lighting", "film", {"action": "save", "name": "reading"})]
+        )
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        fx.assert_awaited_once_with(
+            "room_lighting", {"action": "save", "name": "reading"}
         )
 
     async def test_precise_seek_requires_fresh_paired_capability(self):
@@ -707,6 +762,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("open_app", step_fields["action"]["enum"])
         self.assertIn("room_program", specs)
         self.assertNotIn("tv_position", specs)
+        self.assertNotIn("room_lighting", specs)
         self.assertNotIn("movie_night", specs)
         self.assertIn("stopwatch", specs)
         self.assertNotIn("end ALONE", req["instructions"])

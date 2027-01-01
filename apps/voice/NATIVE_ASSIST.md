@@ -110,6 +110,51 @@ with fixtures before enabling. To disable the feature, remove the bridge opt-in
 and restart the bridge while idle. Restore the matching adapter tree and
 restart Core for a full rollback. Keep the existing private profiles intact.
 
+### Lighting memory
+
+The `room_lighting` tool needs paired version 1 for lighting, a verified
+speaking area, native assist, existing light permission and room programs.
+Use these operations by themselves. A look contains percentages and on or
+off state for the room's eligible lamps only. It contains no commands,
+user data about who spoke, scene invocation, playback or temperature.
+
+* “Save these lights as Reading.” Choose a short spoken name. To change
+  a saved look, say “Replace my Reading lights.” Save up to 16 named
+  looks per paired origin. “Capture this room just as it is so I can get
+  it back later” replaces the single unnamed lighting snapshot.
+* “List my lighting presets.” “Preview my Reading lights.” “Restore my
+  Reading lights.” “Bring back my saved lights.” “Forget my Reading lights.”
+  The Evening look must be saved before a guest request can use it.
+* “Set the cinema lights without starting a movie.” Only lower lit dimmers
+  above 15 percent. This portable rule can target one explicitly named room.
+  A saved look always stays with its original speaker and room.
+* “Remember these lights for movie night.” Store the current lit dimmer
+  levels as ceilings for a future movie setup. Previously dark dimmers
+  keep the usual 15 percent ceiling if lit later. Always leave dark lamps
+  off. An explicit level takes priority. “Forget my movie night lighting”
+  removes this preference. A changed fixture requires a new preference.
+* “Undo that.” Within two minutes, undo just one verified local lights
+  change when every affected lamp still matches, including its update
+  timestamp. Intervening actions invalidate the receipt. A missing or
+  changed receipt, mixed command or restart disables this shortcut.
+
+A privileged scene, stale fixture, changed registry binding, unavailable
+target or group exceeding 24 lamps cannot be replayed through this tool.
+A failed write can be partial. Do not retry it automatically. Saving an
+existing look requires an explicit replace. Re-read the roster on every
+apply. There is no background listener, scheduled event or hidden trigger.
+
+Home Assistant keeps named levels, the unnamed snapshot and optional
+movie preference in its private, atomically written
+`.storage/jarvis_input.lights.<entry id>` file. Names are local text.
+The private origin and registry mappings are stored as hashes. Only
+explicit list requests return saved names. Undo receipts are volatile.
+Use `test_lighting_memory` and `test_paired_tools` offline. Run
+`check_assist_core.py` in an isolated Core environment to exercise the
+private store. To roll back, restore the matching bridge and component,
+including removing the new module from the old tree, and restart Core.
+Preserve the private store for re-enabling. No existing policy changes.
+
 ### Room names and learning
 
 For an assigned suite microphone, a short list of related registry area names accompanies the request. No light or device state is sent in this hint. A shared prefix never makes two rooms interchangeable. For other names the bridge can ask for rooms on demand. A [shortcut](ROOM_SKILLS.md) can reuse a complete verified plan. The normal target, permission, approval and readback checks still run on each request.

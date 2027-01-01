@@ -38,6 +38,18 @@ async def async_setup_entry(hass, entry, async_add_entities):
         from .readiness import report
 
         house = House(hass, paired.policy, paired._check_site)
+        from homeassistant.helpers.storage import Store
+        from .light_memory import Book
+
+        house.lighting = Book(
+            Store(
+                hass,
+                1,
+                f"jarvis_input.lights.{entry.entry_id}",
+                private=True,
+                atomic_writes=True,
+            )
+        )
         paired.house = house
         hass.data.setdefault(DOMAIN, {})[entry.entry_id] = house
 
@@ -159,6 +171,8 @@ class PairedInput(stt.SpeechToTextEntity):
                 if suite:
                     ctx["related_rooms"] = suite
                 if room and self.policy.get("playback") is True:
+                    if self.policy.get("lights") is True:
+                        ctx["lighting_version"] = 1
                     ctx["room_media_version"] = 1
                     ctx["room_program_version"] = 1
                     ctx["combined_control_version"] = 1

@@ -38,6 +38,7 @@ TOOLS = {
     "find": "find_tv_app",
     "panel": "viewing_session",
     "position": "tv_position",
+    "look": "room_lighting",
     "movie": "movie_night",
     "view": "viewing_session",
 }
@@ -104,6 +105,7 @@ def tools_for(profile="cinema", *, media=True):
     tools.enable_programs(room_program.Stopwatch(), media=media)
     tools.enable_movie()
     tools.enable_receiver()
+    tools.enable_lighting()
     tools.enable_position()
     return tools
 
@@ -219,6 +221,10 @@ def supported(tools, calls, words):
             len(calls) != 1 or home_tools.position_request(words, tools.area) != args
         ):
             return "speech"
+        if name == "room_lighting" and (
+            len(calls) != 1 or not home_tools.lighting_effect(words, tools.area, args)
+        ):
+            return "speech"
         if name == "movie_night" and args["action"] != "status":
             if len(calls) != 1 or not home_tools.bind_movie(words, tools.area, args):
                 return "speech"
@@ -262,6 +268,8 @@ def supported(tools, calls, words):
             )
         if receiver and changes:
             return "speech"
+    if tools.lighting and changes and home_tools.lighting_request(words, tools.area):
+        return "speech"
     if tools.position and changes and home_tools.position_request(words, tools.area):
         return "speech"
     if room_program.conflicts(words, changes):

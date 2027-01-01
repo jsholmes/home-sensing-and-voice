@@ -35,6 +35,7 @@ TOOLS = {
     "room_program",
     "stopwatch",
     "tv_position",
+    "room_lighting",
     "movie_night",
     "viewing_session",
     "video",

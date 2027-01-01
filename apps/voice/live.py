@@ -658,6 +658,11 @@ class LiveBridge(Bridge):
                     ):
                         turn.tools.enable_movie()
                     if (
+                        type(ctx.get("lighting_version")) is int
+                        and ctx["lighting_version"] == 1
+                    ):
+                        turn.tools.enable_lighting()
+                    if (
                         type(ctx.get("receiver_version")) is int
                         and ctx["receiver_version"] == 1
                     ):

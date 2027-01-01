@@ -478,6 +478,10 @@ async def compatible(tools, proposals):
     if not changes:
         return True
     words = await speech(tools)
+    if getattr(tools, "lighting", False) is True and ht.protects_lighting_request(
+        words, tools.area
+    ):
+        return False
     if getattr(tools, "receiver", False) is True and ht.receiver_request(
         words, tools.area
     ):
