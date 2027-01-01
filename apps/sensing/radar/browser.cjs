@@ -111,6 +111,7 @@ async function main() {
 
     await open("empty@0");
     await click("change");
+    assert.deepEqual([await text("clock"), await text("headline")], ["0.25 s", "Fresh frame, 5 points"]);
     await click("change");
     assert.deepEqual([await text("clock"), await text("headline")], ["4.25 s", "Fresh frame, no points"]);
     await click("change");

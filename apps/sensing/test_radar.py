@@ -7,7 +7,11 @@ from apps.sensing.radar.__main__ import page
 from apps.sensing.radar.scenes import (
     SCENES,
     STILL,
+    Scene,
+    Span,
     cloud,
+    deliver,
+    evidence,
     in_zone,
     payload,
     rehearse,
@@ -59,7 +63,7 @@ class ReceiverTest(unittest.TestCase):
                 self.rx.receive(frame(5, 1250, P, point), 1300), "rejected", point
             )
         self.assertEqual(self.rx.rejected, len(bad))
-        self.assertEqual(self.rx.view(2000).age_ms, 1000)  # Freshness did not move
+        self.assertEqual(self.rx.view(1500).age_ms, 500)  # Freshness did not move
         # The rejected number shows up as skipped once a later frame is accepted.
         self.rx.receive(frame(6, 1500, P), 1550)
         self.assertEqual(self.rx.skipped, 1)
@@ -100,6 +104,19 @@ class ReceiverTest(unittest.TestCase):
         # An unseen session older than the accepted frame is not a restart.
         self.assertEqual(self.rx.receive(frame(0, 1500, session="run-0"), 2300), "late")
         self.assertEqual(self.rx.restarts, 1)
+
+    def test_clock_must_be_valid_and_never_run_backwards(self) -> None:
+        self.assertEqual(self.rx.view(1050).status, "points")
+        for bad in (999, 1049, -1, True, 1100.0, float("nan"), "1100", None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.rx.view(bad)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                self.rx.receive(frame(5, 1000, P), bad)  # type: ignore[arg-type]
+        # A refused call changes nothing, and viewing also moves the clock on.
+        self.assertEqual((self.rx.view(1300).age_ms, self.rx.late), (300, 0))
+        with self.assertRaises(ValueError):
+            self.rx.receive(frame(5, 1250, P), 1299)
+        self.assertEqual(self.rx.receive(frame(5, 1250, P), 1300), "accepted")
 
 
 class SceneTest(unittest.TestCase):
@@ -146,22 +163,71 @@ class SceneTest(unittest.TestCase):
 
     def test_doorway_scorer_keeps_lost_coverage_separate(self) -> None:
         self.assertEqual(
-            {s.key: rehearse(s, replay(s)[1]) for s in SCENES},
+            {s.key: rehearse(s) for s in SCENES},
             {"walk": "found", "empty": "none", "dropped": "lost", "delayed": "lost",
              "restarted": "lost", "invalid": "lost", "missing": "lost"},
         )  # fmt: skip
 
-    def test_restart_without_silence_is_not_an_activation(self) -> None:
-        ticks = [{"zone": "on" if i > 8 else "off", "restarts": 0} for i in range(65)]
-        self.assertEqual(activations(zone_stream(ticks)), [3])
-        for tick in ticks[9:]:
-            tick["restarts"] = 1
-        self.assertEqual(activations(zone_stream(ticks)), [])
+    def test_unknown_gap_between_ticks_loses_the_crossing(self) -> None:
+        # The 6500 ms frame expires after 7500. Its replacement arrives at 7550.
+        keep = deliver(keep=lambda at: not 6500 < at < 7500)
+        probe = Scene("probe", "probe", "", keep)
+        ticks = replay(probe)[1]
+        self.assertEqual([ticks[i]["status"] for i in (30, 31)], ["points", "points"])
+        self.assertEqual(rehearse(probe), "lost")
 
-    def test_gap_between_whole_seconds_still_reaches_the_scorer(self) -> None:
-        ticks = [{"zone": "off", "restarts": 0} for _ in range(65)]
-        ticks[10]["zone"] = "unavailable"
-        self.assertIn((3, "unavailable"), zone_stream(ticks))
+    def test_coverage_breaks_at_the_exact_expiry(self) -> None:
+        # Frame 6500 is fresh through 7500, so only 7501 onward can be unknown.
+        for arrival, expected in (
+            (7500, "found"), (7501, "found"), (7502, "lost"), (7799, "lost"),
+        ):  # fmt: skip
+            scene = Scene("t", "t", "", deliver(
+                keep=lambda at: not 6500 < at < 7500,
+                delay=lambda at, a=arrival: a - at if at == 7500 else 50,
+            ))  # fmt: skip
+            gaps = [s[:2] for s in evidence(scene) if s[2] == "unavailable"][1:]
+            self.assertEqual(gaps, [(7501, arrival)] if arrival > 7501 else [])
+            self.assertEqual(rehearse(scene), expected, arrival)
+
+    def test_evidence_covers_every_millisecond_and_agrees_with_ticks(self) -> None:
+        for scene in SCENES:
+            spans = evidence(scene)
+            for at, tick in enumerate(replay(scene)[1]):
+                now = at * 250
+                states = {state for a, b, state in spans if a <= now < b}
+                self.assertEqual(states, {tick["zone"]}, (scene.key, now))
+            reached = 0
+            for start, end, _ in sorted(spans):
+                self.assertLessEqual(start, reached, scene.key)
+                reached = max(reached, end)
+            self.assertEqual(reached, 16_001, scene.key)
+
+    def test_unknown_time_lands_in_the_right_scoring_second(self) -> None:
+        for start, end, seconds in (
+            (7000, 7001, {7}), (7001, 7002, {8}), (7999, 8001, {8}),
+            (8000, 8002, {8, 9}), (0, 1, {0}), (16_000, 16_001, {16}),
+        ):  # fmt: skip
+            spans: list[Span] = [(0, 16_001, "off"), (start, end, "unavailable")]
+            stream = dict(zone_stream(spans))
+            unknown = {s for s, state in stream.items() if state == "unavailable"}
+            self.assertEqual(unknown, {min(seconds)}, start)
+            after = max(seconds) + 1
+            if after <= 16:
+                self.assertEqual(stream[after], "off", start)
+
+    def test_time_without_evidence_is_unknown(self) -> None:
+        self.assertEqual(zone_stream([]), ((0, "unavailable"),))
+
+    def test_restart_without_silence_is_not_an_activation(self) -> None:
+        # Points reach the zone in the same second as the restart.
+        def entering(at: int) -> list:
+            return [P] if at >= 8000 else []
+
+        steady = Scene("t", "t", "", deliver(points=entering))
+        restarted = Scene("t", "t", "", deliver(points=entering, restart_ms=8000))
+        self.assertEqual(activations(zone_stream(evidence(steady))), [9])
+        self.assertEqual(activations(zone_stream(evidence(restarted))), [])
+        self.assertEqual(rehearse(restarted), "lost")
 
 
 class PageTest(unittest.TestCase):

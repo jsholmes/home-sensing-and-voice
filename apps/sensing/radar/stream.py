@@ -33,6 +33,11 @@ class Frame(Strict):
     acquired_ms: Annotated[StrictInt, Field(ge=0)]  # Same replay clock as receipt
     points: Annotated[tuple[Point, ...], Field(max_length=256)]
 
+    @property
+    def stale_from_ms(self) -> int:
+        """First whole millisecond at which this frame no longer describes now."""
+        return self.acquired_ms + STALE_AFTER_MS + 1
+
 
 @dataclass(frozen=True, slots=True)
 class View:
@@ -49,6 +54,10 @@ class View:
 
 
 class Receiver:
+    """Every call gives the receiver's own time in whole milliseconds. It must never
+    run backwards, or a frame could look fresh before it was taken. A bad time is a
+    caller error, so it raises and changes nothing. Bad frames are only counted."""
+
     def __init__(self) -> None:
         self.frame: Frame | None = None
         self.skipped = 0  # Sequence numbers passed over without an accepted frame
@@ -56,10 +65,17 @@ class Receiver:
         self.rejected = 0  # Invalid, so nothing in the frame is trusted
         self.restarts = 0
         self._retired: set[str] = set()
+        self._now_ms = 0
+
+    def _advance(self, now_ms: int) -> None:
+        if type(now_ms) is not int or now_ms < self._now_ms:
+            raise ValueError("receiver time must be whole milliseconds, never earlier")
+        self._now_ms = now_ms
 
     def receive(self, payload: object, now_ms: int) -> Receipt:
         """Accept a whole frame or none of it. Dropping only its bad points could
         make a damaged frame look emptier than it was."""
+        self._advance(now_ms)
         try:
             new = Frame.model_validate(payload)
         except ValidationError:
@@ -88,9 +104,10 @@ class Receiver:
         return "accepted"
 
     def view(self, now_ms: int) -> View:
+        self._advance(now_ms)
         if self.frame is None:
             return View("missing", None, None)
         age = now_ms - self.frame.acquired_ms
-        if age > STALE_AFTER_MS:
+        if now_ms >= self.frame.stale_from_ms:
             return View("stale", self.frame, age)
         return View("points" if self.frame.points else "empty", self.frame, age)

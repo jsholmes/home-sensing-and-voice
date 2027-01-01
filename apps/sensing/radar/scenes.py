@@ -18,7 +18,7 @@ from apps.sensing.doorway import (
     score,
 )
 
-from .stream import STALE_AFTER_MS, Point, Receiver
+from .stream import STALE_AFTER_MS, Point, Receiver, View
 
 END_MS = 16_000
 TICK_MS = 250  # Frame period and display step
@@ -30,6 +30,7 @@ WALL_Y, DOOR_X, DOOR_Z = 3.0, 0.45, 2.1
 ZONE_X, ZONE_Y = 0.6, (2.6, 3.4)  # Half width, near and far edges
 
 Delivery = tuple[int, dict[str, object]]  # Arrival time, unvalidated frame
+Span = tuple[int, int, State]  # From, up to but not including, zone state (ms)
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,8 +135,14 @@ def in_zone(p: Point) -> bool:
     return abs(p.x) <= ZONE_X and ZONE_Y[0] <= p.y <= ZONE_Y[1] and p.z <= DOOR_Z
 
 
+def zone_state(view: View) -> State:
+    if view.current is None:
+        return "unavailable"
+    return "on" if any(map(in_zone, view.current)) else "off"
+
+
 def replay(scene: Scene) -> tuple[list[dict], list[dict]]:
-    """Accepted frames, then what a viewer could know at every tick."""
+    """Accepted frames, then what a viewer could know at the instant of each tick."""
     rx, queue = Receiver(), list(scene.deliveries)
     frames: list[dict] = []
     ticks: list[dict] = []
@@ -145,14 +152,11 @@ def replay(scene: Scene) -> tuple[list[dict], list[dict]]:
             if rx.receive(payload, arrived) == "accepted" and rx.frame is not None:
                 frames.append(rx.frame.model_dump())
         view = rx.view(now)
-        zone: State = "unavailable"
-        if view.current is not None:
-            zone = "on" if any(map(in_zone, view.current)) else "off"
         ticks.append({
             "status": view.status,
             "frame": len(frames) - 1 if view.frame else None,
             "age_ms": view.age_ms,
-            "zone": zone,
+            "zone": zone_state(view),
             "skipped": rx.skipped,
             "late": rx.late,
             "rejected": rx.rejected,
@@ -161,28 +165,47 @@ def replay(scene: Scene) -> tuple[list[dict], list[dict]]:
     return frames, ticks
 
 
-def zone_stream(ticks: Sequence[dict]) -> Stream:
-    """Whole-second states for the doorway scorer. Any unknown tick or restart in the
-    preceding second makes that second unavailable, so a brief gap is never hidden."""
-    step = 1000 // TICK_MS
+def evidence(scene: Scene) -> tuple[Span, ...]:
+    """Exact zone states between arrivals and expiries, independent of display ticks.
+
+    A restart breaks continuity even without silence, so its arrival is also unknown.
+    """
+    rx, start = Receiver(), 0
+    spans: list[Span] = []
+    arrivals = [d for d in scene.deliveries if d[0] <= END_MS]
+    for until, payload in [*arrivals, (END_MS + 1, None)]:
+        expiry = rx.frame.stale_from_ms if rx.frame else start
+        fresh_until = min(max(start, expiry), until)
+        spans.append((start, fresh_until, zone_state(rx.view(start))))
+        spans.append((fresh_until, until, "unavailable"))
+        if until <= END_MS:
+            restarts = rx.restarts
+            rx.receive(payload, until)
+            if rx.restarts != restarts:
+                spans.append((until, until + 1, "unavailable"))
+        start = until
+    return tuple(span for span in spans if span[0] < span[1])
+
+
+def zone_stream(spans: Sequence[Span]) -> Stream:
+    """Whole-second states for the doorway scorer. Second s covers the milliseconds
+    after s - 1 up to and including s. Any unknown one makes that second unavailable."""
     changes: list[tuple[int, State]] = []
     for second in range(END_MS // 1000 + 1):
-        end = second * step
-        part = ticks[max(0, end - step + 1) : end + 1]
-        before = ticks[max(0, end - step)]
-        states = {t["zone"] for t in part}
+        first, last = max(0, (second - 1) * 1000 + 1), second * 1000
+        states = {state for start, end, state in spans if start <= last and end > first}
         state: State = "on" if "on" in states else "off"
-        if "unavailable" in states or part[-1]["restarts"] != before["restarts"]:
+        if not states or "unavailable" in states:
             state = "unavailable"
         if not changes or changes[-1][1] != state:
             changes.append((second, state))
     return tuple(changes)
 
 
-def rehearse(scene: Scene, ticks: Sequence[dict]) -> str:
+def rehearse(scene: Scene) -> str:
     """Can this radar stream corroborate the invented camera crossing?"""
     result = score(
-        Episode(scene.name, scene.camera, zone_stream(ticks), QUIET,
+        Episode(scene.name, scene.camera, zone_stream(evidence(scene)), QUIET,
                 scene.crossings, END_MS // 1000),
         "camera + radar",
     )  # fmt: skip
@@ -198,7 +221,7 @@ def payload() -> dict:
             "name": scene.name,
             "note": scene.note,
             "walker": scene.walker,
-            "rehearsal": rehearse(scene, ticks),
+            "rehearsal": rehearse(scene),
             "frames": frames,
             "ticks": ticks,
         })  # fmt: skip
