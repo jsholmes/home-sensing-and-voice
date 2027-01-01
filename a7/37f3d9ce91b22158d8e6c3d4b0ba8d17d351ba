@@ -1,0 +1,33 @@
+apps/voice/NATIVE_ASSIST.md
+  s_6cf5b9998f878d::t_79dbc9607bd380 349-352
+apps/voice/REPAIRS.md
+  s_6cf5b9998f878d::t_227988121ec2ce 31-38
+apps/voice/effect_review.py
+  s_6cf5b9998f878d::t_78ef20e7f1f41e 1-295
+apps/voice/live.py
+  s_6cf5b9998f878d::t_ec454ae1ec2492 28,47,215,658-659
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_2ab7d81f73a8ef 17,23,476-490,592-593,759-760,853-856
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_23714b165c9eaa 302-304,374
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_8b209bcba97cce 60
+apps/voice/test_effect_review.py
+  s_6cf5b9998f878d::t_aa232fa4c06de8 1-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a737f3d9ce91b22158d8e6c3d4b0ba8d17d351ba",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
