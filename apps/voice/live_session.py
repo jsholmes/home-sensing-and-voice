@@ -424,6 +424,28 @@ def can_flag(tools, trace):
     )
 
 
+def parallel_transport_pair(tools, parsed):
+    """Keep unordered lights/shades + playback on the learnable paired path."""
+    if len(parsed) != 2 or getattr(tools, "combined", False) is not True:
+        return False
+    if not all(
+        isinstance(c.get("name"), str) and isinstance(a, dict) for c, a in parsed
+    ):
+        return False
+    requests = {c["name"]: a for c, a in parsed}
+    if set(requests) != {"home_control", "television"}:
+        return False
+    steps = requests["home_control"].get("steps")
+    return (
+        requests["television"].get("action") in ("pause", "resume")
+        and not requests["home_control"].get("preview")
+        and isinstance(steps, list)
+        and all(
+            isinstance(s, dict) and s.get("kind") in ("light", "shade") for s in steps
+        )
+    )
+
+
 async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
     """Validate the whole batch before allowing a single effect."""
     if len(calls) > 4:
@@ -442,13 +464,42 @@ async def tool_outputs(rooms, calls, tools, approved, seen, trace=None):
         payload = call.get("arguments")
         args = None
         if isinstance(payload, str) and len(payload) <= (
-            2048 if call.get("name") == "home_control" else 512
+            2048 if call.get("name") in ("home_control", "room_program") else 512
         ):
             try:
                 args = json.loads(payload, object_pairs_hook=_unique_keys)
             except ValueError:
                 pass
         parsed.append((call, args))
+    names = [c.get("name") for c, _ in parsed]
+    if getattr(tools, "programs", False) is True and (
+        "room_program" in names
+        or (
+            len(parsed) > 1
+            and not parallel_transport_pair(tools, parsed)
+            and all(
+                n in ("home_control", "television", "viewing_session") for n in names
+            )
+            and any(home_tools.writes(n, a) for (n, (_, a)) in zip(names, parsed))
+        )
+    ):
+        logs = (
+            [trace.begin(c["name"], a, "model", c["call_id"]) for c, a in parsed]
+            if trace
+            else []
+        )
+        for entry in logs:
+            entry["program"] = True
+        results = await tools.program([(c["name"], a) for c, a in parsed])
+        for i, (call, _) in enumerate(parsed):
+            if trace:
+                trace.end(logs[i], results[i])
+            yield {
+                "type": "function_call_output",
+                "call_id": call["call_id"],
+                "output": json.dumps(results[i], allow_nan=False),
+            }
+        return
     if (
         len(parsed) == 2
         and getattr(tools, "combined", False) is True
@@ -625,7 +676,9 @@ async def generate(
             READ_ONLY, home_tools.RULES if native else RULES
         )
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
-        if getattr(tools, "combined", False) is True:
+        if getattr(tools, "combined", False) is True and not getattr(
+            tools, "programs", False
+        ):
             request["instructions"] += home_tools.COMBINED_RULES
         if getattr(tools, "viewing", False) is True:
             request["instructions"] += (
@@ -636,6 +689,17 @@ async def generate(
         if getattr(tools, "startup", False) is True:
             request["instructions"] = request["instructions"].replace(
                 home_tools.PLAYER_WAKE, home_tools.ROOM_START
+            )
+        if getattr(tools, "programs", False) is True:
+            if __package__:
+                from .room_program import RULES as program_rules
+            else:
+                from room_program import RULES as program_rules
+            request["instructions"] = (
+                request["instructions"]
+                .replace("end ALONE", "end")
+                .replace("start ALONE", "start")
+                + program_rules
             )
         if getattr(tools, "tv_volume", False) is True:
             request["instructions"] += home_tools.TV_VOLUME_RULES
@@ -772,6 +836,13 @@ async def generate(
                     and start in home_tools.START_ACKS
                 ):
                     ack = start
+            program_ack = getattr(tools, "program_ack", None)
+            if isinstance(program_ack, str) and program_ack in home_tools.START_ACKS | {
+                "Done.",
+                "Switching off.",
+                "Already off.",
+            }:
+                ack = program_ack
             if ack:
                 request = {
                     "tool_choice": "none",

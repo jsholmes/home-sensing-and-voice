@@ -126,6 +126,22 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         ]
         return {x["call_id"]: json.loads(x["output"]) for x in data}
 
+    async def test_programs_keep_parallel_pair_learnable(self):
+        self.tools.enable_programs()
+        out = await self.run_batch()
+        self.assertEqual([r["status"] for r in out.values()], ["ok", "ok"])
+        self.assertEqual([item["name"] for item in self.wire], ["combined_control"])
+        entries = [c for c in self.t.trace.data["calls"] if c["layer"] == "adapter"]
+        self.assertEqual(len(entries), 2)
+        self.assertTrue(all(c.get("combined_plan") for c in entries))
+
+    async def test_lookup_results_cannot_authorize_legacy_pair(self):
+        self.tools.enable_programs()
+        self.tools.video_lookups = 1
+        out = await self.run_batch()
+        self.assertEqual([r["status"] for r in out.values()], ["blocked", "blocked"])
+        self.assertFalse(self.wire)
+
     async def test_three_reads_then_lighting_and_tv(self):
         self.tools.sequence = 3
         out = await self.run_batch()

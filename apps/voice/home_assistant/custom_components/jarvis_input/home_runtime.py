@@ -26,7 +26,7 @@ from .home_model import (
     summarize_history,
 )
 from .television import prepare_transport, resolve as resolve_tv, television, tv_binding
-from . import savant, tv_audio, viewing
+from . import room_program, savant, tv_audio, viewing
 
 _LOGGER = logging.getLogger(__name__)
 HISTORY = {
@@ -109,7 +109,7 @@ def is_write(name, args):
     if name == "combined_control":
         return True
     if name == "television":
-        return args.get("action") not in ("status", "video_apps")
+        return args.get("action") not in ("status", "video_apps", "find_app")
     if name == "home_control":
         return args.get("preview") is not True
     if name == "music":
@@ -429,12 +429,32 @@ class HouseholdTurn:
         self.video_started = False
         self.origin = None
         self.observed_tv = {}
+        self.room_plan = None
 
     @property
     def suppress_listening(self):
         return self.video_started or self.legacy.suppress_listening
 
     async def call(self, name, args):
+        prepared, self.room_plan = self.room_plan, None
+        if name in ("room_prepare", "room_run"):
+            try:
+                if name == "room_prepare":
+                    if self.used:
+                        raise Refusal("blocked")
+                    self.used = True
+                    if not isinstance(args, dict):
+                        raise Refusal("invalid")
+                    return room_program.observe(self, args)
+                if not self.used or prepared is None or not isinstance(args, dict):
+                    raise Refusal("blocked")
+                return await room_program.run(self, prepared, args)
+            except Refusal as exc:
+                return {**exc.data, "dispatched": False}
+            except Exception:
+                return {
+                    "status": "unconfirmed" if name == "room_run" else "unavailable"
+                }
         if not isinstance(args, dict):
             return {"status": "invalid"}
         write = is_write(name, args)

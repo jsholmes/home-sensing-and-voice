@@ -159,6 +159,7 @@ class PairedInput(stt.SpeechToTextEntity):
                 if suite:
                     ctx["related_rooms"] = suite
                 if room and self.policy.get("playback") is True:
+                    ctx["room_program_version"] = 1
                     ctx["combined_control_version"] = 1
                     if getattr(self.policy.get("tv_audio"), "room", None) == room:
                         ctx["tv_volume_version"] = 1

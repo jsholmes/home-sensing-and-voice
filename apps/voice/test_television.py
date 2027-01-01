@@ -138,6 +138,37 @@ class Television(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.ask("wake"))["status"], "unavailable")
         self.assertEqual(len(self.calls), 1)
 
+    async def test_search_apps_is_read_only_and_store_requires_separate_open(self):
+        self.player.attributes["source_list"] += ["Demo", "App Store"]
+        self.assertFalse(is_write("television", {"action": "find_app"}))
+        self.assertEqual(
+            await self.ask("find_app", app="Demo TV"),
+            dict(status="ok", installed=False, store_available=True),
+        )
+        self.assertTrue((await self.ask("find_app", app="Demo"))["installed"])
+        self.assertEqual(
+            await self.ask("open_app", app="Demo TV"),
+            dict(status="not_found", store_available=True),
+        )
+        self.assertEqual(
+            (await self.ask("open_store", app="Demo TV"))["status"], "invalid"
+        )
+        self.assertFalse(self.calls)
+        self.assertEqual((await self.ask("open_store"))["status"], "ok")
+        self.assertEqual(
+            self.calls,
+            [
+                (
+                    "media_player",
+                    "select_source",
+                    {"entity_id": "media_player.box", "source": "App Store"},
+                )
+            ],
+        )
+        self.player.attributes["source_list"].remove("App Store")
+        self.assertEqual((await self.ask("open_store"))["status"], "not_found")
+        self.assertEqual(len(self.calls), 1)
+
     async def test_catalog(self):
         got = await self.ask("open_app", app="stream plus")
         self.assertEqual(got["status"], "ok")

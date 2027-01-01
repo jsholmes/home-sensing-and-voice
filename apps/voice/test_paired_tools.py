@@ -401,6 +401,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         depth=0,
         *,
         plans=False,
+        programs=False,
         combined=False,
         tv_audio=None,
         viewing=None,
@@ -413,6 +414,7 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
             identity,
             voice_area=room,
             room_plan_version=1 if plans else None,
+            room_program_version=1 if programs else None,
             combined_control_version=1 if combined else None,
             tv_volume_version=tv_audio,
             viewing_version=viewing,
@@ -484,6 +486,90 @@ class ChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
         self.assertIn("Night Harbour", str(peer.sent[-2]))
         self.assertNotIn("https://", str(peer.sent[-2]))
+
+    async def test_program_roundtrip_uses_authenticated_origin(self):
+        from diagnostics import Dialog
+
+        cfg, tls = self.enable()
+        self.bridge.cfg.update(
+            recover_context=True,
+            follow_device_area=True,
+            assigned_voice_pe=True,
+            native_assist=True,
+            room_programs=True,
+        )
+        self.bridge.dialog = Dialog(90, None, True)
+        self.bridge.provider.transcribe = True
+        ref, fx, worker = await self.overlap_input(
+            cfg,
+            tls,
+            test_live.CTX,
+            "Fixture West",
+            combined=True,
+            programs=True,
+            viewing=3,
+        )
+        light = {"kind": "light", "action": "on"}
+        view = {"kind": "viewing", "action": "end", "source": "current"}
+        fx.side_effect = [
+            {"status": "prepared", "facts": {}},
+            {
+                "status": "partial",
+                "steps": [
+                    dict(light, status="ok", confirmed=2, targets=2),
+                    dict(
+                        view,
+                        status="sent",
+                        source="apple_tv",
+                        playback="paused",
+                        service_off=True,
+                        projector_off=True,
+                        stow_signals=True,
+                    ),
+                ],
+            },
+        ]
+        token = await test_live.LiveTests.pair(self, ref, test_live.CTX)
+        peer = self.peers[0]
+        await asyncio.wait_for(peer.answer.wait(), 1)
+        req = peer.sent[-1]["response"]
+        specs = {x["name"]: x for x in req["tools"]}
+        self.assertIn("room_program", specs)
+        self.assertIn("stopwatch", specs)
+        self.assertNotIn("end ALONE", req["instructions"])
+        self.assertEqual(specs["find_tv_app"]["parameters"]["required"], ["app"])
+        peer.queue.put_nowait(
+            {"type": "input_audio_buffer.committed", "item_id": "fixture"}
+        )
+        peer.queue.put_nowait(
+            {
+                "type": "conversation.item.input_audio_transcription.completed",
+                "item_id": "fixture",
+                "transcript": "Put the lights on and switch off the film.",
+            }
+        )
+        peer.done([call("room_program", "p", {"steps": [light, view]})])
+        peer.delta()
+        peer.done()
+        self.assertEqual(await self.read(token), test_live.PCM)
+        await asyncio.wait_for(worker, 2)
+        self.assertEqual(
+            [x.args for x in fx.await_args_list],
+            [
+                (
+                    "room_prepare",
+                    {
+                        "steps": [
+                            dict(light, room="here"),
+                            dict(view, source="apple_tv"),
+                        ]
+                    },
+                ),
+                ("room_run", {"indices": [0, 1]}),
+            ],
+        )
+        self.assertIn("Done.", peer.sent[-1]["response"]["instructions"])
+        self.assertEqual(peer.sent[-1]["response"]["tool_choice"], "none")
 
     async def test_volume_uses_one_scoped_request_without_sonos(self):
         from diagnostics import Dialog
