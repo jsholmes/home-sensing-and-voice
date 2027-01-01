@@ -5,15 +5,16 @@ import math
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Literal
 
 Kind = Literal['entry', 'dwell', 'exit']
 KINDS = ('entry', 'dwell', 'exit')
 LIGHTS = ('day', 'night')
-COST = {
+COST = MappingProxyType({
     'duplicate': 1, 'miss': 3, 'unsupported_exit': 5,
     'abstain': 1, 'late': 2, 'false_other': 2,
-}
+})
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,10 @@ class Session:
 
     def __post_init__(self) -> None:
         n = len(self.observations)
-        if not self.name.strip() or not self.group.strip() or self.light not in LIGHTS:
+        for key in (self.name, self.group):
+            if not key or any(c.isspace() for c in key):
+                raise ValueError('expected nonempty IDs without whitespace')
+        if self.light not in LIGHTS:
             raise ValueError('invalid session metadata')
         if self.split not in ('train', 'validation', 'test'):
             raise ValueError('invalid split')
@@ -50,10 +54,25 @@ class Session:
         if self.recording_loss_s is not None and not valid_tick(self.recording_loss_s, n + 1):
             raise ValueError('invalid attributable recording loss')
         last = -1
+        inside = bool(self.reference and self.reference[0].kind == 'exit')
+        due = None
         for event in self.reference:
             if event.kind not in KINDS or not valid_tick(event.at, n) or event.at <= last:
                 raise ValueError('expected ordered, distinct reference ticks')
             last = event.at
+            if due is not None and last > due:
+                raise ValueError('missing dwell before next event')
+            if event.kind == 'dwell':
+                if last != due:
+                    raise ValueError('dwell must occur three seconds after entry')
+                due = None
+            else:
+                if inside == (event.kind == 'entry'):
+                    raise ValueError('crossings must alternate')
+                inside = not inside
+                due = last + 3 if inside else None
+        if due is not None and due < n:
+            raise ValueError('missing dwell before session end')
 
 
 def valid_tick(t: int, n: int) -> bool:
@@ -92,7 +111,7 @@ def score(
         counts[event.kind] += 1
     used: set[Event] = set()
     seen: set[tuple[Kind, int]] = set()
-    for card in sorted(cards, key=lambda c: c.issued):
+    for card in sorted(cards, key=lambda c: (c.issued, c.evidence, c.kind)):
         kind, t, issued = card.kind, card.evidence, card.issued
         if kind not in KINDS or not valid_tick(t, n) or not valid_tick(issued, n) or issued < t:
             raise ValueError('invalid or noncausal card')
@@ -173,26 +192,45 @@ def immediate(stream: str) -> tuple[Sequence[Card], Sequence[int]]:
 
 def summarize(sessions: Sequence[Session], predict: Predictor) -> dict[str, object]:
     counts: Counter[str] = Counter()
+    groups: dict[str, Counter[str]] = {}
     for s in sessions:
-        counts.update(score(s, *predict(s.observations)))
-    groups = len({s.group for s in sessions})
-    correlated = (groups < len(sessions) or counts['duplicate'] > 0
-                  or any(len(s.reference) > 1 for s in sessions))
+        result = score(s, *predict(s.observations))
+        counts.update(result)
+        groups.setdefault(s.group, Counter()).update(result)
+
+    events = {}
+    for kind in KINDS:
+        hits, total = counts[f'{kind}_hit'], counts[kind]
+        units = sum(g[kind] > 0 for g in groups.values())
+        events[kind] = {
+            'total': total, 'hit': hits, 'groups': units,
+            'recall': hits / total if total else None,
+            'recall_lower95': recall_lower(hits, total) if units == total else None,
+            'insufficient_trials': units < 29 or units != total,
+        }
+
     trials = counts['hit'] + counts['miss']
+    cards = counts['hit'] + counts['false']
     hours = (counts['seconds'] - counts['abstain']) / 3600
-    # Withhold independent-sample bounds on clustered trials, even on perfect runs.
+    covered_groups = sum(g['seconds'] > g['abstain'] for g in groups.values())
+    clustered = any(g['false'] > 1 for g in groups.values())
+    repeated = len(groups) < len(sessions)
+    dependent_claims = repeated or clustered or bool(counts['duplicate'])
+    rate_blocked = dependent_claims or covered_groups < 30
+    correlated = dependent_claims or any(len(s.reference) > 1 for s in sessions)
     latencies = [t for t in range(11) for _ in range(counts[f'latency_{t}'])]
     return {
-        'sessions': len(sessions), 'groups': groups, 'correlated': correlated,
-        'events': {k: {'total': counts[k], 'hit': counts[f'{k}_hit']} for k in KINDS},
+        'sessions': len(sessions), 'groups': len(groups), 'correlated': correlated,
+        'events': events,
         'counts': {k: counts[k] for k in (*COST, 'false', 'hit', 'cost', 'seconds', 'occluded')},
-        'recall': counts['hit'] / trials if trials else None,
-        'recall_lower95': None if correlated else recall_lower(counts['hit'], trials),
+        'pooled_recall': counts['hit'] / trials if trials else None,
+        'pooled_precision': counts['hit'] / cards if cards else None,
+        'covered_groups': covered_groups, 'clustered_false': clustered,
         'covered_hours': hours,
         'false_per_hour': counts['false'] / hours if hours else None,
-        'false_upper95_per_hour': None if correlated else rate_upper(counts['false'], hours),
-        'insufficient_trials': correlated or trials < 29,
-        'insufficient_exposure': correlated or hours < -math.log(.05) / .1,
+        'false_upper95_per_hour': None if rate_blocked else rate_upper(counts['false'], hours),
+        'insufficient_trials': any(e['insufficient_trials'] for e in events.values()),
+        'insufficient_exposure': rate_blocked or hours < -math.log(.05) / .1,
         'p95_latency_s': latencies[math.ceil(.95 * len(latencies)) - 1] if latencies else None,
         'recording_loss_s': (
             sum(s.recording_loss_s or 0 for s in sessions)
@@ -210,9 +248,9 @@ def report(sessions: Sequence[Session], predict: Predictor = immediate) -> dict[
             raise ValueError('repeated session or group leakage')
         names.add(s.name)
     return {
-        'field_targets': {'recall_lower95': .9, 'false_upper95_per_hour': .1,
+        'field_targets': {'per_kind_recall_lower95': .9, 'false_upper95_per_hour': .1,
                           'p95_latency_s': 5, 'recording_loss_s': 0},
-        'benchmark': 'synthetic-person-v1', 'promotion_allowed': False, 'weights': COST,
+        'benchmark': 'synthetic-person-v1', 'promotion_allowed': False, 'weights': dict(COST),
         'test': {
             light: summarize([s for s in sessions if s.split == 'test' and s.light == light], predict)
             for light in LIGHTS
@@ -223,7 +261,7 @@ def report(sessions: Sequence[Session], predict: Predictor = immediate) -> dict[
 DEMO = (
     Session('visible', 'a', 'test', 'day', '.i++++o..',
             (Event('entry', 1), Event('dwell', 4), Event('exit', 6))),
-    Session('echo', 'a', 'test', 'day', 'ii..', (Event('entry', 0),)),
+    Session('echo', 'a', 'test', 'day', '.ii.', (Event('entry', 1),)),
     Session('hidden', 'b', 'test', 'night', '.i+x?+..',
             (Event('entry', 1), Event('dwell', 4), Event('exit', 6))),
     Session('quiet', 'c', 'test', 'night', '....o...', ()),
