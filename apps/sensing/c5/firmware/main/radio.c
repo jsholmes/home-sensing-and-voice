@@ -24,6 +24,7 @@ static QueueHandle_t samples;
 static char auth[80], root[2048], host[64], upload[112], image[112];
 static volatile bool pending;
 static uint8_t target[6];
+static volatile unsigned callbacks, matches, last_len;
 static bool connected;
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -48,15 +49,25 @@ static void radio_event(void *ctx, esp_event_base_t base, int32_t id,
 }
 
 static void receive(void *ctx, wifi_csi_info_t *i) {
-  if (!i || !i->hdr || i->hdr[0] != 0x80 || !i->buf || i->len != 106)
+  if (!i || !i->buf)
     return;
+  callbacks++;
   portENTER_CRITICAL(&lock);
   bool match = connected && !memcmp(i->mac, target, 6);
   portEXIT_CRITICAL(&lock);
   if (!match)
     return;
-  sample_t s = {.timestamp = (uint32_t)esp_timer_get_time(),
-                .rssi = i->rx_ctrl.rssi};
+  matches++;
+  last_len = i->len;
+  if (i->len != 106)
+    return;
+  // Bound the reporting rate, including during a burst of replies.
+  static uint32_t previous;
+  uint32_t now = (uint32_t)esp_timer_get_time();
+  if (now - previous < 70000)
+    return;
+  previous = now;
+  sample_t s = {.timestamp = now, .rssi = i->rx_ctrl.rssi};
   memcpy(s.data, i->buf, sizeof s.data);
   memset(s.data, 0, 4);
   xQueueSend(samples, &s, 0);
@@ -98,13 +109,17 @@ static void setup_wifi(void) {
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
   ESP_ERROR_CHECK(esp_wifi_start());
   ESP_ERROR_CHECK(esp_wifi_set_band_mode(WIFI_BAND_MODE_5G_ONLY));
+  // Restrict this station to a single L-LTF format regardless of AP
+  // capabilities.
+  ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11A));
+
   ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
-  wifi_promiscuous_filter_t filter = {.filter_mask =
-                                          WIFI_PROMIS_FILTER_MASK_MGMT};
-  ESP_ERROR_CHECK(esp_wifi_set_promiscuous_filter(&filter));
-  ESP_ERROR_CHECK(esp_wifi_set_promiscuous(true));
+  // Station mode receives our link without enabling promiscuous reception.
   wifi_csi_config_t c = {.enable = true,
                          .acquire_csi_legacy = true,
+                         .acquire_csi_force_lltf = true,
+                         .acquire_csi_ht20 = true,
+                         .acquire_csi_ht40 = true,
                          .acquire_csi_he_stbc_mode = 2};
   ESP_ERROR_CHECK(esp_wifi_set_csi_config(&c));
   ESP_ERROR_CHECK(esp_wifi_set_csi_rx_cb(receive, NULL));
@@ -194,7 +209,7 @@ void app_main(void) {
   static char body[3000];
   const char *hex = "0123456789abcdef";
   for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(400));
+    vTaskDelay(pdMS_TO_TICKS(90));
     portENTER_CRITICAL(&lock);
     bool up = connected;
     portEXIT_CRITICAL(&lock);
@@ -226,8 +241,9 @@ void app_main(void) {
     int code = esp_http_client_perform(client) == ESP_OK
                    ? esp_http_client_get_status_code(client)
                    : 0;
-    if (seq % 15 == 1)
-      printf("Report %d samples %d\n", code, count);
+    if (seq % 60 == 1)
+      printf("Report %d samples %d callbacks %u matched %u length %u\n", code,
+             count, callbacks, matches, last_len);
     if (code != 204 && code != 200) {
       good = 0;
       esp_http_client_close(client);
@@ -236,7 +252,7 @@ void app_main(void) {
     }
     if (!count)
       good = 0;
-    if (pending && count && ++good >= 6) {
+    if (pending && count && ++good >= 15) {
       ESP_ERROR_CHECK(esp_ota_mark_app_valid_cancel_rollback());
       pending = false;
       puts("Firmware confirmed");

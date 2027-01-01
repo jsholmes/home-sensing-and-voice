@@ -17,6 +17,17 @@ def point(t, moved=False):
 
 
 class TestRadio(unittest.TestCase):
+    def test_two_recurring_shapes_and_a_new_shape(self):
+        d = Detector()
+        for i in range(110):
+            shape = [0.0, 1.0, 0.0] if i % 2 else [1.0, 0.0, 0.0]
+            d.add((100000 * i, -50 - 5 * (i % 2), shape))
+        self.assertLess(d.limit, 2)
+        self.assertFalse(d.active)
+        for i in range(110, 114):
+            d.add((100000 * i, -50, [0.0, 0.0, 1.0]))
+        self.assertTrue(d.active)
+
     def test_signed_and_motion(self):
         d = Detector()
         for i in range(104):

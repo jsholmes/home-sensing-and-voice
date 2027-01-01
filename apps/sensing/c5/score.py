@@ -39,9 +39,11 @@ class Detector:
         if len(self.hist) < 7:
             return None
         h = list(self.hist)
-        # Compare medians across ~0.5s, rejecting isolated packet noise
-        score = 100 * math.dist(
-            [st.median(x) for x in zip(*h[:3])], [st.median(x) for x in zip(*h[-3:])]
+        # A stationary link can alternate between recurring subcarrier shapes.
+        # Require two out of three recent observations to differ from every
+        # older shape. Leave one sample between reference and test windows.
+        score = 100 * st.median(
+            min(math.dist(current, prior) for prior in h[:-4]) for current in h[-3:]
         )
         if self.limit is None:
             self.noise.append(score)

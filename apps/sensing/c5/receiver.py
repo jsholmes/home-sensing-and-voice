@@ -176,6 +176,8 @@ def handlers(stream, token, directory, hosts):
             binary = candidate(directory, stream.version)
             if binary is None:
                 return self.reply(404)
+            # A full image can take longer than the idle telemetry timeout.
+            self.connection.settimeout(90)
             self.reply(200, binary.read_bytes())
 
     class View(Handler):
