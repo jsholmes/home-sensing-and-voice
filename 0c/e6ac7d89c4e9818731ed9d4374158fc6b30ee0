@@ -1,0 +1,79 @@
+JARVIS.md
+  s_5db303535af063::t_ab7f12f26a7f18 42-43
+apps/voice/HOUSEHOLD_GOALS.md
+  s_5db303535af063::t_ca876ecb18985d 66
+apps/voice/NATIVE_ASSIST.md
+  s_5db303535af063::t_6954f275814f7c 113-125
+apps/voice/REVIEW.md
+  s_5db303535af063::t_bf36950141d1ca 23-24
+apps/voice/check_assist_core.py
+  s_6cf5b9998f878d::t_8c76c93cbf90b3 708-732
+apps/voice/goal_review.py
+  s_6cf5b9998f878d::t_af7f82c2708eb1 90-93
+apps/voice/home_assistant/custom_components/jarvis_input/exit_path.py
+  s_6cf5b9998f878d::t_201daed0a02fb6 1-175
+apps/voice/home_assistant/custom_components/jarvis_input/home_actions.py
+  s_6cf5b9998f878d::t_05535962110bd7 109-146,152-160,214-222
+apps/voice/home_assistant/custom_components/jarvis_input/home_runtime.py
+  s_6cf5b9998f878d::t_7bc90d24469dc1 31,119-125,148,515-516
+apps/voice/home_assistant/custom_components/jarvis_input/link.py
+  s_6cf5b9998f878d::t_f84c4e2fd88f75 182,199,207
+apps/voice/home_assistant/custom_components/jarvis_input/room_program.py
+  s_6cf5b9998f878d::t_d8e926c5f09ea3 290-300,308
+apps/voice/home_assistant/custom_components/jarvis_input/stt.py
+  s_6cf5b9998f878d::t_ad64186748b67c 64-74,210
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_8d0b98ee69ede6 38-41,291-292,330-385,1003-1010,1513-1520
+apps/voice/household_goals.py
+  s_6cf5b9998f878d::t_29819db611a7e5 41,112,231-234
+apps/voice/household_goals.txt
+  s_5db303535af063::t_4e26a86cdc33d5 341,376-383
+apps/voice/live.py
+  s_6cf5b9998f878d::t_ee408323d89cd1 670-674
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_323a384ffc3c0b 713-714
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_63f94d280da7ff 312,522-557,831-832,1086,1094
+apps/voice/review_turns.py
+  s_6cf5b9998f878d::t_cefd686a1f2533 39,100-102,277-300,336-367
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_8f2d736253174b 483-484,874-901
+apps/voice/test_combined.py
+  s_6cf5b9998f878d::t_ebfd797056769b 578-579
+apps/voice/test_exit_path.py
+  s_6cf5b9998f878d::t_383927ec5ada4b 1-257
+apps/voice/test_household_goals.py
+  s_6cf5b9998f878d::t_70b54af7a36296 124
+apps/voice/test_paired_tools.py
+  s_6cf5b9998f878d::t_0b8a682c60f1a0 410,430,681-682,693-694,776
+apps/voice/test_review_turns.py
+  s_6cf5b9998f878d::t_999126d99e318d 22-128
+apps/voice/test_room_program.py
+  s_6cf5b9998f878d::t_237fc9976eaadf 256,264-286,294
+apps/voice/turn_assessment.py
+  s_6cf5b9998f878d::t_8ac385597ab5c6 18,29,46-50,134-164,240-243,305-311,417-418,421,423
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0ce6ac7d89c4e9818731ed9d4374158fc6b30ee0",
+  "prompts": {},
+  "sessions": {
+    "s_5db303535af063": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0a617-a235-72e2-85ea-bca7992d0224",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
