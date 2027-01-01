@@ -1,0 +1,21 @@
+apps/voice/home_assistant/custom_components/jarvis_input/cinema.py
+  s_6cf5b9998f878d::t_4db4c09bbd802a 92,212-245,258-282,585-586,647-648
+apps/voice/test_movie_night.py
+  s_6cf5b9998f878d::t_5b59305442b481 114-116,657-694
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "62a6d9d827ece82587d96af39d6934ae9275bb17",
+  "prompts": {},
+  "sessions": {
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
