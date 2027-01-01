@@ -89,6 +89,7 @@ class Record:
     stage: str = "route"
     reason: str | None = None
     lights: dict = field(default_factory=dict)
+    pending: dict = field(default_factory=dict)
     preserved: int = 0
     paused: tuple | None = None
     task: asyncio.Task | None = None
@@ -208,6 +209,40 @@ class Operation:
         require(capture(self.house, step) == baseline)
         return step
 
+    def reconcile(self, *, immediate=False):
+        """Recover levels on readback even if dispatch lost its response.
+
+        A later observation needs the same HA service context or its child.
+        Do not take ownership of someone else's matching manual adjustment.
+        """
+        r = self.rec
+        if not r.pending:
+            return 0
+        current = {p.eid: p for p in lamps(self.house, r.dim).targets}
+        hit = 0
+        for eid, (prior, before, expected, request_id) in tuple(r.pending.items()):
+            now = current.get(eid)
+            if not now or now.identity != prior.identity:
+                del r.pending[eid]
+                continue
+            if now == prior:
+                continue
+            state = self.house.hass.states.get(eid)
+            ctx = getattr(state, "context", None)
+            same = request_id and request_id in (
+                getattr(ctx, "id", None),
+                getattr(ctx, "parent_id", None),
+            )
+            if (
+                now.state == "on"
+                and abs(now.attrs["level"] - expected) <= 1
+                and (same or immediate)
+            ):
+                r.lights[eid] = (before, stamp(self.house, now))
+                hit += 1
+            del r.pending[eid]
+        return hit
+
     async def illuminate(self, step, changes):
         if not changes:
             return
@@ -220,25 +255,32 @@ class Operation:
             for value in sorted(set(changes.values()))
         ]
         self.check()
-        receipt = await self.house._dispatch(
-            self.turn.assist, steps, self.compile(steps), self.check
-        )
+        commands = self.compile(steps)
+        request_id = getattr(self.turn.assist.context.context, "id", None)
+        self.rec.pending = {
+            p.eid: (
+                p,
+                self.rec.lights.get(p.eid, (p.attrs["level"],))[0],
+                changes[p.eid],
+                request_id,
+            )
+            for p in step.targets
+            if p.eid in changes
+        }
+        try:
+            receipt = await self.house._dispatch(
+                self.turn.assist, steps, commands, self.check
+            )
+        except BaseException:
+            # Including cancellation. Never issue a second service call or
+            # let a failed readback hide the original timeout.
+            try:
+                self.reconcile(immediate=True)
+            except Exception:
+                _LOGGER.info("Movie light observation still pending")
+            raise
+        hit = self.reconcile(immediate=True)
         self.check()
-        current = {p.eid: p for p in lamps(self.house, self.rec.dim).targets}
-        hit = 0
-        for p in step.targets:
-            if p.eid not in changes:
-                continue
-            now = current.get(p.eid)
-            if (
-                now
-                and now.identity == p.identity
-                and now.state == "on"
-                and abs(now.attrs["level"] - changes[p.eid]) <= 1
-            ):
-                before = self.rec.lights.get(p.eid, (p.attrs["level"],))[0]
-                self.rec.lights[p.eid] = (before, stamp(self.house, now))
-                hit += 1
         require(hit == len(changes) == receipt.get("confirmed"), "unconfirmed")
 
     async def finish(self, baseline):
@@ -540,6 +582,8 @@ async def session(turn, args):
         if time.monotonic() - r.at >= MAX_AGE:
             house.movies.pop(house.here)
             r = None
+    if r and r.pending and not r.task and r.phase == "stopped":
+        Operation(turn, r).reconcile()
     if action == "cancel":
         require(r and r.task and r.phase == "starting", "not_running")
         r.stop = True
@@ -600,6 +644,8 @@ async def session(turn, args):
     with ExitStack() as locks:
         locks.enter_context(house.reserve((*held[0], *(p.eid for p in step.targets))))
         house.movies[house.here] = r
+        if action == "restore":
+            r.stop = False
         try:
             op.check()
             async with asyncio.timeout(8.4):

@@ -111,6 +111,9 @@ class Movie(unittest.IsolatedAsyncioTestCase):
             configure(tools)
         self.bridge = tools
         side = self.turn()
+        from types import SimpleNamespace as NS
+
+        side.assist.context.context = NS(id="synthetic-request")
         side.assist.api = None
         ch = av.link.Channel()
         ch.reader, ch.writer = self.outgoing.reader, self.incoming
@@ -651,3 +654,41 @@ class Movie(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(private, str(result))
         self.assertIn("start_requested", str(result))
         self.assertIn("starting", str(result))
+
+    async def test_dispatch_timeout_does_not_lose_restore(self):
+        original = self.house._dispatch
+
+        async def interrupted(*args):
+            await original(*args)
+            raise TimeoutError
+
+        with patch.object(self.house, "_dispatch", interrupted):
+            result = await self.ask(EXPLICIT)
+        self.assertEqual(result["status"], "unconfirmed")
+        self.assertEqual(self.point_level(), 15)
+        self.assertEqual(self.events.count("turn_on"), 1)
+        result = await self.ask("Restore pre-movie lighting", {"action": "restore"})
+        self.assertEqual(result.get("phase"), "restored", result)
+        self.assertEqual(self.point_level(), 44)
+        self.assertEqual(self.events.count("turn_on"), 2)
+
+    async def test_late_recovery_requires_original_ha_context(self):
+        from types import SimpleNamespace as NS
+
+        async def timed_out(*args):
+            raise TimeoutError
+
+        self.level(1, 60)
+        with patch.object(self.house, "_dispatch", timed_out):
+            result = await self.ask(EXPLICIT)
+        self.assertEqual(result["status"], "unconfirmed")
+        self.assertEqual(result["lighting"], 0)
+        for i, context in enumerate(("synthetic-request", "manual")):
+            self.level(i, 15)
+            self.hass.states[self.points[i].eid] = NS(
+                last_updated=i + 1, context=NS(id=context)
+            )
+        result = await self.ask("Restore pre-movie lighting", {"action": "restore"})
+        self.assertEqual(result.get("phase"), "restored", result)
+        self.assertEqual([self.point_level(i) for i in (0, 1)], [44, 15])
+        self.assertEqual(self.events.count("turn_on"), 1)
