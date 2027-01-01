@@ -924,11 +924,14 @@ def transfer_intent(text):
     """Block partial effects even if a compound move is not eligible."""
     if not isinstance(text, str):
         return False
-    s = " ".join(text.casefold().split())
+    s = " ".join(text.casefold().replace("’", "'").split())
+    item = r"(?:(?:this|the|my|our|current) )?(?:movie|film|what i'm watching|my place)"
     return bool(
-        re.search(r"\b(?:move|transfer|send|continue|pick up|switch)\b", s)
-        and re.search(r"\b(?:movie|film|what i'm watching|my place)\b", s)
-        and re.search(r"\b(?:other|another|to|in|on)\b", s)
+        re.search(rf"\b(?:move|send|transfer|switch) {item} (?:over )?to\b", s)
+        or re.search(
+            rf"\b(?:continue|pick up) {item} (?:in|on) (?:the )?(?!(?:this|current|local)\b)(?:other|another|(?:[a-z0-9]+ ){{1,5}}(?:apple ?tv|tv|screen|television))\b",
+            s,
+        )
     )
 
 

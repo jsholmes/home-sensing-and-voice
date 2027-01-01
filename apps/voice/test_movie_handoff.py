@@ -163,6 +163,45 @@ class Move(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.calls)
         self.assertEqual(self.log, [])
 
+    async def test_switch_light_and_pause_still_compose(self):
+        import room_program
+
+        for words in (
+            "Switch on the lights and pause the movie.",
+            "Switch off the lamp and turn on the movie.",
+            "Switch on movie mode.",
+            "Continue the movie on this TV.",
+            "Move the shades then pause my movie in here.",
+            "Switch to Apple TV in the movie room.",
+        ):
+            self.assertFalse(home_tools.transfer_intent(words), words)
+        tools = av.Session.tools(
+            self, "Switch on the lights and pause the movie.", enable=False
+        )
+        tools.enable_viewing(startup=True)
+        tools.combined = True
+        tools.enable_programs(media=True)
+        tools.enable_position()
+        steps = [
+            (
+                "home_control",
+                dict(steps=[dict(kind="light", room="here", action="on")]),
+            ),
+            ("television", dict(action="pause", room="here")),
+        ]
+        self.assertTrue(await room_program.compatible(tools, steps))
+        tools.video = True
+        tools.enable_handoff()
+        self.assertTrue(await room_program.compatible(tools, steps))
+        for words in (
+            WORDS,
+            "Don't move this film to the other screen.",
+            "Switch the movie to the Studio TV.",
+            "Could you transfer the film to both TVs and turn off the projector?",
+            "Pick up my movie on the other TV.",
+        ):
+            self.assertTrue(home_tools.transfer_intent(words), words)
+
     async def test_target_change_during_probe_cannot_authorize_a_move(self):
         self.other.state = "playing"
 
