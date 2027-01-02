@@ -19,6 +19,8 @@ The paired tests need the OpenSSL command and permission to bind loopback. Check
 
 For [two-room movie transfer](apps/voice/NATIVE_ASSIST.md#transfer-the-current-movie), run `test_movie_handoff`. Preserve local-only content evidence and the existing paired origin boundary. A stopped display requires the viewer to set up the other room first.
 
+For changes to the [paired planner](apps/voice/NATIVE_ASSIST.md#parameters-and-authority), run `test_lean`, `test_effect_review`, `test_semantic_plans` and `test_combined`. Simulate reviewer loss during cancellation, both proposal orders, an incompatible ordered program and a changed device binding. Keep tool descriptions specific to the commissioned room. Use fictional speech and disconnected outputs for model trials.
+
 For a named film in a projection room run `test_film_start`, `test_movie_night` and `test_video`. [The playback contract](apps/voice/NATIVE_ASSIST.md#named-movie-starts) distinguishes a selected destination from actual playback. Test the title page, manual change, late start and wrong-title paths with fake players.
 
 For combined music starts see [the paired music guide](apps/voice/NATIVE_ASSIST.md#music-with-an-initial-level-or-local-lights). Run the music program fixtures before touching player resolution, room locks, volume bounds or late listening.

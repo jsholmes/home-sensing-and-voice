@@ -51,7 +51,9 @@ SPEC = ht.tool(
     ),
 )
 
-RULES = """
+RULES = (
+    ht.PARALLEL_RULES
+    + """
 Use stopwatch for timing without an alarm. Start two named watches with ONE call, name and also. If two names are missing call prepare_pair, then ask what to call them. On a quick reply with two names use ONE start with name and also. Never invent labels. Name one watch to pause, lap, resume, stop or reset it. Clear the stopwatch means reset. Use list only to read all. The bridge handles ambiguous names. Watches end on bridge restart. A lap keeps counting. After starting, say just “Started.”
 Use timer for a countdown with an alarm. For a named timer use status and its name only. Use scope rooms ONLY for an explicit request across rooms. Give room and remaining time for running timers only unless asked for paused ones. Mention omitted results and unknown rooms. This is a spoken summary limited to visible timers. Never claim to have displayed a screen. No cross-room edits. A timed intermission with automatic playback is unsupported. Offer a manual break or an alarm instead, and wait for the choice.
 For an app search or installation question, use only find_tv_app with the
@@ -59,9 +61,8 @@ exact app name. Never launch an app to check whether it is installed.
 If absent and store_available, offer to open the App Store. The viewer
 handles installation. Only after an explicit request to open the software App Store, use
 television open_store. Never install or pay. Never substitute a similar app.
-For independent lights/shades together with TV pause or resume, send home_control
-and television together in one response. For ordered actions, other combinations
-across devices and TV, or conditions on initial state, call room_program ONCE. Use light/fan on/off/set,
+For ordered actions, other combinations across devices and TV, or conditions
+on initial state, call room_program ONCE. Use light/fan on/off/set,
 shade open/close/set, television pause/resume, or viewing start/end for the
 local display when viewing_session is offered. Use at most one TV action.
 Use when ONLY if asked for that condition: playing/paused refer to the local
@@ -78,6 +79,7 @@ separate. A rejected plan had no effect. Report only confirmed steps, briefly
 note skipped, sent or uncertain ones, never retry a write, never describe the
 physical movement as verified. Never read tool or status names aloud.
 """
+)
 
 
 MEDIA_RULES = """
@@ -116,9 +118,9 @@ lights a little means light adjust -5, preserving differences and off lamps.
 Drop the shades another ten percent means shade adjust -10. Raise is positive.
 Only these adjustments may be paired with each other. No room, name, or when.
 For an absolute level use set. Never replace a relative change with set.
-For a combined request use ONE room_program. It may include a single
-television step (pause, resume, or open_app with app) and, only where
-tv_volume is available, one tv_volume step (down/up with relative value,
+For combinations involving TV volume or opening an app use ONE room_program.
+It may include a single television step (pause, resume, or open_app with app)
+and, only where tv_volume is available, one tv_volume step (down/up with relative value,
 set/lower_to/raise_to with explicit value, or movie for the movie preset).
 Example: pause the TV and lower it by 2 means steps
 [{"kind":"television","action":"pause"},{"kind":"tv_volume","action":"down","value":2}].
@@ -1285,10 +1287,12 @@ async def execute(tools, proposals, *, reviewed=False, expected=None):
                 narrowed = tools.volume_direction(s["action"])
                 require(narrowed, "direction_conflict")
                 s["action"] = narrowed
-        if any(s["kind"] == "viewing" for s in steps):
+        # compile_calls permits one viewing operation, without conditions
+        # or competing media. Only parallel proposals may be reordered.
+        av = next((s for s in steps if s["kind"] == "viewing"), None)
+        if av is not None:
             if reviewed:
-                av = steps[-1]
-                require(av["kind"] == "viewing", "need_explicit_request")
+                require(len(proposals) > 1 or steps[-1] is av, "need_explicit_request")
                 effect = viewing_fields(tools, av)
                 require(effect, "need_explicit_request")
                 av.pop("from_source", None)
@@ -1297,11 +1301,12 @@ async def execute(tools, proposals, *, reviewed=False, expected=None):
                 require(not any("from_source" in s for s in steps))
                 words = await speech(tools)
                 av = local_intent(words, tools, steps)
+                if steps[-1] is not av:
+                    require(
+                        not re.search(r"\bthen\b", words, re.IGNORECASE),
+                        "need_explicit_request",
+                    )
             if steps[-1] is not av:
-                require(
-                    not re.search(r"\bthen\b", words, re.IGNORECASE),
-                    "need_explicit_request",
-                )
                 idx = steps.index(av)
                 steps.append(steps.pop(idx))
                 owners.append(owners.pop(idx))

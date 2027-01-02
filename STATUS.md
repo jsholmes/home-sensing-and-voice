@@ -13,7 +13,7 @@ make evaluate
 
 Setup downloads locked dependencies. After that these four targets require no account, live provider, device or recording. Allow local loopback TCP. The demos use invented data. Their scores cannot establish what anyone heard. No end-to-end acoustic target in [VISION.md](VISION.md) has been demonstrated with the benchmark yet.
 
-Use the [release checklist](JARVIS.md#track-and-release-a-change) before staging any voice release. The voice changes in #73 and #78 include operator feedback, offline review, receiver routing and verified multi-action room shortcuts. The open shared-wake and TV acceptance gaps are tracked in #71 and #72. The [household catalog](apps/voice/HOUSEHOLD_GOALS.md) tracks capability gaps in #118. The [movie session](apps/voice/NATIVE_ASSIST.md#movie-night) in #121 uses a bounded readiness check, verified app and audio steps, and conflict-aware lighting restore. Physical acceptance is a separate step.
+Use the [release checklist](JARVIS.md#track-and-release-a-change) before staging any voice release. The voice changes in #73 and #78 include operator feedback, offline review, receiver routing and verified multi-action room shortcuts. The open shared-wake and TV acceptance gaps are tracked in #71 and #72. The [household catalog](apps/voice/HOUSEHOLD_GOALS.md) tracks capability gaps in #118. The [movie session](apps/voice/NATIVE_ASSIST.md#movie-night) in #121 uses a bounded readiness check, verified app and audio steps, and conflict-aware lighting restore. [Paired planner changes](apps/voice/NATIVE_ASSIST.md#parameters-and-authority) in #156 cover explicit setup cancellation, independent call order and verified shortcut renewal. Physical acceptance is a separate step.
 
 ## What runs together
 

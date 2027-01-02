@@ -1278,12 +1278,15 @@ class Learning(PrivateDatabase):
     def _link(self, lesson, skill):
         # Keep only a fingerprint with the exact independently verified binding.
         with self._lock:
-            old = self._links.get(lesson.spoken)
-            if lesson.spoken in self._links and old != skill:
-                # Conflicting interpretations cannot compete for fast execution.
-                self._links[lesson.spoken] = None
-                return
-            if len(self._links) >= 256:
+            if lesson.spoken in self._links:
+                old = self._links[lesson.spoken]
+                if old is None or (old.plan, old.hall) != (skill.plan, skill.hall):
+                    # Divergent meanings stay blocked even after another success.
+                    self._links[lesson.spoken] = None
+                    return
+                # Only observe() after a new independent proof AND complete
+                # delivery can replace a stale binding for the very same plan.
+            elif len(self._links) >= 256:
                 self._links.pop(next(iter(self._links)))
             self._links[lesson.spoken] = skill
 

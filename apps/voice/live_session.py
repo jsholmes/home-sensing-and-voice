@@ -679,6 +679,77 @@ async def relevant(ws: Wire, trace=None) -> bool:
     return decision == "KEEP"
 
 
+def tool_guidance(tools, native):
+    """The paired planner gets only the commissioned tools' contracts."""
+    if (
+        native
+        and getattr(tools, "effect_review", None) is not None
+        and getattr(tools, "media_programs", False) is True
+    ):
+        return effect_review.planning_rules(tools)
+    rules = home_tools.RULES if native else RULES
+    if getattr(tools, "combined", False) is True and not getattr(
+        tools, "programs", False
+    ):
+        rules += home_tools.COMBINED_RULES
+    if getattr(tools, "viewing", False) is True:
+        rules += (
+            home_tools.PANEL_RULES
+            if getattr(tools, "panel", False) is True
+            else home_tools.VIEWING_RULES
+        )
+    if getattr(tools, "startup", False) is True:
+        rules = rules.replace(home_tools.PLAYER_WAKE, home_tools.ROOM_START)
+    if getattr(tools, "programs", False) is True:
+        if __package__:
+            from .room_program import RULES as program_rules
+        else:
+            from room_program import RULES as program_rules
+        rules = (
+            rules.replace("end ALONE", "end").replace("start ALONE", "start")
+            + program_rules
+        )
+        if getattr(tools, "media_programs", False) is True:
+            if __package__:
+                from .room_program import MEDIA_RULES
+            else:
+                from room_program import MEDIA_RULES
+            rules += MEDIA_RULES
+    if getattr(tools, "movie_levels", False) is True:
+        rules += home_tools.MOVIE_LEVEL_RULES
+    if getattr(tools, "exit_enabled", False) is True:
+        rules += home_tools.EXIT_RULES
+    if getattr(tools, "lighting", False) is True:
+        rules += home_tools.LIGHTING_RULES
+        if getattr(tools, "scoped_lights", False) is True:
+            rules += (
+                home_tools.TYPED_LIGHT_RULES
+                if getattr(tools, "effect_review", None) is not None
+                else home_tools.SCOPED_LIGHT_RULES
+            )
+    if getattr(tools, "receiver", False) is True:
+        rules += (
+            home_tools.TYPED_RECEIVER_RULES
+            if getattr(tools, "effect_review", None) is not None
+            else home_tools.RECEIVER_RULES
+        )
+    if getattr(tools, "position", False) is True:
+        rules += home_tools.POSITION_RULES
+        if getattr(tools, "handoff", False) is True:
+            rules += home_tools.HANDOFF_RULES
+    if getattr(tools, "movie", False) is True:
+        rules += home_tools.MOVIE_RULES
+        if getattr(tools, "film", False) is True:
+            rules += home_tools.FILM_RULES
+    if getattr(tools, "tv_volume", False) is True:
+        rules += home_tools.TV_VOLUME_RULES
+    if native and getattr(tools, "lookup", None) is not None:
+        rules += home_tools.LOOKUP_RULES
+    if getattr(tools, "video", None) is not None:
+        rules += home_tools.VIDEO_RULES
+    return rules
+
+
 async def generate(
     ws: Wire,
     rooms: dict,
@@ -697,75 +768,12 @@ async def generate(
         DEFAULT_STYLE, STYLES[voice_style]
     )
     request = {"instructions": instructions}
+    native = getattr(tools, "native", False) is True
     if tools:
-        native = getattr(tools, "native", False) is True
         request["instructions"] = instructions.replace(
-            READ_ONLY, home_tools.RULES if native else RULES
+            READ_ONLY, tool_guidance(tools, native)
         )
         request["tools"] = ([] if approved else [TEMPERATURE]) + tools.specs
-        if getattr(tools, "combined", False) is True and not getattr(
-            tools, "programs", False
-        ):
-            request["instructions"] += home_tools.COMBINED_RULES
-        if getattr(tools, "viewing", False) is True:
-            request["instructions"] += (
-                home_tools.PANEL_RULES
-                if getattr(tools, "panel", False) is True
-                else home_tools.VIEWING_RULES
-            )
-        if getattr(tools, "startup", False) is True:
-            request["instructions"] = request["instructions"].replace(
-                home_tools.PLAYER_WAKE, home_tools.ROOM_START
-            )
-        if getattr(tools, "programs", False) is True:
-            if __package__:
-                from .room_program import RULES as program_rules
-            else:
-                from room_program import RULES as program_rules
-            request["instructions"] = (
-                request["instructions"]
-                .replace("end ALONE", "end")
-                .replace("start ALONE", "start")
-                + program_rules
-            )
-            if getattr(tools, "media_programs", False) is True:
-                if __package__:
-                    from .room_program import MEDIA_RULES
-                else:
-                    from room_program import MEDIA_RULES
-                request["instructions"] += MEDIA_RULES
-        if getattr(tools, "movie_levels", False) is True:
-            request["instructions"] += home_tools.MOVIE_LEVEL_RULES
-        if getattr(tools, "exit_enabled", False) is True:
-            request["instructions"] += home_tools.EXIT_RULES
-        if getattr(tools, "lighting", False) is True:
-            request["instructions"] += home_tools.LIGHTING_RULES
-            if getattr(tools, "scoped_lights", False) is True:
-                request["instructions"] += (
-                    home_tools.TYPED_LIGHT_RULES
-                    if getattr(tools, "effect_review", None) is not None
-                    else home_tools.SCOPED_LIGHT_RULES
-                )
-        if getattr(tools, "receiver", False) is True:
-            request["instructions"] += (
-                home_tools.TYPED_RECEIVER_RULES
-                if getattr(tools, "effect_review", None) is not None
-                else home_tools.RECEIVER_RULES
-            )
-        if getattr(tools, "position", False) is True:
-            request["instructions"] += home_tools.POSITION_RULES
-            if getattr(tools, "handoff", False) is True:
-                request["instructions"] += home_tools.HANDOFF_RULES
-        if getattr(tools, "movie", False) is True:
-            request["instructions"] += home_tools.MOVIE_RULES
-            if getattr(tools, "film", False) is True:
-                request["instructions"] += home_tools.FILM_RULES
-        if getattr(tools, "tv_volume", False) is True:
-            request["instructions"] += home_tools.TV_VOLUME_RULES
-        if native and getattr(tools, "lookup", None) is not None:
-            request["instructions"] += home_tools.LOOKUP_RULES
-        if getattr(tools, "video", None) is not None:
-            request["instructions"] += home_tools.VIDEO_RULES
         if isinstance(getattr(tools, "area", None), str):
             request["instructions"] = area_instructions(
                 request["instructions"], tools, approved
