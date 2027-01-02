@@ -319,6 +319,7 @@ class Tools:
         self.position = False
         self.exit_enabled = False
         self.movie_levels = False
+        self.watch = False
         self.film = False
         self.movie = False
         self.movie_ack = None
@@ -644,7 +645,7 @@ class Tools:
                         " With explicit movie night AND a named film, include title in this one request."
                     )
 
-    async def select_film(self, spoken):
+    async def select_film(self, spoken, *, watch=False):
         """Use the normal installed-app and catalog gate. Hold all effects."""
         if not self.film or not self.video or self.sequence > 3:
             return {"status": "not_configured", "dispatched": False}
@@ -670,7 +671,9 @@ class Tools:
                 return {"status": "resolved"}
             return {"status": "blocked"}
 
-        info = await self.video.perform(request, resolve, self.turn.trace)
+        info = await self.video.perform(
+            request, resolve, self.turn.trace, **({"watch": True} if watch else {})
+        )
         if not selected or info.get("status") != "resolved":
             return {**info, "dispatched": False}
         if (
@@ -684,6 +687,12 @@ class Tools:
         # checks the fixed app / identifier grammar again before the first step.
         command = {k: spoken[k] for k in ("action", "volume", "dim") if k in spoken}
         command.update(app=selected.pop("app"), _film=selected)
+        if watch:
+            command["_watch"] = True
+            result = await self._exchange("movie_night", command, "movie_start")
+            if result.get("status") == "sent" and result.get("phase") == "starting":
+                self.movie_ack = "Getting it ready."
+            return {**result, "selection": info["selection"]}
         return await self._exchange("movie_night", command, "movie_start")
 
     def enable_exit(self):
@@ -1352,6 +1361,17 @@ class Tools:
                 or (self.video_lookups and args["action"] != "play_title")
             ):
                 return {"status": "blocked"}
+            if reviewed and effect_review.local_watch(self, [(name, args)]):
+                if args.keys() - {"action", "room", "app", "year", "query"}:
+                    return {"status": "invalid", "dispatched": False}
+                return await self.select_film(
+                    dict(
+                        action="start",
+                        title=args["query"],
+                        **{k: args[k] for k in ("app", "year") if k in args},
+                    ),
+                    watch=True,
+                )
             self.video_lookups += 1
             return await self.video.perform(args, self._exchange, self.turn.trace)
         if name == "music":

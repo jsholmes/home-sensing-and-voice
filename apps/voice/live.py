@@ -698,6 +698,12 @@ class LiveBridge(Bridge):
                     if turn.tools.media_programs:
                         # Bind typed contracts after the paired adapter has advertised
                         # all optional capabilities for this specific microphone.
+                        turn.tools.watch = bool(
+                            type(ctx.get("watch_goal_version")) is int
+                            and ctx["watch_goal_version"] == 1
+                            and turn.tools.film
+                            and self.effect_review
+                        )
                         turn.tools.enable_effect_review(self.effect_review)
                 if (
                     native
