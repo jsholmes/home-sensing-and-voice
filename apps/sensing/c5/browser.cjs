@@ -124,6 +124,107 @@ const assert = require("assert"),
       () => el("cue").textContent === "Signal interrupted",
     );
     assert(await p.isDisabled("#start"));
+    // Run the full route against known synthetic movement, independent of wall time.
+    const walkCheck = await p.evaluate(() => {
+      const roomSet = (which = -1) =>
+        Array.from({ length: 3 }, (_, i) => ({
+          id: "test" + i,
+          name: "Area " + (i + 1),
+          age: 0.02,
+          report_age: 0.02,
+          seq: 150,
+          limit: 10,
+          version: 3,
+          h: Array.from({ length: 300 }, (_, j) => {
+            const age = (299 - j) / 10;
+            return [age, i === which && age < 9 ? 30 : 1, -62];
+          }),
+        }));
+      const click = (id) => el(id).click(),
+        title = () => el("walkCue").textContent;
+      el("chime").checked = false;
+      const a = roomSet(2);
+      render(a);
+      const output = [
+        routeChoices().length,
+        el("scope").querySelectorAll(".legend").length,
+        compare(a).only[2],
+      ];
+      el("route").lastElementChild.click();
+      click("go");
+      output.push(title(), el("hold").disabled, el("start").disabled);
+      function sample(i) {
+        click("go");
+        walk.since = now() - 5.1;
+        render(roomSet());
+        if (walk.phase !== "pace") throw Error("Missing movement cue");
+        walk.since = now() - 9.1;
+        render(roomSet(i));
+        output.push(title());
+      }
+      sample(-1);
+      sample(0);
+      sample(1);
+      sample(2);
+      sample(1);
+      el("route").children[1].click();
+      output.push(el("walkResult").textContent);
+      click("go");
+      sample(0);
+      el("route").children[2].click();
+      output.push(el("walkResult").textContent);
+      click("quit");
+      click("go");
+      const gaps = roomSet();
+      gaps[2].age = 3;
+      render(gaps);
+      output.push(!!walk);
+      gaps[1].age = 4;
+      render(gaps);
+      output.push(!!walk, title());
+      output.push(
+        guessRoom(
+          [1, 1],
+          [
+            [1, 1],
+            [1, 1],
+          ],
+        ),
+        guessRoom(
+          [0, 0],
+          [
+            [1, 0],
+            [0, 1],
+          ],
+        ),
+      );
+      const missing = roomSet(0);
+      missing[0].h = missing[0].h.filter(([a]) => a < 3 || a > 6);
+      output.push(signature(missing, 9)[0]);
+      return output;
+    });
+    assert.deepStrictEqual(walkCheck, [
+      2,
+      3,
+      9,
+      "Start in Area 1",
+      true,
+      true,
+      "Too little change",
+      "Walk to Area 2",
+      "Walk to Area 3",
+      "Choose a room in secret",
+      "My guess: Area 2",
+      "1 correct · 0 missed · 0 unsure",
+      "My guess: Area 1",
+      "1 correct · 1 missed · 0 unsure",
+      true,
+      false,
+      "Signal interrupted",
+      -1,
+      -1,
+      null,
+    ]);
     assert.deepStrictEqual(errors, []);
     console.log("PASS");
   } finally {

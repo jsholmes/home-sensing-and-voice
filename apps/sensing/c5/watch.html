@@ -503,6 +503,184 @@
           font-size: 13px;
         }
       }
+      #walk {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid #8cf2dc42;
+        border-radius: 21px;
+        background:
+          radial-gradient(ellipse at 100% 0%, #28566470, transparent 65%),
+          linear-gradient(110deg, #15283a, #161d34);
+        margin: 18px 0 4px;
+        padding: 18px 22px;
+      }
+      #walk .eyebrow,
+      #walkTimer {
+        color: var(--a);
+        font: 600 12px var(--mono);
+      }
+      #walkTimer {
+        font-size: 20px;
+      }
+      #walk h2 {
+        font-size: clamp(22px, 3vw, 32px);
+        margin: 6px 0;
+        letter-spacing: -0.04em;
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+      }
+      #walk p,
+      #walkResult {
+        font-size: 15px;
+        color: #cad4ec;
+        max-width: 65ch;
+      }
+      #walkActions,
+      #route {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-top: 13px;
+      }
+      #route:empty {
+        display: none;
+      }
+      #route button {
+        padding: 7px 10px;
+        border-radius: 12px;
+        font-size: 14px;
+        overflow-wrap: anywhere;
+        max-width: 100%;
+        background: #0c102066;
+      }
+      #route button[aria-pressed="true"] {
+        border-color: var(--tint);
+        color: var(--tint);
+      }
+      #route button[aria-pressed="true"]:before {
+        content: "✓ ";
+        font-weight: 700;
+      }
+      #go {
+        background: var(--a);
+        color: #092829;
+        flex: 0 1 auto;
+      }
+      #walk label {
+        font-size: 14px;
+        color: #d5dff6;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 40px;
+        margin-left: auto;
+      }
+      #chime {
+        accent-color: var(--a);
+        width: 17px;
+        height: 17px;
+      }
+      #walkBar {
+        position: absolute;
+        height: 4px;
+        bottom: 0;
+        left: 0;
+        background: var(--a);
+        transition: width 0.2s;
+      }
+      #walkResult:not(:empty) {
+        margin-top: 10px;
+        font-size: 14px;
+      }
+      #scope .legend {
+        position: absolute;
+        left: 0;
+        right: 0;
+        pointer-events: none;
+        line-height: 1.25;
+      }
+      #scope .legend span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #scope {
+        margin: 0;
+      }
+      #scope canvas {
+        height: calc(var(--lanes, 3) * clamp(85px, 12vh, 125px));
+      }
+      #rooms {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+      }
+      #rooms button {
+        display: grid;
+        align-items: center;
+        grid-template-columns: 1fr auto;
+        gap: 4px;
+      }
+      #rooms .readout {
+        margin: 0;
+        font-size: 15px;
+      }
+      #rooms .label:after {
+        display: none;
+      }
+      #rooms small {
+        grid-column: 1/-1;
+      }
+      #instrument .axis {
+        margin: 6px 0 9px;
+      }
+      #summary {
+        padding: 10px 0;
+      }
+      @media (max-width: 650px) {
+        #walk {
+          padding: 14px;
+          margin-top: 12px;
+        }
+        #walk p,
+        #walkResult {
+          font-size: 14px;
+        }
+        #route {
+          gap: 5px;
+        }
+        #route button {
+          font-size: 13px;
+          padding: 6px 8px;
+          min-height: 40px;
+        }
+        #walkActions button {
+          padding: 10px 12px;
+          font-size: 14px;
+        }
+        #walkActions,
+        #route {
+          margin-top: 9px;
+        }
+        .intro {
+          padding: 12px 0;
+        }
+        h1 {
+          font-size: 23px;
+          margin-top: 3px;
+        }
+        #scope canvas {
+          height: calc(var(--lanes, 3) * clamp(70px, 10vh, 90px));
+        }
+        #rooms button {
+          padding: 10px 12px;
+        }
+        #walk label {
+          margin-left: 0;
+        }
+        #scope .legend output {
+          font-size: 13px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -522,6 +700,27 @@
       </div>
       <span id="live">Connecting</span>
     </header>
+    <section id="walk" aria-label="Room walk">
+      <div class="row">
+        <span class="eyebrow" id="walkStep">Room walk · Experiment</span
+        ><span id="walkTimer"></span>
+      </div>
+      <h2 id="walkCue" aria-live="polite">Which room am I in?</h2>
+      <p id="walkHint">
+        Pick the rooms with sensors in place. Follow the prompts, then test a
+        room of your choice without telling Sightline.
+      </p>
+      <div id="route"></div>
+      <div id="walkActions">
+        <button id="go" disabled>Start walk</button
+        ><button id="redo" hidden>Retry stop</button
+        ><button id="quit" hidden>End walk</button
+        ><label><input id="chime" type="checkbox" checked /> Chimes</label>
+      </div>
+      <div id="walkResult"></div>
+      <div id="walkBar"></div>
+    </section>
+
     <section class="intro row">
       <div>
         <div class="eyebrow" id="window">Wi-Fi · Last 30 seconds</div>
@@ -530,14 +729,11 @@
       <button id="hold" aria-pressed="false" disabled>Pause</button>
     </section>
     <section id="instrument" aria-label="Simultaneous Wi-Fi changes">
-      <div class="legend" id="top" style="--color: var(--a)">
-        <span>First sensor</span><output>—</output>
-      </div>
       <div id="scope">
         <canvas
-          aria-label="Both traces share the same timeline. Larger changes extend farther from the center line."
-        ></canvas
-        ><input
+          aria-label="All sensor traces on one timeline. Higher lines indicate more change."
+        ></canvas>
+        <input
           type="range"
           id="seek"
           min="0"
@@ -545,9 +741,6 @@
           value="300"
           aria-label="Inspect the last 30 seconds"
         />
-      </div>
-      <div class="legend" id="bottom" style="--color: var(--b)">
-        <span>Second sensor</span><output>—</output>
       </div>
       <div class="axis">
         <span>−30s</span><span>−20s</span><span>−10s</span
@@ -564,14 +757,15 @@
     <details>
       <summary>How to read the signals</summary>
       <p>
-        Each trace grows away from the center as the Wi-Fi signal changes. The
-        dotted line is that sensor’s threshold. A reading of 2× means twice its
-        threshold. Tap or drag the graph to pause and inspect a moment. A shared
-        second means each sensor had at least three readings above its own
-        threshold in that second. Solo seconds count when only one sensor did.
-        Peaks cover one second. The scale compresses large spikes. Gaps are
-        unknown. A shared access point or movement in another space can affect
-        both sensors. These readings can’t tell who moved or locate someone.
+        Each row shows one sensor. Higher means more change. The dotted line is
+        its threshold. Drag to pause and compare one-second peaks. A room counts
+        as active with at least three readings above its threshold that second.
+        Shared means two or more active. Solo means just one. Totals require
+        data from every displayed sensor. The room walk uses only the rooms you
+        check. It learns movement patterns and compares a separate blind walk
+        against them. Other people and shared Wi-Fi paths can confuse the guess.
+        It cannot identify you or track you while still. Results disappear when
+        you reload.
       </p>
     </details>
     <section id="tester">
@@ -674,6 +868,9 @@
       prepare(0);
       function tone(freq) {
         if (!ctx || !el("tones").checked) return;
+        beep(freq);
+      }
+      function beep(freq) {
         const o = ctx.createOscillator(),
           a = ctx.createGain(),
           t = ctx.currentTime;
@@ -686,7 +883,7 @@
         o.stop(t + 0.5);
       }
       el("start").onclick = () => {
-        if (!level || now() - seen > 1) return;
+        if (walk || !level || now() - seen > 1) return;
         if (el("tones").checked && window.AudioContext) {
           ctx ??= new AudioContext();
           ctx.resume().catch(() => {});
@@ -843,16 +1040,318 @@
         cards = new Map(),
         frozen = null,
         cursor = 0;
-      const colors = ["#8cf2dc", "#ffb489"];
+      const colors = ["#8cf2dc", "#ffb489", "#bba1ff", "#85c3ff", "#ff91b4"];
       const ready = (r) => r && r.age < 1 && r.limit > 0 && !r.pending;
       const hz = (r) => r.h.filter(([t]) => t < 3).length / 3;
-      const pairOf = (rooms) =>
-        rooms.length <= 2
-          ? rooms
-          : [
-              rooms.find((r) => r.id === activeId),
-              rooms.find((r) => r.id !== activeId),
-            ];
+      // All training and test measurements live only in this open page.
+      let walk = null,
+        routeKey = "",
+        wake = null,
+        runNumber = 0;
+      const routeChoices = () =>
+        Array.from(
+          el("route").querySelectorAll("[aria-pressed=true]"),
+          (b) => b.value,
+        );
+      function button(text, fn) {
+        const b = document.createElement("button");
+        b.textContent = text;
+        b.onclick = fn;
+        return b;
+      }
+      function cue(label, title, hint, action = "") {
+        el("walkStep").textContent = label;
+        el("walkCue").textContent = title;
+        el("walkHint").textContent = hint;
+        el("go").hidden = !action;
+        el("go").textContent = action;
+        el("walkTimer").textContent = "";
+        el("walkBar").style.width = "0%";
+      }
+      function setupRoute(rooms) {
+        const key = JSON.stringify(rooms.map((r) => [r.id, r.name]));
+        if (key === routeKey) return;
+        routeKey = key;
+        el("route").replaceChildren(
+          ...rooms.map((r, i) => {
+            const b = button(r.name, () => {
+              b.setAttribute(
+                "aria-pressed",
+                b.getAttribute("aria-pressed") !== "true",
+              );
+              walkControls();
+            });
+            b.style.setProperty("--tint", colors[i % colors.length]);
+            b.value = r.id;
+            b.setAttribute("aria-pressed", i < 2);
+            return b;
+          }),
+        );
+      }
+      function walkControls() {
+        const ids = routeChoices();
+        const canRun =
+          ids.length >= 2 &&
+          ids.every((id) => ready(latest.find((r) => r.id === id)));
+        el("go").disabled =
+          !!frozen ||
+          origin !== null ||
+          (!walk && !canRun) ||
+          now() - seen > 1.5;
+        if (!walk)
+          el("go").textContent = frozen
+            ? "Resume chart first"
+            : ids.length < 2
+              ? "Pick two rooms"
+              : !canRun
+                ? "Waiting for sensors"
+                : "Start walk";
+        el("start").disabled = !level || !!walk;
+        el("hold").disabled = el("seek").disabled =
+          origin !== null || !!walk || !latest.length;
+      }
+      function stopWalk(reason = "") {
+        if (!walk) return;
+        walk = null;
+        runNumber++;
+        wake?.release().catch(() => {});
+        wake = null;
+        el("quit").hidden = el("redo").hidden = true;
+        routeKey = "";
+        setupRoute(latest);
+        cue(
+          reason ? "Walk interrupted" : "Room walk · Experiment",
+          reason || "Which room am I in?",
+          reason
+            ? "Start again with the page open and the selected sensors online."
+            : "You’ll visit the checked rooms in the order shown. Leave out any sensor you haven’t placed yet.",
+          "Start walk",
+        );
+        el("walkResult").textContent = "";
+        walkControls();
+      }
+      function playNote(freq) {
+        if (ctx && el("chime").checked) beep(freq);
+      }
+      function transit(chime = true) {
+        const w = walk;
+        w.phase = "travel";
+        el("redo").hidden = true;
+        const dest = w.rooms[w.index];
+        cue(
+          dest
+            ? "Stop " + (w.index + 1) + " / " + w.rooms.length
+            : "Blind test",
+          dest
+            ? (w.index ? "Walk to " : "Start in ") + dest.name
+            : "Choose a room in secret",
+          dest
+            ? "Tap when you’re inside. Keep this page open. Next, stand still for 5 seconds."
+            : "Go to any of the rooms you just trained. Tap when you arrive. Don’t tell me which one yet.",
+          "I’m here",
+        );
+        if (chime) playNote(620);
+      }
+      function beginStop() {
+        const w = walk;
+        w.phase = "still";
+        w.since = now();
+        el("redo").hidden = false;
+        el("redo").textContent = "Retry stop";
+        cue(
+          "Get ready",
+          "Stand still",
+          "When the countdown ends, walk around inside this room.",
+        );
+        playNote(330);
+      }
+      function goWalk() {
+        if (el("go").disabled || now() - seen > 1.5) return;
+        if (el("chime").checked && window.AudioContext) {
+          try {
+            ctx ??= new AudioContext();
+            ctx.resume().catch(() => {});
+          } catch {}
+        }
+        if (!walk) {
+          const rooms = latest.filter((r) => routeChoices().includes(r.id));
+          if (rooms.length < 2 || !rooms.every(ready)) return;
+          walk = {
+            rooms,
+            index: 0,
+            templates: [],
+            guesses: 0,
+            correct: 0,
+            unclear: 0,
+          };
+          const run = ++runNumber;
+          if (navigator.wakeLock)
+            navigator.wakeLock
+              .request("screen")
+              .then((lock) => {
+                if (run === runNumber) wake = lock;
+                else lock.release();
+              })
+              .catch(() => {});
+          band = null;
+          el("quit").hidden = false;
+          el("route").replaceChildren();
+          transit();
+          walkControls();
+          el("walk").scrollIntoView({ block: "start" });
+        } else if (walk.phase === "travel" || walk.phase === "retry")
+          beginStop();
+        else if (walk.phase === "again") {
+          el("route").replaceChildren();
+          transit();
+        }
+      }
+      el("go").onclick = goWalk;
+      el("quit").onclick = () => stopWalk();
+      el("redo").onclick = () => {
+        el("route").replaceChildren();
+        transit();
+      };
+      function signature(rooms, elapsed) {
+        // Drop the boundary samples to tolerate reaction and transport delays.
+        return rooms.map((r) => {
+          const sample = (a, b) => {
+            const points = r.h.filter(
+              ([age, v]) =>
+                v != null && elapsed - age >= a && elapsed - age < b,
+            );
+            if (points.length < (b - a) * 4) return null;
+            const times = points
+              .map((p) => elapsed - p[0])
+              .sort((x, y) => x - y);
+            if ([...times, b].some((u, i) => u - (times[i - 1] ?? a) > 0.65))
+              return null;
+            const values = points
+              .map((p) => Math.asinh(p[1] / r.limit))
+              .sort((x, y) => x - y);
+            return values[Math.floor(values.length * 0.65)];
+          };
+          const base = sample(-4.5, -0.5),
+            motion = sample(1, 8);
+          return base == null || motion == null
+            ? null
+            : Math.max(0, motion - base);
+        });
+      }
+      function guessRoom(features, templates) {
+        // No destination, expected sequence or sensor names enter this comparison.
+        if (features.includes(null) || Math.max(...features) < 0.18) return -1;
+        const unit = (v) => v.map((x) => x / Math.hypot(...v));
+        const u = unit(features);
+        const distances = templates
+          .map((v, i) => ({
+            i,
+            d: Math.hypot(...unit(v).map((x, j) => x - u[j])),
+          }))
+          .sort((a, b) => a.d - b.d);
+        return distances[0].d > 0.55 || distances[1].d - distances[0].d < 0.2
+          ? -1
+          : distances[0].i;
+      }
+      function finishStop(v) {
+        const w = walk;
+        playNote(330);
+        el("redo").hidden = true;
+        if (
+          v.includes(null) ||
+          (w.index < w.rooms.length && Math.max(...v) < 0.18)
+        ) {
+          w.phase = "retry";
+          cue(
+            "Try this stop again",
+            v.includes(null) ? "Too few samples" : "Too little change",
+            "Stay in this room. Start again and take several steps when prompted.",
+            "Retry stop",
+          );
+          return;
+        }
+        if (w.index < w.rooms.length) {
+          w.templates.push(v);
+          w.index++;
+          transit(false);
+          return;
+        }
+        const answer = guessRoom(v, w.templates);
+        w.phase = "reveal";
+        cue(
+          "Blind test · Result",
+          answer < 0
+            ? "Too close to call"
+            : "My guess: " + w.rooms[answer].name,
+          "Which room were you actually in? Other people moving can affect this guess.",
+        );
+        el("route").replaceChildren(
+          ...w.rooms.map((r, i) =>
+            button(r.name, () => {
+              w.guesses++;
+              if (answer === -1) w.unclear++;
+              else if (answer === i) w.correct++;
+              el("route").replaceChildren();
+              el("walkResult").textContent =
+                w.correct +
+                " correct · " +
+                (w.guesses - w.correct - w.unclear) +
+                " missed · " +
+                w.unclear +
+                " unsure";
+              w.phase = "again";
+              cue(
+                "Blind test · Checked",
+                answer === i
+                  ? "Matched " + r.name
+                  : answer < 0
+                    ? "No guess this time"
+                    : "Missed " + r.name,
+                "Try a different room, or repeat this one. The training examples stay fixed.",
+                "Test again",
+              );
+            }),
+          ),
+          button("Discard round", () => {
+            el("route").replaceChildren();
+            transit();
+          }),
+        );
+      }
+      function walkTick(rooms, t) {
+        if (!walk) {
+          setupRoute(rooms);
+          return;
+        }
+        const w = walk,
+          list = w.rooms.map((r) => rooms.find((x) => x.id === r.id));
+        if (
+          t - seen > 1.5 ||
+          list.some((r, i) => !ready(r) || r.limit !== w.rooms[i].limit)
+        )
+          return stopWalk("Signal interrupted");
+        if (!["still", "pace"].includes(w.phase)) return;
+        let dt = t - w.since;
+        if (w.phase === "still" && dt >= 5) {
+          w.phase = "pace";
+          w.since = t;
+          dt = 0;
+          cue(
+            "Move now",
+            "Walk around this room",
+            "Stay inside this room. Stop when the timer ends and check the next prompt.",
+          );
+          playNote(880);
+        }
+        if (w.phase === "pace" && dt >= 9)
+          return finishStop(signature(list, dt));
+        const duration = w.phase === "still" ? 5 : 9;
+        el("walkTimer").textContent = Math.ceil(duration - dt) + "s";
+        el("walkBar").style.width = (100 * dt) / duration + "%";
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stopWalk("Page hidden");
+      });
       function second(r, age) {
         if (!ready(r)) return null;
         let points = r.h.filter(
@@ -872,19 +1371,18 @@
       }
       function compare(pair) {
         let shared = 0,
-          only = [0, 0],
+          only = pair.map(() => 0),
           valid = 0,
           marks = [];
         for (let j = 0; j < 30; j++) {
-          let a = second(pair[0], j),
-            b = second(pair[1], j);
-          if (!a || !b) continue;
+          const samples = pair.map((r) => second(r, j));
+          if (!samples.length || !samples.every(Boolean)) continue;
           valid++;
-          if (a.hot && b.hot) {
+          const hot = samples.map((s) => s.hot);
+          if (hot.filter(Boolean).length >= 2) {
             shared++;
             marks.push(j);
-          } else if (a.hot) only[0]++;
-          else if (b.hot) only[1]++;
+          } else if (hot.includes(true)) only[hot.indexOf(true)]++;
         }
         return { shared, only, valid, marks };
       }
@@ -899,8 +1397,8 @@
         }
         g.setTransform(d, 0, 0, d, 0, 0);
         g.clearRect(0, 0, w, b);
-        const half = b / 2,
-          height = half - 6,
+        const lane = b / pair.length,
+          height = lane - 32,
           x = (t) => w * (1 - t / 30);
         const peak = Math.max(
           2,
@@ -918,18 +1416,17 @@
           g.fillStyle = "#f3f5ff0c";
           g.fillRect(x(now() - band), 0, w / 3, b);
         }
-        g.fillStyle = "#a5afce48";
-        g.fillRect(0, half - 0.5, w, 1);
         for (const age of stats.marks) {
-          g.fillStyle = "#f3f5ff17";
+          g.fillStyle = "#fff1";
           g.fillRect(x(age + 1), 0, w / 30, b);
-          g.fillStyle = "#f3f5ff";
-          g.fillRect(x(age + 1) + 1, half - 1.5, w / 30 - 2, 3);
         }
-        for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < pair.length; i++) {
           const r = pair[i],
-            dir = i ? 1 : -1,
-            color = colors[i];
+            dir = -1,
+            color = colors[i % colors.length],
+            half = lane * (i + 1) - 6;
+          g.fillStyle = "#a5afce35";
+          g.fillRect(0, half, w, 1);
           if (!ready(r)) {
             g.fillStyle = "#a5afce";
             g.font = "13px system-ui";
@@ -1010,37 +1507,47 @@
         }
       }
       function inspect(rooms) {
-        let pair = pairOf(rooms),
+        const pair = rooms,
           stats = compare(pair),
-          a = second(pair[0], cursor),
-          b = second(pair[1], cursor);
+          readings = rooms.map((r) => second(r, cursor));
+        const active = rooms.filter((r, i) => readings[i]?.hot);
         el("window").textContent = frozen
           ? "Paused · " + cursor.toFixed(1) + "s before pause"
           : "Wi-Fi · Last 30 seconds";
         el("edge").textContent = frozen ? "Pause" : "Now";
-        el("headline").textContent =
-          !a || !b
-            ? "Partial coverage"
-            : a.hot && b.hot
-              ? "Both signals changed"
-              : a.hot || b.hot
-                ? pair[a.hot ? 0 : 1].name + " changed"
-                : "No sustained change";
-        for (const [i, id] of ["top", "bottom"].entries()) {
-          let r = pair[i],
-            reading = i ? b : a;
-          el(id).firstElementChild.textContent = r?.name || "Second sensor";
-          el(id).lastElementChild.textContent = reading
-            ? reading.peak.toFixed(1) + "× peak"
-            : "—";
+        el("headline").textContent = readings.some((x) => !x)
+          ? "Partial coverage"
+          : active.length > 1
+            ? active.length + " signals changed"
+            : active.length
+              ? active[0].name + " changed"
+              : "No sustained change";
+        const scope = el("scope");
+        if (scope.querySelectorAll(".legend").length !== rooms.length) {
+          scope.querySelectorAll(".legend").forEach((n) => n.remove());
+          scope.style.setProperty("--lanes", rooms.length);
+          rooms.forEach((r, i) => {
+            const label = document.createElement("div");
+            label.className = "legend";
+            label.id = ["top", "bottom"][i] || "lane" + i;
+            label.style.top = (100 * i) / rooms.length + "%";
+            label.style.setProperty("--color", colors[i % colors.length]);
+            label.innerHTML = "<span></span><output></output>";
+            scope.append(label);
+          });
         }
+        scope.querySelectorAll(".legend").forEach((label, i) => {
+          label.firstElementChild.textContent = rooms[i].name;
+          label.lastElementChild.textContent = readings[i]
+            ? readings[i].peak.toFixed(1) + "× peak"
+            : "—";
+        });
         el("overlap").textContent = stats.valid
-          ? "Both active in " +
-            stats.shared +
+          ? stats.shared +
             " of " +
             stats.valid +
-            " measured seconds."
-          : "Waiting for a full second of data from both sensors.";
+            " seconds with overlapping activity."
+          : "Waiting for all sensors to report.";
         el("overlap").dataset.shared = stats.shared;
         el("seek").setAttribute(
           "aria-valuetext",
@@ -1050,7 +1557,7 @@
         return stats;
       }
       function pauseAt(v) {
-        if (origin !== null || !latest.length) return;
+        if (walk || origin !== null || !latest.length) return;
         frozen ??= latest;
         cursor = Math.min(29, (300 - v) / 10);
         el("hold").textContent = "Resume";
@@ -1075,7 +1582,7 @@
           activeId = rooms[0].id;
         }
         let display = frozen || rooms;
-        let pair = pairOf(display),
+        let pair = display,
           stats = inspect(display);
         let count = rooms.filter((r) => r.age < 1).length;
         el("live").textContent = frozen
@@ -1106,7 +1613,7 @@
             el("rooms").append(btn);
           }
           let i = pair.indexOf(r);
-          btn.style.setProperty("--color", colors[i] || "#a5afce");
+          btn.style.setProperty("--color", colors[i % colors.length]);
           btn.setAttribute("aria-pressed", r.id === activeId);
           btn.disabled = !!frozen || origin !== null;
           btn.firstChild.textContent = r.name;
@@ -1136,6 +1643,7 @@
           (!ready(r) || r.limit !== level || t - seen > 1.5)
         )
           cancel("Signal interrupted");
+        walkTick(rooms, t);
         seen = t;
         level = ready(r) && !frozen ? r.limit : null;
         el("start").disabled = !level;
@@ -1155,7 +1663,7 @@
           ? "Threshold " + level.toFixed(1)
           : "";
         step(r.h, t);
-        el("hold").disabled = el("seek").disabled = origin !== null;
+        walkControls();
       }
       async function plot() {
         try {
@@ -1167,6 +1675,8 @@
         } catch {
           if (origin !== null) cancel("Connection lost");
           latest = [];
+          stopWalk("Connection lost");
+          el("go").disabled = true;
           cards.clear();
           el("rooms").replaceChildren();
           level = null;
@@ -1184,8 +1694,9 @@
             "Check Tailscale and Wi-Fi. Retrying automatically.";
           for (const id of ["state", "info", "threshold", "selected"])
             el(id).textContent = "";
-          for (const id of ["top", "bottom"])
-            el(id).lastElementChild.textContent = "—";
+          document
+            .querySelectorAll("#scope output")
+            .forEach((n) => (n.textContent = "—"));
           g.clearRect(0, 0, c.width, c.height);
         }
         setTimeout(plot, 300);
