@@ -49,7 +49,7 @@ The [commissioning helper](apps/voice/README.md) prepares a separate local speec
 | `.venv/bin/python apps/voice/events.py` | [Quiet hours, deduplication and acknowledgement](apps/voice/EVENTS.md) | All delivery is disabled |
 | `.venv/bin/python -m unittest discover -s apps/voice -p test_handoff.py` | [Consent, cancellation and retries](apps/voice/HANDOFF.md) with a mock personal agent | Real messages and external delegation |
 
-The [zone pilot](apps/sensing/README.md#zone-evidence-pilot) validates decoded camera metadata and renders a private display template. `make demo-zones` compares invented crossings and outages. Follow the [commissioning gates](docs/commissioning.md) before hardware trials. The [ODS decoder](docs/ods-decoder.md) processes invented byte streams for one wall-mounted profile. There is no live serial reader, authenticated transport or CSI deployment.
+The [zone pilot](apps/sensing/README.md#zone-evidence-pilot) validates decoded camera metadata and renders a private display template. `make demo-zones` compares invented crossings and outages. Follow the [commissioning gates](docs/commissioning.md) before hardware trials. The [ODS decoder](docs/ods-decoder.md) processes invented byte streams for one wall-mounted profile. See the [single-link Wi-Fi pilot](apps/sensing/c5/README.md) and #152 for the C5 firmware, private receiver and guided trials. Radar and the synthetic radio rehearsal remain separate.
 
 ## Next engineering decisions
 

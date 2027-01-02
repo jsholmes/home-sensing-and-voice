@@ -1,0 +1,30 @@
+[Unit]
+Description=Private single-link Wi-Fi signal lab
+After=network-online.target tailscaled.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Environment=C5_CONFIG=/etc/c5-radio
+ExecStart=/usr/bin/python3 -EsB /opt/c5-radio/receiver.py
+User=c5radio
+Group=c5radio
+Restart=always
+RestartSec=10s
+MemoryMax=96M
+CPUQuota=30%
+TasksMax=36
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
