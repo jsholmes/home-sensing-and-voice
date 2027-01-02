@@ -578,6 +578,27 @@ Run the viewing and paired tests and a read-only status check before a user
 tries the first shutdown. Remove the fixed TV profile and reload the adapter
 to disable it independently. Preserve the separate projection profile.
 
+### Local watch requests
+
+On a paired projection speaker with semantic checking, video and movie
+setup enabled, “Let's watch The Snow Clock” requests the named work here.
+The bridge checks supported installed apps, searches their US catalogs,
+prefers a direct streaming link over an aggregate listing and preserves
+a named provider. It can expand a familiar title abbreviation. A provider
+answer can complete the immediately preceding question on this speaker
+for 90 seconds if the earlier turn requested that title and took no action.
+No stored shortcut, previous assistant suggestion or bare assent can
+supply a missing request to watch.
+
+The adapter starts the configured Apple TV activity from off, watches the
+route through warmup and attempts one validated title link. Ordinary
+watch requests leave volume and lighting alone. Ask for movie night to
+include those presets. Use movie night status or cancel during startup.
+The accepted goal lives in the room session in memory and expires on
+restart. Status distinguishes startup from confirmed playback. An app
+may still present a profile chooser, sign-in or episode list. Never infer
+entitlement, episode progress or actual mechanical travel from the link.
+
 ### Named movie starts
 
 “Set up movie night and play The Snow Clock on Netflix” is one request. With

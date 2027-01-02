@@ -953,6 +953,7 @@ async def generate(
                 ):
                     ack = start
             if getattr(tools, "movie_ack", None) in (
+                "Getting it ready.",
                 "Setting up movie night.",
                 "Movie night is ready.",
                 "Paused.",

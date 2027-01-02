@@ -28,7 +28,10 @@ def require(ok, reason="changed"):
 def options(args):
     action = args.get("action")
     if action == "start":
-        require(not set(args) - {"action", "app", "dim", "volume", "_film"}, "invalid")
+        require(
+            not set(args) - {"action", "app", "dim", "volume", "_film", "_watch"},
+            "invalid",
+        )
         require(
             type(args.get("dim", 15)) is int and 1 <= args.get("dim", 15) <= 100,
             "invalid",
@@ -36,6 +39,12 @@ def options(args):
         if "volume" in args:
             require(
                 type(args["volume"]) is int and 1 <= args["volume"] <= 65, "invalid"
+            )
+        if "_watch" in args:
+            require(
+                args["_watch"] is True
+                and set(args) == {"action", "app", "_film", "_watch"},
+                "invalid",
             )
         if "_film" in args:
             film = args["_film"]
@@ -114,6 +123,7 @@ class Record:
     task: asyncio.Task | None = None
     done: list = field(default_factory=list)
     stop: bool = False
+    watch: bool = False
 
     @property
     def volume(self):
@@ -140,6 +150,8 @@ class Record:
         if self.phase == "ready":
             if self.app:
                 data["app"] = self.app
+            if self.watch:
+                return dict(data, status="ok")
             data["volume"] = self.volume
             if not self.limits:
                 data["dim"] = self.dim
@@ -211,6 +223,7 @@ class Operation:
                 self.rec.app,
                 film["title"],
                 film["year"],
+                film["path"],
             )
         )
 
@@ -306,6 +319,9 @@ class Operation:
         return [replace(c, intent=None, slots=None) for c in self.house.compile(steps)]
 
     def check_lamps(self, baseline):
+        if baseline is None and self.rec.watch:
+            self.check()
+            return None
         step = lamps(self.house, self.rec.dim)
         require(capture(self.house, step) == baseline)
         return step
@@ -419,6 +435,10 @@ class Operation:
                     require(pending.app in (None, plan.app))
             require(result.get("verified_app") is True, "unconfirmed")
             r.done.append("app")
+        if r.watch:
+            r.phase = "ready"
+            r.stage = "complete"
+            return r.result()
         r.stage = "volume"
         self.check_lamps(baseline)
         require(await self.source() == "apple_tv")
@@ -525,8 +545,9 @@ class Operation:
 
     async def start(self, locks, step):
         r = self.rec
-        baseline = capture(self.house, step)
-        self.compile([step])
+        baseline = capture(self.house, step) if step else None
+        if step:
+            self.compile([step])
         player = self.house.hass.states.get(self.player)
         remote = self.house.hass.states.get(self.remote)
         require(
@@ -663,7 +684,7 @@ class Operation:
                 plan = self.app()
                 require(plan.app == plan.installed)
                 result["app"] = plan.installed
-            current = capture(self.house, lamps(self.house, r.dim))
+            current = capture(self.house, lamps(self.house, r.dim)) if r.lights else {}
             result["manual_changes"] = sum(
                 expected != current.get(eid) for eid, (_, expected) in r.lights.items()
             )
@@ -679,7 +700,11 @@ class Operation:
                 ):
                     result["adjusted"] = True
             result["playback"] = self.state()
-            if result["manual_changes"] or now.muted or now.level != self.rec.volume:
+            if (
+                result["manual_changes"]
+                or now.muted
+                or (not r.watch and now.level != self.rec.volume)
+            ):
                 result["adjusted"] = True
         return result
 
@@ -722,6 +747,7 @@ async def session(turn, args):
         if (
             not r.stop
             and action == "start"
+            and r.watch == args.get("_watch", False)
             and r.film == args.get("_film")
             and (r.app, r.dim, r.requested)
             == (
@@ -736,9 +762,14 @@ async def session(turn, args):
         app, dim = args.get("app"), args.get("dim", 15)
         if r and r.phase in ("ready", "break"):
             source = await Operation(turn, r).source()
-            if source != "off":
+            if source != "off" and not (
+                r.watch
+                and not r.lights
+                and Operation(turn, r).state() in ("off", "idle")
+            ):
                 require(
-                    r.film == args.get("_film")
+                    r.watch == args.get("_watch", False)
+                    and r.film == args.get("_film")
                     and (r.app, r.dim, r.requested) == (app, dim, args.get("volume"))
                     and r.phase == "ready",
                     "active_session",
@@ -753,9 +784,10 @@ async def session(turn, args):
             app,
             dim,
             requested=args.get("volume"),
+            watch=args.get("_watch", False),
             film=copy.deepcopy(args.get("_film")),
         )
-        if previous and previous.phase == "ready":
+        if previous and previous.phase == "ready" and previous.lights:
             # A separate shutdown may have left these lamps dimmed. Preserve
             # the original levels only if the exact fixtures are untouched.
             current = capture(house, lamps(house, dim))
@@ -778,15 +810,22 @@ async def session(turn, args):
             "not_running",
         )
     op = Operation(turn, r)
-    step = lamps(house, r.dim)
+    step = None if action == "start" and r.watch else lamps(house, r.dim)
     with ExitStack() as locks:
-        locks.enter_context(house.reserve((*held[0], *(p.eid for p in step.targets))))
+        locks.enter_context(
+            house.reserve(
+                (*held[0], *(p.eid for p in step.targets)) if step else held[0]
+            )
+        )
         if action == "start":
             r.level = await movie_levels.target(turn, held, args)
             turn.check()
             house.verify()
-            require(viewing.resources(turn) == held and lamps(house, dim) == step)
-        if action == "start" and "dim" not in args:
+            require(
+                viewing.resources(turn) == held
+                and (r.watch or lamps(house, dim) == step)
+            )
+        if action == "start" and not r.watch and "dim" not in args:
             from .light_memory import movie_limits
 
             r.limits = await movie_limits(turn, step)

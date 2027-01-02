@@ -215,6 +215,7 @@ class PairedInput(stt.SpeechToTextEntity):
                                 ctx["exit_path_version"] = 1
                                 ctx["movie_volume_version"] = 1
                             ctx["movie_night_version"] = 1
+                            ctx["watch_goal_version"] = 1
                 ctx["temperature_area"] = voice_area.temperature_label(
                     room, self.policy
                 )

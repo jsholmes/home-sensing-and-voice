@@ -29,7 +29,8 @@ ROUTES = {
     ),
     "Peacock": (
         "https://www.peacocktv.com/",
-        rf"watch/asset/(?:movies|tv)/{SLUG}/{UUID}",
+        rf"(?:watch/asset/(?:movies|tv)/{SLUG}/{UUID}|stream-tv/{SLUG}|"
+        rf"watch-online/tv/{SLUG}/[0-9]{{10,22}}(?:/seasons/[0-9]{{1,3}}/episodes/{SLUG}/{UUID})?)",
     ),
     "YouTube": ("youtube://", r"watch/[A-Za-z0-9_-]{11}"),
 }
@@ -161,10 +162,25 @@ TITLE_INTERVAL = 0.1
 TITLE_CHECKS = 62
 
 
-def exact(player, app, title, year):
+def exact(player, app, title, year, path=""):
     if not fresh(player):
         return False
     attrs = player.attributes
+    if app == "Peacock" and "/episodes/" in path:
+        episode = re.search(r"/seasons/([0-9]+)/episodes/[^/]+-episode-([0-9]+)/", path)
+        return bool(
+            episode
+            and matches(app, attrs.get("app_name"))
+            and canonical(attrs.get("media_series_title")) == canonical(title)
+            and str(attrs.get("media_season")) == episode[1]
+            and str(attrs.get("media_episode")) == episode[2]
+        )
+    if attrs.get("media_series_title"):
+        return (
+            matches(app, attrs.get("app_name"))
+            and canonical(attrs["media_series_title"]) == canonical(title)
+            and str(attrs.get("media_year", year)) == str(year)
+        )
     return (
         matches(app, attrs.get("app_name"))
         and canonical(attrs.get("media_title")) == canonical(title)
@@ -188,7 +204,7 @@ async def launch(house, player_id, args, context, check, *, authorize_resume=Non
             movie_handoff.remember(house, player_id, args)
         return {"status": "ok", "playing": True}
 
-    if exact(player, app, title, year) and player.state == "playing":
+    if exact(player, app, title, year, path) and player.state == "playing":
         return {"status": "ok", "playing": True, "already": True}
     await send(
         house,
@@ -217,7 +233,7 @@ async def launch(house, player_id, args, context, check, *, authorize_resume=Non
             saw_target = True
         elif saw_target or foreground and foreground != original:
             break
-        if not exact(current, app, title, year):
+        if not exact(current, app, title, year, path):
             continue
         if current.state == "playing":
             return playing()
@@ -227,7 +243,7 @@ async def launch(house, player_id, args, context, check, *, authorize_resume=Non
             not resumed
             and current.state == "paused"
             and current is not player
-            and not (player.state == "paused" and exact(player, app, title, year))
+            and not (player.state == "paused" and exact(player, app, title, year, path))
             and hass.services.has_service("media_player", "media_play")
         ):
             if authorize_resume is not None:
@@ -235,7 +251,7 @@ async def launch(house, player_id, args, context, check, *, authorize_resume=Non
             if (
                 hass.states.get(player_id) is not current
                 or current.state != "paused"
-                or not exact(current, app, title, year)
+                or not exact(current, app, title, year, path)
             ):
                 break
             await send(
