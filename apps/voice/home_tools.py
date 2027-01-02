@@ -64,12 +64,19 @@ Keep answers short and natural. For follow-ups carry forward the topic and named
 """
 
 
-COMBINED_RULES = """
+PARALLEL_RULES = """
 For independent, explicitly requested lights or shades PLUS TV pause or resume, use
 home_control and television together in ONE response, exactly these two calls.
-Two rooms of lights and a show are still two calls. Put both named rooms in
-separate steps of the same home_control plan. "Unpause the show" means resume
-on the local TV. Do any necessary reads in a preceding round.
+Use separate steps for each requested lighting or shade group across rooms
+in the same home_control plan. Do any necessary reads in a preceding round.
+"Unpause the show" means resume on the local TV unless another TV is named.
+If any room is uncertain, first call home_status topic rooms without a room filter.
+If a target is still unclear, ask before doing either part.
+"""
+
+COMBINED_RULES = (
+    PARALLEL_RULES
+    + """
 Never bundle conditions, sequences,
 whole-house changes, sensitive actions or extra calls. If asked to play the current
 show and that TV is paused, resume it. Resume cannot restart from the beginning.
@@ -81,6 +88,7 @@ the show is paused or playing, or already was if already=true. It proves nothing
 about display power. not_executed means no action was taken for that part. one_command_at_a_time means the combination was refused before dispatch.
 Do not retry either part. A partial result is not full success.
 """
+)
 
 
 VIEWING_COMMON = """
@@ -1455,7 +1463,7 @@ def movie_request(text, area, app_hint=None):
     ):
         return {"action": "status"}
     if re.fullmatch(
-        r"(?:cancel|stop|abort) (?:setting up (?:for )?(?:a )?movie|movie night setup|movie setup|movie night preparations)",
+        r"(?:never mind )?(?:cancel|stop|abort) (?:setting up (?:for )?(?:a )?movie|movie night setup|movie setup|movie night preparations)",
         t,
     ):
         return {"action": "cancel"}

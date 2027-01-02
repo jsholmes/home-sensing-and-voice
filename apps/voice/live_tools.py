@@ -1160,7 +1160,13 @@ class Tools:
                 return await self.receiver_operation(request, args)
         if name == "tv_position":
             return await self.seek(args, reviewed=reviewed)
-        if name == "timer" and (self.media_programs or "scope" in args):
+        if reviewed and name == "timer" and "scope" in args:
+            return {"status": "invalid", "dispatched": False}
+        if (
+            not reviewed
+            and name == "timer"
+            and (self.media_programs or "scope" in args)
+        ):
             if not self.media_programs:
                 return {"status": "blocked", "dispatched": False}
             args = room_program.timer_scope(await room_program.speech(self), args)
@@ -1173,7 +1179,8 @@ class Tools:
             self.used = True
             return {"status": "need_explicit_request", "dispatched": False}
         if (
-            self.media_programs
+            not reviewed
+            and self.media_programs
             and name == "timer"
             and args["action"]
             in ("add", "subtract", "cancel", "pause", "resume", "status")

@@ -96,6 +96,12 @@ can still use the verified shortcut path above. A room program never evaluates
 model code, accepts arbitrary service identifiers or schedules future work.
 Web lookup, approval prompts and unrelated tools stay separate.
 
+For independent requests, the bridge puts the one permitted viewing change
+last before preparation and maps each result back to the original call. This
+works in either proposal order. A spoken sequence or condition requires an
+ordered program. Its steps are never sorted. An unsafe order stops the plan
+before any device changes.
+
 HA resolves all steps in `room_prepare`. The bridge interprets each guard
 once against that snapshot. HA recomputes the selected indices and checks
 the device identities, current state and area under reservation in `room_run`.
@@ -349,7 +355,7 @@ Test with synthetic services via `python -m unittest test_television`.
 
 An installation question uses the paired inventory. Never launch a candidate, type into a field or browse a film catalog to check if an app exists. Require an explicit request to open the App Store. Installation and any account interaction stay with the viewer.
 
-The optional bridge setting `"semantic_review_model": "gpt-6.2-sol"` requires a private journal, native paired TLS, area routing and room programs. On an eligible media adapter the voice model proposes a tool call. A separate text-only check compares the entire proposed batch with the final current utterance before a TV change, player position change, title launch, on-screen search, movie session change, music playback, receiver changes, home controls, local lighting or movie preferences, exit path changes, explicit review markers, ordered programs and supported parallel actions. It receives only the utterance, originating room label and proposed public arguments. It sees no previous dialogue, credentials, recorder data or tool results, has no tools and requests no provider storage. It can emit only one decision label. Its result is never an authorization credential. Existing device restrictions and confirmation rules remain authoritative.
+The optional bridge setting `"semantic_review_model": "gpt-6.2-sol"` requires a private journal, native paired TLS, area routing and room programs. On an eligible media adapter the voice model proposes a tool call. A separate text-only check compares the entire proposed batch with the final current utterance before a TV change, player position change, title launch, on-screen search, movie session change other than a clear local setup cancellation, countdown or shopping-list change, music playback, receiver changes, home controls, local lighting or movie preferences, exit path changes, explicit review markers, ordered programs and supported parallel actions. It receives only the utterance, originating room label and proposed public arguments. It sees no previous dialogue, credentials, recorder data or tool results, has no tools and requests no provider storage. It can emit only one decision label. Its result is never an authorization credential. Existing device restrictions and confirmation rules remain authoritative.
 
 Agreement binds the complete ordered proposal, final transcript, originating room and active paired turn. It lasts only for that dispatch. On the configured path, the bridge validates the agreed fields and limits directly. It cannot upgrade a title request into a theater setup, change the order, ignore a condition or infer additional parameters from English wording. Home Assistant resolves the destinations, confirms authority, checks initial facts and verifies results. Direct local viewing changes require an explicit typed source. An explicitly named origin becomes a checked source precondition on the authenticated link. A local player wake cannot be silently upgraded to display deployment. The paired controller retains the existing source, identity, activity, power and movement checks. The legacy parser remains for deployments without the meaning check. Neither a timeout nor disagreement falls back to it.
 
@@ -359,7 +365,9 @@ On the reviewed path, the model supplies a duration in seconds for a lighting fa
 
 Keep the first model responsible for interpretation. The independent check can decline the complete proposal but cannot fill in any argument. Code owns availability, authorization, unit and type checks, preconditions and measured outcomes. A private feedback marker must explicitly request review or learning. Corrections alone do not request manual review and the normal automated review process does not require a marker.
 
-This path does not add a model round to ordinary read-only queries. The optional second pass on a mistaken write can only ask a matching read. Countdown and stopwatch parsing, some status conveniences and unconfigured deployments retain their prior handling.
+This path does not add a model round to ordinary read-only queries. The optional second pass on a mistaken write can only ask a matching read. A timer cannot replace a reminder or a scheduled device action. An order cannot turn into a shopping-list entry. The paired checker compares the proposed name, duration or item with the request. Stopwatch handling and unconfigured deployments retain their prior behavior.
+
+The paired planner gets cross-tool rules and descriptions of its commissioned operations. The checker gets the contracts for the proposed effects. After an information-only decision the voice model can check movie setup, viewing status or playback status in the matching domain. It cannot repeat the proposed change.
 
 ### Reusing verified requests
 
@@ -417,7 +425,11 @@ turn. The fixed display and earlier peers retain their existing capabilities.
   app or level, a different room, another playing app or an active game.
   An app opening proves neither a title selection nor playback.
 * “Is movie night ready?” Read the current operation. “Cancel movie night
-  setup” withdraws pending steps. It cannot reverse a command already sent.
+  setup” withdraws pending steps. A clear standalone request with a complete
+  primary caption skips the second model check. The original speaker, room,
+  resources and active starting phase must still match. Other phrasings can
+  require the meaning check. Cancellation cannot reverse a command already
+  sent or act as a physical emergency stop.
 * “Take a movie break.” Pause an identifiable item and restore the dimmers
   changed by the session. “Resume movie night” requires the same paused
   item and app. “Restore pre-movie lighting” touches only the saved dimmers,

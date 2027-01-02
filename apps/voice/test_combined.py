@@ -135,6 +135,60 @@ class Combined(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(entries), 2)
         self.assertTrue(all(c.get("combined_plan") for c in entries))
 
+    async def lookup_then_pair(self):
+        from live_session import generate
+        from test_live import Provider
+
+        self.tools.enable_programs(media=True)
+        review = AsyncMock(return_value="MATCH")
+        self.tools.enable_effect_review(review)
+        self.t.trace.input(
+            "Continue the show here and switch off the lighting in the Study and Landing.",
+            "complete",
+            "realtime",
+        )
+        steps = [dict(kind="light", action="off", room=r) for r in (ROOM, OTHER)]
+        peer = Provider()
+        peer.done([proposal("home_status", {"topic": "rooms"}, "rooms")])
+        peer.done(
+            [
+                proposal("home_control", {"steps": steps}, "lights"),
+                proposal("television", TV, "tv"),
+            ]
+        )
+        peer.delta()
+        peer.done()
+        await generate(peer, {}, self.t.offer, self.t.mark, tools=self.tools)
+        review.assert_awaited_once()
+        self.assertEqual(
+            [frame["name"] for frame in self.wire], ["home_status", "combined_control"]
+        )
+        return next(m["response"]["instructions"] for m in peer.sent if "response" in m)
+
+    async def test_media_programs_resolve_rooms_before_one_parallel_pair(self):
+        self.points.append(
+            replace(device("light", "Shelf", room=ROOM, state="on"), identity="light-b")
+        )
+        self.hass.services.async_call = self.selective_service
+        instructions = await self.lookup_then_pair()
+        self.assertCountEqual(self.received[0]["rooms"], [ROOM, OTHER])
+        self.assertEqual(self.received[1]["home_control"]["confirmed"], 2)
+        self.assertEqual(self.player.state, "playing")
+        self.assertIn("exactly these two calls", instructions)
+        self.assertIn(
+            "separate steps for each requested lighting or shade group", instructions
+        )
+        self.assertIn("home_status topic rooms without a room filter", instructions)
+        self.assertNotIn("For a combined request use ONE room_program", instructions)
+
+    async def test_missing_room_blocks_both_parts_even_after_lookup(self):
+        await self.lookup_then_pair()
+        self.assertEqual(self.received[0]["rooms"], [OTHER])
+        self.assertEqual(self.received[1]["status"], "not_executed")
+        self.assertEqual(self.received[1]["reason"], "unknown_room")
+        self.assertFalse(self.calls)
+        self.assertEqual(self.player.state, "paused")
+
     async def test_lookup_results_cannot_authorize_legacy_pair(self):
         self.tools.enable_programs()
         self.tools.video_lookups = 1

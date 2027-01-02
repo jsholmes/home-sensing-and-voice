@@ -43,6 +43,8 @@ The bridge creates a separate program table in the private skill database. The m
 
 On a link configured for semantic review, an ordinary approval to execute does not authorize a shortcut. New links require explicit self-contained decisions and matching authenticated evidence. Exact matching happens in memory. Legacy phrase matching cannot supply a missing link. This applies to supported absolute volume, speaker and thermostat settings as well as lighting and TV operations. A request relying on context must return to the model.
 
+If the device binding or target count changes, the old wording link cannot run against the new inventory. A fresh self-contained decision and a successful, independently verified receipt for the same plan can renew the link without a restart. An ambiguous link stays blocked. Paused skills and failed verifications remain ineligible.
+
 ## On each repeat
 
 1. Wait for pairing and the ordinary follow-up gate. Match the complete Realtime caption against the verified room's structured commands. Ignore partial or fallback captions, vague pronouns, mixed speech and ambiguous matches. The conversational path remains available.
