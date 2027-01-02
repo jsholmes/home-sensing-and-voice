@@ -1,0 +1,49 @@
+JARVIS.md
+  s_430d6969abaf84::t_bc9c07e1eb9b74 22-23
+STATUS.md
+  s_430d6969abaf84::t_f89854ebfb1cb9 16
+apps/voice/NATIVE_ASSIST.md
+  s_430d6969abaf84::t_3096a88ed23ff6 99-104,358,368-370,428-432
+apps/voice/ROOM_SKILLS.md
+  s_430d6969abaf84::t_c64364e3f4e5ea 46-47
+apps/voice/effect_review.py
+  s_6cf5b9998f878d::t_725492e4a7f395 38,62-68,70,83-87,89-134,165-168,394-395,412,491-503,540-550,600,602-612,621,624,626
+apps/voice/home_tools.py
+  s_6cf5b9998f878d::t_af37f243db9eed 67,70-79,91,1466
+apps/voice/live_session.py
+  s_6cf5b9998f878d::t_030011446c0ecf 682-752,771,774
+apps/voice/live_tools.py
+  s_6cf5b9998f878d::t_9267137a0467ad 1163-1169,1182-1183
+apps/voice/room_program.py
+  s_6cf5b9998f878d::t_e2d597f5729a2d 54-56,64-65,82,121-123,1290-1293,1295,1304-1308
+apps/voice/room_skills.py
+  s_6cf5b9998f878d::t_83ff368ff46c03 1281-1289
+apps/voice/test_combined.py
+  s_6cf5b9998f878d::t_ab505f4dd8dceb 138-191
+apps/voice/test_lean.py
+  s_6cf5b9998f878d::t_e55080152e7851 1-245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ffa2f577b3050bdb5ba29e7a99085020603c551c",
+  "prompts": {},
+  "sessions": {
+    "s_430d6969abaf84": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cf34-fd3e-74f1-8249-191c84db3d0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    },
+    "s_6cf5b9998f878d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29700-cd52-7d40-b1f6-7a6cbe601fd3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "jsholmes <jsholmes@alum.mit.edu>"
+    }
+  }
+}
