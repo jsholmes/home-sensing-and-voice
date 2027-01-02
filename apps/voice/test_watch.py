@@ -104,6 +104,25 @@ class Watch(unittest.IsolatedAsyncioTestCase):
             await cat.perform(dict(ARGS, room="here", **opts), fake, None, watch=True)
         self.assertEqual(calls, ["Peacock", "Apple TV"])
 
+    async def test_episode_cannot_displace_series(self):
+        cat = self.room.catalog
+        episode = "https://www.peacocktv.com/watch-online/tv/the-snow-clock/123456789012/seasons/2/episodes/clock-episode-7/01234567-0123-0123-0123-0123456789ab"
+        calls = []
+
+        async def fake(name, args, mode):
+            if args["action"] == "video_apps":
+                return dict(status="ok", apps=["Peacock"])
+            calls.append(args["path"])
+            return dict(status="unconfirmed")
+
+        for links in [(episode, URL), (URL, episode), (episode,)]:
+            cat.cache.clear()
+            self.room.fetch.return_value = catalog.response(
+                *(catalog.row(link) for link in links)
+            )
+            await cat.perform(dict(ARGS, room="here"), fake, None, watch=True)
+        self.assertEqual(calls, ["stream-tv/the-snow-clock"] * 2)
+
     async def test_context_bound_to_one_question(self):
         tools, _ = review.make("DENY", "Peacock.")
         tools.watch = True

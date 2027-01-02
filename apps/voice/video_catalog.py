@@ -439,7 +439,10 @@ class VideoCatalog:
             eligible = [
                 m
                 for m in eligible
-                if len(m.path) <= 250 and re.fullmatch(ROUTES[m.app][1], m.path)
+                if len(m.path) <= 250
+                and re.fullmatch(ROUTES[m.app][1], m.path)
+                # A series request does not identify a particular episode.
+                and not (m.app == "Peacock" and "/episodes/" in m.path)
             ]
             if not eligible:
                 return {"status": "unsupported_link", "dispatched": False}
@@ -449,11 +452,6 @@ class VideoCatalog:
             rows = eligible
         if exact:
             candidates = [m for m in rows if m.app == eligible[0].app]
-            if watch and eligible[0].app == "Peacock" and len(candidates) > 1:
-                series = [m for m in candidates if "/episodes/" not in m.path]
-                if series:
-                    rows = [series[0]] + [m for m in rows if m.app != "Peacock"]
-                    candidates = rows[:1]
             if len(candidates) > 1:
                 return {
                     "status": "ambiguous",
